@@ -6,6 +6,7 @@ on:
       - master
       - main
       - feature/uniexec-2.0-rewrite
+      - feature/uniskill-hardening
   pull_request:
     branches:
       - master
