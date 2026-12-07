@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
 
-from .contracts import ContractValidationError
+from .contracts import ContractValidationError, validate_digest, validate_semver, validate_skill_id
 from .evidence import TrustClass
 
 
@@ -24,14 +24,10 @@ class SkillLifecycleState(str, Enum):
 
 
 _FORWARD = (
-    SkillLifecycleState.DISCOVERED,
-    SkillLifecycleState.PARSED,
-    SkillLifecycleState.IDENTIFIED,
-    SkillLifecycleState.INTEGRITY_VERIFIED,
-    SkillLifecycleState.TRUST_VERIFIED,
-    SkillLifecycleState.DEPENDENCIES_RESOLVED,
-    SkillLifecycleState.COMPATIBILITY_TESTED,
-    SkillLifecycleState.GOVERNANCE_APPROVED,
+    SkillLifecycleState.DISCOVERED, SkillLifecycleState.PARSED,
+    SkillLifecycleState.IDENTIFIED, SkillLifecycleState.INTEGRITY_VERIFIED,
+    SkillLifecycleState.TRUST_VERIFIED, SkillLifecycleState.DEPENDENCIES_RESOLVED,
+    SkillLifecycleState.COMPATIBILITY_TESTED, SkillLifecycleState.GOVERNANCE_APPROVED,
     SkillLifecycleState.AVAILABLE,
 )
 _ALLOWED = {
@@ -68,6 +64,15 @@ class SkillLifecycle:
     state: SkillLifecycleState = SkillLifecycleState.DISCOVERED
     events: tuple[LifecycleEvent, ...] = ()
 
+    def __post_init__(self) -> None:
+        validate_skill_id(self.skill_id)
+        validate_semver(self.version)
+        validate_digest(self.digest)
+        if not isinstance(self.state, SkillLifecycleState):
+            raise ContractValidationError("state must be SkillLifecycleState")
+        if self.events and self.events[-1].state is not self.state:
+            raise ContractValidationError("last lifecycle event must match current state")
+
     def advance(
         self,
         target: SkillLifecycleState,
@@ -80,6 +85,8 @@ class SkillLifecycle:
     ) -> "SkillLifecycle":
         if not actor or not actor.strip():
             raise LifecycleTransitionError("actor is required")
+        if not isinstance(target, SkillLifecycleState):
+            raise LifecycleTransitionError("target must be SkillLifecycleState")
         if target not in _ALLOWED.get(self.state, frozenset()):
             raise LifecycleTransitionError(
                 f"Illegal lifecycle transition: {self.state.value} -> {target.value}"
@@ -101,10 +108,8 @@ class SkillLifecycle:
                 raise LifecycleTransitionError("COMPATIBILITY_TESTED requires T4 independent evidence")
         if target is SkillLifecycleState.AVAILABLE:
             required = {
-                SkillLifecycleState.INTEGRITY_VERIFIED,
-                SkillLifecycleState.TRUST_VERIFIED,
-                SkillLifecycleState.DEPENDENCIES_RESOLVED,
-                SkillLifecycleState.COMPATIBILITY_TESTED,
+                SkillLifecycleState.INTEGRITY_VERIFIED, SkillLifecycleState.TRUST_VERIFIED,
+                SkillLifecycleState.DEPENDENCIES_RESOLVED, SkillLifecycleState.COMPATIBILITY_TESTED,
                 SkillLifecycleState.GOVERNANCE_APPROVED,
             }
             recorded = {event.state for event in self.events}

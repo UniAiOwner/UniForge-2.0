@@ -16,6 +16,13 @@ class ContractValidationError(ValueError):
     """Malformed canonical contract."""
 
 
+def validate_skill_id(value: str) -> str:
+    """Validate a stable, globally namespaced skill identifier."""
+    if not isinstance(value, str) or not _SKILL_ID.fullmatch(value):
+        raise ContractValidationError("skill_id must use urn:uniskill:<namespace> form")
+    return value
+
+
 def validate_semver(value: str) -> str:
     """Validate a strict SemVer 2.0.0 value."""
     if not isinstance(value, str) or not _SEMVER.fullmatch(value):
@@ -43,8 +50,7 @@ class SkillDependency:
     version_constraint: str
 
     def __post_init__(self) -> None:
-        if not _SKILL_ID.fullmatch(self.skill_id):
-            raise ContractValidationError("Invalid dependency skill_id")
+        validate_skill_id(self.skill_id)
         _required(self.version_constraint, "version_constraint")
 
 
@@ -83,8 +89,7 @@ class SkillManifest:
     manifest_schema: str = "1.0.0"
 
     def __post_init__(self) -> None:
-        if not _SKILL_ID.fullmatch(self.skill_id):
-            raise ContractValidationError("skill_id must use urn:uniskill:<namespace> form")
+        validate_skill_id(self.skill_id)
         validate_semver(self.version)
         validate_semver(self.manifest_schema)
         validate_digest(self.digest)

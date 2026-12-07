@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum, IntEnum
 
-from .contracts import ContractValidationError, validate_digest
+from .contracts import ContractValidationError, validate_digest, validate_semver, validate_skill_id
 
 
 class TrustClass(IntEnum):
@@ -41,10 +41,12 @@ class SkillEvidence:
     expires_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        for field in ("evidence_id", "skill_id", "skill_version", "evidence_type", "issuer"):
+        for field in ("evidence_id", "evidence_type", "issuer"):
             value = getattr(self, field)
             if not isinstance(value, str) or not value.strip():
                 raise ContractValidationError(f"{field} must be non-empty")
+        validate_skill_id(self.skill_id)
+        validate_semver(self.skill_version)
         validate_digest(self.subject_digest, field="subject_digest")
         if self.artifact_digest is not None:
             validate_digest(self.artifact_digest, field="artifact_digest")
@@ -78,6 +80,11 @@ def evidence_satisfies(
     This structural check does not authenticate issuer/verifier identities.
     The integration must resolve verification_ref through UniVerify.
     """
+    validate_skill_id(expected_skill_id)
+    validate_semver(expected_version)
+    validate_digest(expected_digest, field="expected_digest")
+    if not isinstance(minimum_trust, TrustClass):
+        raise ContractValidationError("minimum_trust must be TrustClass")
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None or current.utcoffset() is None:
         raise ContractValidationError("now must be timezone-aware")
