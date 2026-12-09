@@ -1,184 +1,222 @@
+<!-- UniForge documentation landing page; metrics are dated evidence snapshots. -->
 <div align="center">
 
-<img src="assets/uniforge_banner.svg" alt="UniForge — Local-First, All-in-One Autonomous Engineering Workbench" width="100%"/>
+<img src="assets/uniforge_banner.svg" alt="UniForge — Governed Engineering System" width="100%" />
 
-[![Version](https://img.shields.io/badge/UniForge-v2.0_(9_Packages)-8b5cf6?style=for-the-badge)]()
-[![Tests](https://img.shields.io/badge/Tests-639%2F639_Passing-emerald?style=for-the-badge)]()
-[![Doctor](https://img.shields.io/badge/Doctor-17%2F17_Pillars_Healthy-0ea5e9?style=for-the-badge)]()
-[![Python](https://img.shields.io/badge/Python-3.14-3776AB?style=for-the-badge)]()
+# UniForge 2.0
 
-*UniForge unifies task governance (`UniGov`), codebase memory (`UniMemory`), mathematical & invariant verification (`UniVerify`), sandboxed execution (`UniExec`), live file watching (`UniWatch`), smart skill routing (`UniSkill`), and zero-device Compose UI rendering (`Screen Studio`) into one deterministic CLI and MCP server.*
+### A governed engineering system for AI-assisted software work.
+
+**Plan with context. Execute inside boundaries. Verify with evidence. Review before release.**
+
+[Why UniForge](#why-uniforge) · [Engineering loop](#engineering-loop) · [Architecture](#architecture) · [Quickstart](#quickstart) · [Documentation](docs/README.md)
+
+[![Python](https://img.shields.io/badge/Python-%E2%89%A53.11-3776AB?style=flat-square&logo=python)](pyproject.toml)
+[![CI](https://img.shields.io/github/actions/workflow/status/UniAiOwner/UniForge-2.0/ci.yml?branch=master&style=flat-square&label=CI)](.github/workflows)
+[![Stars](https://img.shields.io/github/stars/UniAiOwner/UniForge-2.0?style=flat-square)](https://github.com/UniAiOwner/UniForge-2.0/stargazers)
+[![License](https://img.shields.io/badge/License-see_repository-64748b?style=flat-square)](LICENSE)
 
 </div>
 
 ---
 
-## How UniForge Works
+> **The idea:** an AI coding workflow should not be a black box with a terminal attached. It should have explicit task state, bounded execution, independently checkable evidence, observable changes, and a human-controlled release boundary.
+
+## Why UniForge?
+
+AI agents can generate code quickly. Engineering teams still need to know whether the work respected constraints, ran inside an actual isolation boundary, was verified against the delivered artifact, can be rolled back safely, and is authorized for release.
+
+UniForge brings those controls into one engineering workflow.
+
+| Concern | Capability |
+|---|---|
+| Lost project context | **UniMemory** — structured memory, retrieval and provenance-aware context |
+| Uncontrolled task lifecycle | **UniGov** — task state, DAGs, policy gates and checkpoints |
+| Capability discovery | **UniSkill** — skill contracts, trust checks and routing |
+| Unsafe execution | **UniExec** — Linux Bubblewrap sandbox, capability access and audit trail |
+| Weak verification | **UniVerify** — layered analysis, invariants, formal checks and attestations |
+| Change monitoring | **UniWatch** — file-system monitoring and drift signals |
+| Component coordination | **UniBus** — local IPC and coordination primitives |
+| Specialist planning | **Sovereign Triad + Deliberation Engine** |
+| Engineering quality feedback | **UniReview** — quality assessment and approval-gated remediation |
+
+These are cooperating components—not a claim that every task currently runs end-to-end without human intervention.
+
+## Engineering loop
 
 ```mermaid
 flowchart TD
-A["uniforge activate"] --> B["UniGov Task DAG"]
-B --> C["Code + UniWatch"]
-C --> D["UniVerify + Tests"]
-D --> E["Pre-Commit Gate"]
+ A["Developer / Agent submits task"] --> B["UniMemory retrieves context"]
+ B --> C["UniSkill routes trusted capability"]
+ C --> D["UniGov establishes task + checkpoints"]
+ D --> E["Deliberation / Triad plan and critique"]
+ E --> F["UniExec bounded sandbox execution"]
+ F --> G["UniVerify checks artifact + evidence"]
+ G --> H["UniReview assesses engineering quality"]
+ H --> I{"Policy and approval gates satisfied?"}
+ I -->|No| J["HOLD / findings / approval"]
+ J --> D
+ I -->|Yes| K["Human-controlled completion or release"]
+ F -. observes .-> L["UniWatch"]
+ L -. change signals .-> G
+ D -. events .-> M["UniBus"]
+ G -. verification events .-> M
+ H -. review events .-> M
 ```
 
-```text
-+-----------------------------------------------------------------------------+
-|                           UNIFORGE MASTER CLI                               |
-|        uniforge activate | doctor | status | init | test | version          |
-+-----------------------------------------------------------------------------+
-       |                    |                    |                    |
-       v                    v                    v                    v
-+--------------+    +---------------+    +---------------+    +---------------+
-|   UNIGOV     |    |   UNISKILL    |    |   UNIMEMORY   |    |   UNIVERIFY   |
-| Task DAG &   |    | Skill Router  |    | 5-Tier Living |    | Z3 SMT Proofs |
-| 5 Organs 2.0 |    | Token Saver   |    | HippoRAG 2 DB |    | Law-000 Guard |
-+--------------+    +---------------+    +---------------+    +---------------+
-       |                    |                    |                    |
-       v                    v                    v                    v
-+--------------+    +---------------+    +---------------+    +---------------+
-|   UNIEXEC    |    |    UNIBUS     |    |   UNIWATCH    |    |     TRIAD     |
-| Bubblewrap   |    | UDS IPC &     |    | Inotify AST   |    | Python/Kotlin |
-| Sandbox Run  |    | File Mutexes  |    | Sentinel      |    | Security Team |
-+--------------+    +---------------+    +---------------+    +---------------+
-                                    |
-                                    v
-                     +-----------------------------+
-                     |    DELIBERATION ENGINE      |
-                     | 5 Councils + MCTS Planner   |
-                     +-----------------------------+
-```
+1. **Understand** — recover relevant project context and constraints.
+2. **Select** — discover a suitable capability and validate its trust contract.
+3. **Govern** — establish task state, acceptance criteria, dependencies and checkpoints.
+4. **Reason** — plan, challenge assumptions and identify risk.
+5. **Execute** — perform allowed work inside the configured boundary.
+6. **Verify** — run relevant tests, static analysis and formal/invariant checks.
+7. **Review** — assess engineering quality separately from correctness.
+8. **Decide** — hold, request approval or complete under policy.
 
----
+**Verification is not authorization.** A technical PASS does not itself grant permission for a sensitive operation.
 
-## The 9 Sovereign Pillars
+## Architecture
 
-| Pillar | Package | Command | Core Capability |
-| :--- | :--- | :--- | :--- |
-| **1. Governance** | `packages/unigov` | `unigov` | Task DAG, 15-Dim Vision/Plan Sync, Error Telemetry, AST Cache & Drift Gate (`75` commands) |
-| **2. Skills** | `packages/uniskill` | `uniskill` | Surgical Skill Router & Zero-Noise Token Economizer (`212/212` SHA-256 parity) |
-| **3. Memory** | `packages/unimemory` | `unimemory` | 5-Tier Living Memory Substrate (`brain_memory.db`) & HippoRAG 2 |
-| **4. Verification** | `packages/univerify` | `univerify` | 4-Tier Gatekeeper (Z3 SMT Solver, Law-000 Guard, Touch Bounds) |
-| **5. Execution** | `packages/uniexec` | `uniexec` | Linux Bubblewrap (`bwrap`) Sandboxed Code-Mode Micro-Runtime |
-| **6. IPC Bus** | `packages/unibus` | `unibus` | Real-Time Unix Domain Socket IPC & File Work Mutex Bus |
-| **7. Watchdog** | `packages/uniwatch` | `uniwatch` | Linux Inotify Continuous Sentinel & Balanced AST Watchdog |
-| **8. Coding Triad** | `packages/triad` | `triad` | Python + Kotlin + Security AppSec Specialist Council |
-| **9. Deliberation** | `packages/deliberation` | `deliberate` | Frontal Lobe Deliberative Councils (5) & MCTS Code Planner |
+UniForge has **nine core pillars**. UniReview is a quality-review capability, not a tenth pillar.
 
----
+| Pillar | Package | Responsibility |
+|---|---|---|
+| 1. Governance | `packages/unigov` | Governed lifecycle, task state, checkpoints and policy/drift gates |
+| 2. Skill Intelligence | `packages/uniskill` | Skill contracts, trust evaluation, discovery and routing |
+| 3. Memory | `packages/unimemory` | Persistent memory, FTS5, graph retrieval and procedural records |
+| 4. Verification | `packages/univerify` | Static analysis, invariants, formal checks and attestation |
+| 5. Execution | `packages/uniexec` | Capability-based isolated workload execution |
+| 6. Coordination | `packages/unibus` | Unix-domain-socket IPC and coordination |
+| 7. Watchdog | `packages/uniwatch` | Workspace observation and drift signals |
+| 8. Specialist Triad | `packages/triad` | Python, Kotlin and security-focused specialist analysis |
+| 9. Deliberation | `packages/deliberation` | Structured councils, critique and planning |
 
-## UniGov v1.1.0 Key Capabilities
+### Keep decisions separate
 
-- **15-Dimension `PROJECT_VISION_AND_PLAN/` Live Sync (`vision_plan_sync.py`)**: Automatically mirrors `.unigov/state.db` (`project_vision`, `tasks`, `ingested_docs`) into `00_MASTER_ROADMAP.md` and 15 architectural dimension folders (`01_VISION_AND_CONSTRAINTS/` through `15_SELF_HEALING_AND_RESILIENCE/`).
-- **Smart & Offline-Capable Doc Ingest (`ingest.py`)**: Anti-loop guard (ignores generated `PROJECT_VISION_AND_PLAN/`), incremental changed-file prompting, deterministic offline Markdown fallback parser, anti-zombie `PENDING` task cleanup, and `t.layer` preservation.
-- **Parent Milestone Auto-Rollup (`executor.py`)**: Completing all child tasks automatically rolls up parent `MODULE` and `MILESTONE` nodes to `COMPLETED`.
-- **Incremental SHA-256 AST Cache (`ast_graph.py`)**: `.unigov/ast_cache.db` caches per-file symbol graphs with SHA-256 invalidation and deletion pruning (`2.490s` cold scan -> `0.118s` warm scan on `UniForge`).
-- **Universal Error Telemetry & Share Engine (`error_telemetry.py`, `INV-OBS-001`)**:
-  - Automatic PII/secret scrubbing (`scrub_pii`), 20-step action breadcrumbs, and innermost-frame SHA-256 fingerprinting.
-  - `OPEN -> FIXED -> REGRESSION` lifecycle tracking in `.unigov/error_logs/events.db` + crash-safe `queue/*.json`.
-  - 1-command shareable redacted `.zip` diagnostic export (`unigov bug-bundle`) and optional Firebase Firestore REST sync (`unigov errors --sync`).
-- **Drift & Self-Audit (`unigov drift`, `unigov audit-self`)**: Staged/unstaged drift & secret scanning plus `100/100` self-audit health verification.
-- **UniForge Researcher (`unigov research`, `uniforge research`)**: Scans Android Gradle, Python, and Node manifests against 2026 SOTA baselines, deprecation rules (`kotlin-kapt` → `KSP2`, `SafetyNet` → `Play Integrity`, `targetSdk < 35`, `Java < 21`, R8 release minification), and optional live PyPI/npm registry checks (`--online`), outputting `PLANNING/RESEARCH_LATEST_STANDARDS.md`.
+- **UniVerify:** Is the artifact supported by acceptable verification evidence?
+- **UniReview:** How strong is the engineering quality, and what material improvements are justified?
+- **UniGov:** Is the requested operation permitted under current policy and task state?
 
----
+A quality score cannot override failed verification; verification cannot override governance authorization.
 
-## UniGov 2.0: The 5 Autonomous Cognitive Organs
+## Security and trust boundaries
 
-1. **`unigov cartography`** (`cartography.py`) — Polyglot stack detection (Android Compose, Next.js 15, Rust, Python) & Clean Architecture layer classification (`DOMAIN`, `DATA`, `PRESENTATION`, `INFRASTRUCTURE`).
-2. **`unigov screen-intel`** (`screen_intel.py`) — Compose & TSX spatial layout tree extractor verifying 48x48dp touch targets, system bar insets, and scroll containers.
-3. **`unigov vision-eval`** (`vision_anchor.py`) — Offline-first local DB fallback audit, Law ACC-001 integer-paise financial check, and UI readability verification.
-4. **`unigov auto-deliberate`** (`auto_deliberation.py`) — Context-aware blast-radius & domain sensitivity risk scorer (`FINANCIAL`, `AUTH`, `SAFETY`, `DATABASE_SCHEMA`) with autonomous Red Team critique triggers.
-5. **`unigov learn-reflex`** (`reflexive_learner.py`) — Failure pattern clustering & candidate invariant synthesis queued to `UniEvolve` (`PENDING_APPROVAL`).
+- **Fail closed:** required sandbox isolation is not silently replaced by host execution.
+- **Capability-based access:** workload permissions are granted through explicit policy/session boundaries.
+- **Evidence-bound verification:** results are tied to the artifact and evidence examined.
+- **Human-controlled sensitive operations:** production credentials and high-impact actions require explicit authorization.
+- **Constrained remediation:** UniReview remediation is approval-gated; failed post-change tests are expected to trigger rollback.
+- **Observable state:** task state, events, audit trails and workspace changes are inspectable.
 
----
+### UniExec Linux prerequisites
 
-## Quick Start & Master CLI
+The hardened Linux backend depends on Bubblewrap, libseccomp and a delegated cgroup v2 parent with required controllers. UniExec does not modify systemd or host cgroup delegation. If isolation is unavailable, execution fails closed.
+
+Documented limitations include no Windows isolation backend and no enforced cgroup `io.max` bandwidth/IOPS control. See [UniExec guide](packages/uniexec/README.md).
+
+## Evidence, not hype
+
+These are repository-reported test snapshots from specific environments—not universal guarantees.
+
+| Evidence | Reported result | Context |
+|---|---:|---|
+| Monorepo test suite | **639 passed** | PR #7; live cgroup v2 delegation enabled |
+| UniExec UE-SCC 1.1 | **196 passed, 0 skipped** | Privileged Linux with delegated cgroup v2; PR #8 |
+| UniForge diagnostics | **17/17** | ISC-01 certification evidence |
+| UniMemory 2.0 | **42/42** | PR #3 package hardening |
+| UniVerify package | **136 passed** | UV-C5 report |
+
+Evidence:
+- [ISC-01 master certification report](PLANNING/ISC_01_MASTER_CERTIFICATION_REPORT.md)
+- [639-test monorepo result — PR #7](https://github.com/UniAiOwner/UniForge-2.0/pull/7)
+- [UniExec UE-SCC 1.1 — PR #8](https://github.com/UniAiOwner/UniForge-2.0/pull/8)
+- [UniMemory 2.0 hardening — PR #3](https://github.com/UniAiOwner/UniForge-2.0/pull/3)
+- [UniVerify UV-C5 independent release audit](packages/univerify/PLANNING/UV_C5_INDEPENDENT_RELEASE_AUDIT.md)
+
+**Release caveat:** UV-C5 records `CONDITIONAL / PENDING_C4_AC_03_PROD_KEY`. Production Ed25519 private-key provisioning was not executed; explicit authorization, approved filesystem provisioning and subsequent verification remain required. Passing tests do not imply unconditional production certification.
+
+## Quickstart
+
+### Requirements
+
+- Python **3.11+** (root `pyproject.toml`).
+- Linux for the hardened Bubblewrap execution backend.
+- `uv` or `pip`.
+- Bubblewrap, libseccomp and delegated cgroup v2 for isolated UniExec workloads.
+
+### Clone and install
 
 ```bash
-# Instant workspace bootstrap (introspects project & activates governance)
-uniforge activate
+git clone https://github.com/UniAiOwner/UniForge-2.0.git
+cd UniForge-2.0
 
-# Run holistic 15-pillar system diagnostics
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[all]"
+```
+
+The root `[all]` extra declares optional packages; it does not install OS-level sandbox prerequisites. For local editable source-package development, follow [Installation & setup](docs/getting-started.md).
+
+### First commands
+
+```bash
+uniforge --help
 uniforge doctor
-
-# Run all 9 monorepo test suites (402 package tests)
+uniforge status
 uniforge test
-
-# Audit project stack against latest 2026 standards & deprecations
-uniforge research [path] [--online]
-
-# View active workspace governance, constraints & DAG status
-uniforge status [path]
-
-# Ingest planning markdown docs & sync PROJECT_VISION_AND_PLAN/
-unigov ingest ./docs --auto-approve
-
-# Run deterministic drift & security check
-unigov drift --skip-llm --unstaged
-
-# View captured error telemetry / sync to Firebase / export shareable .zip bundle
-unigov errors [--sync] [--resolve <fingerprint>]
-unigov bug-bundle
-
-# Run UniGov holistic self-audit (100/100)
-unigov audit-self
+uniforge activate
 ```
 
----
+Command availability can depend on installed extras and workspace integrations. Run `uniforge doctor` and inspect `uniforge --help` on the target machine before enabling agent writes.
 
-## Repository Layout
+## A bounded end-to-end demonstration
 
-```text
-UniForge/
-├── bin/                   # Global CLI wrappers & symlinks
-├── src/uniforge/          # Master CLI, activator, planner & workspace router
-├── packages/
-│   ├── unigov/            # Sovereign Governance Engine, 5 Organs, Vision/Plan Sync & Error Telemetry
-│   ├── uniskill/          # Surgical Skill Router & Economizer
-│   ├── unimemory/         # 5-Tier Memory & HippoRAG 2 Graph
-│   ├── univerify/         # Z3 SMT & Law-000 Gatekeeper
-│   ├── uniexec/           # Bubblewrap Sandboxed Execution
-│   ├── unibus/            # UDS IPC & Work Mutex Bus
-│   ├── uniwatch/          # Inotify AST Sentinel
-│   ├── triad/             # 3-Specialist Coding Triad
-│   └── deliberation/      # 5 Councils + MCTS Planner
-├── PLANNING/              # Architectural plans, GSIE reviews & cognitive brain state
-├── pyproject.toml         # Package configuration
-└── Makefile               # Build & test targets
-```
+UED-01 exercised one controlled task in an isolated temporary repository: memory recall, skill routing, governance initialization, sandboxed test execution, deliberately failed edit and exact rollback, a clean fix, multi-language static analysis, ephemeral test attestation and a human-controlled commit gate.
+
+This is integration evidence for **one bounded scenario**, not proof that all pillars autonomously solve arbitrary tasks or that production credential provisioning is complete.
+
+## Documentation map
+
+| Guide | Contents |
+|---|---|
+| [Documentation home](docs/README.md) | Complete guide index |
+| [Getting started](docs/getting-started.md) | Environment, installation and first commands |
+| [Architecture](docs/architecture.md) | Pillars, roles and decision boundaries |
+| [Engineering workflow](docs/workflow.md) | Task lifecycle, failure path and human gates |
+| [Security model](docs/security.md) | Sandbox assumptions and limitations |
+| [Verification & evidence](docs/verification.md) | Tests, diagnostics and release caveats |
+| [UniReview](docs/unireview.md) | Quality scoring and approved remediation |
+| [Contributing](CONTRIBUTING.md) | Contribution and validation standards |
+
+## Who should explore UniForge?
+
+Developers and engineering teams interested in AI-assisted development with explicit governance, persistent project context, sandboxed execution, inspectable verification and human approval boundaries.
+
+UniForge is an actively evolving engineering project. Review the security model, open issues and current release evidence before using it for sensitive workloads.
+
+## Project principles
+
+1. Evidence before claims.
+2. Least privilege before convenience.
+3. Verification separate from authorization.
+4. Minimal remediation before broad rewrites.
+5. Human control over high-impact operations.
+6. No feature expansion without a demonstrated need.
+
+## License, security and support
+
+- License: see [LICENSE](LICENSE), if present in the repository.
+- Issues: [GitHub Issues](https://github.com/UniAiOwner/UniForge-2.0/issues).
+- Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
+- Security: use GitHub's private vulnerability reporting if enabled for this repository.
 
 ---
 
 <div align="center">
-  <sub>Architected by <strong>Founder Shoeb Ahmad</strong> &amp; <strong>Antigravity (UniAi)</strong></sub>
+
+**Build with context. Execute with boundaries. Verify with evidence.**
+
+<sub>UniForge 2.0 · An engineering system in active development</sub>
+
 </div>
-
----
-
-## Installation Profiles (Online & Offline Wheelhouse)
-
-1. **Development Editable Workspace:**
-   ```bash
-   uv pip install \
-     -e packages/unibus -e packages/unimemory -e packages/univerify \
-     -e packages/uniskill -e packages/uniexec -e packages/uniwatch \
-     -e packages/unigov -e packages/triad -e packages/deliberation \
-     -e ".[all]"
-   ```
-2. **Standalone `uniexec` Runtime (`0` external dependencies):**
-   ```bash
-   uv pip install ./packages/uniexec
-   ```
-3. **Offline / Air-Gapped Wheelhouse Deployment:**
-   ```bash
-   # On connected build machine:
-   mkdir -p dist/wheelhouse
-   pip download -d dist/wheelhouse hatchling setuptools wheel \
-     ./packages/unibus ./packages/unimemory ./packages/univerify \
-     ./packages/uniskill ./packages/uniexec ./packages/uniwatch \
-     ./packages/unigov ./packages/triad ./packages/deliberation .
-
-   # On offline target machine:
-   uv pip install --offline --no-index --find-links dist/wheelhouse uniforge[all]
-   ```
