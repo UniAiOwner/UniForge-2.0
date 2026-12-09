@@ -233,3 +233,21 @@ class TokenEngine:
     def serialize_dtcg(self, doc: Dict[str, Any]) -> str:
         """Deterministic JSON serialization of a DTCG document."""
         return json.dumps(doc, indent=2, sort_keys=True) + "\n"
+
+    def validate_token_references(self, token_refs: List[str], dtcg_doc: Dict[str, Any]) -> List[str]:
+        """Validate that every semantic token reference resolves in the shared DTCG document."""
+        leaves = _flatten_tokens(dtcg_doc)
+        spacing_aliases = {"xs": "1", "sm": "2", "md": "4", "lg": "6"}
+        missing: List[str] = []
+        for ref in token_refs:
+            if ref in leaves:
+                continue
+            parts = ref.split(".", 1)
+            candidates = [f"primitive.{ref}", f"semantic.{ref}", f"theme.light.{ref}"]
+            if len(parts) == 2 and parts[0] == "color":
+                candidates.append(f"theme.light.{parts[1]}")
+            if len(parts) == 2 and parts[0] == "spacing" and parts[1] in spacing_aliases:
+                candidates.append(f"primitive.spacing.{spacing_aliases[parts[1]]}")
+            if not any(c in leaves for c in candidates):
+                missing.append(f"Unknown token reference '{ref}'")
+        return missing

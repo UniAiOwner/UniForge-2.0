@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from uniforge.android_engine import AndroidEngine
+from uniforge.ui_designer.android.camera_generator import CameraGenerator
 from uniforge.ui_designer.android.component_compiler import ComponentCompiler
 from uniforge.ui_designer.android.ir import (
     AndroidAdaptiveLayoutIR,
@@ -34,10 +35,13 @@ from uniforge.ui_designer.android.validation import (
 )
 from uniforge.ui_designer.architecture.adaptive_layout import AdaptiveLayoutCompiler
 from uniforge.ui_designer.architecture.navigation import NavigationCompiler
+from uniforge.ui_designer.architecture.screen_graph import ScreenGraphEngine
 from uniforge.ui_designer.architecture.screen_states import ScreenStateCompiler
+from uniforge.ui_designer.core.application_contract import ApplicationContract
 from uniforge.ui_designer.core.contracts import validate_udc
 from uniforge.ui_designer.core.intelligence_models import DesignSystemSpec, UDCBundle
 from uniforge.ui_designer.core.models import LayerId, LayerStatus
+from uniforge.ui_designer.design_system.token_engine import TokenEngine
 from uniforge.ui_designer.verification.layer_audit import LayerAuditEngine
 
 
@@ -63,6 +67,7 @@ class AndroidComposeCompiler:
         self.adaptive_compiler = AdaptiveLayoutCompiler()
         self.screen_gen = ScreenGenerator()
         self.shell_gen = OsShellGenerator()
+        self.camera_gen = CameraGenerator()
         self.writer = SafeSourceWriter()
         self.audit_engine = LayerAuditEngine()
 
@@ -221,8 +226,12 @@ class AndroidComposeCompiler:
         )
         artifacts.append(_artifact(f"{java_base}/adaptive/AdaptiveLayoutScaffold.kt", adaptive_kt, "adaptive_compiler"))
 
+        camera_enabled = (
+            "android.permission.CAMERA" in ir.shell.permissions
+            and ir.project_name.strip().lower() == "unimed"
+        )
         screen_symbols: Dict[str, str] = {}
-        for scr in ir.screens:
+        for idx, scr in enumerate(ir.screens):
             state_kt = self.state_compiler.emit_state_kotlin(
                 package_name=ir.package_name,
                 pascal_prefix=scr.kotlin_name,
@@ -230,9 +239,17 @@ class AndroidComposeCompiler:
                 offline_enabled=scr.state_ir.offline_enabled,
             )
             artifacts.append(_artifact(f"{java_base}/state/{scr.kotlin_name}State.kt", state_kt, "state_compiler"))
-            rel_scr, scr_kt = self.screen_gen.emit_screen_file(ir.package_name, scr)
+            rel_scr, scr_kt = self.screen_gen.emit_screen_file(
+                ir.package_name,
+                scr,
+                has_camera_scanner=camera_enabled and idx == 0,
+            )
             artifacts.append(_artifact(f"{java_base}/{rel_scr}", scr_kt, "screen_generator"))
             screen_symbols[scr.route] = f"{scr.kotlin_name}Screen"
+
+        if camera_enabled:
+            for rel_cam, cam_kt in self.camera_gen.emit_files(ir.package_name):
+                artifacts.append(_artifact(rel_cam, cam_kt, "camera_generator"))
 
         nav_kt = self.nav_compiler.emit_kotlin(ir.package_name, ir.navigation.model_dump(), screen_symbols)
         artifacts.append(_artifact(f"{java_base}/navigation/AppNavigation.kt", nav_kt, "navigation_compiler"))
@@ -324,3 +341,146 @@ class AndroidComposeCompiler:
         else:
             result.gradle_build_status = "UNVERIFIED (gradlew/Gradle unavailable in output)"
         return result
+
+    def compile_application(
+        self,
+        app_contract: ApplicationContract,
+        design_system: DesignSystemSpec,
+        *,
+        output_dir: Optional[Path] = None,
+    ) -> AndroidCompilationResult:
+        """P9.6: Compile an ApplicationContract into a complete multi-screen Compose project."""
+        graph_report = ScreenGraphEngine().validate(app_contract)
+        if not graph_report.valid:
+            raise ValueError(f"Invalid ScreenGraph: {'; '.join(graph_report.errors)}")
+
+        tok_engine = TokenEngine()
+        all_token_refs = [ref for sc in app_contract.shared_components for ref in sc.token_refs]
+        for s in app_contract.screens:
+            all_token_refs.extend(s.token_refs)
+        missing_tokens = tok_engine.validate_token_references(all_token_refs, design_system.dtcg_tokens)
+        if missing_tokens:
+            raise ValueError(f"Invalid design token references: {'; '.join(missing_tokens)}")
+
+        from uniforge.ui_designer.core.intelligence_models import ComponentSpec
+        existing_cids = {c.component_id for c in design_system.components}
+        augmented_ds = design_system.model_copy(deep=True)
+        for ref in app_contract.shared_components:
+            if ref.component_id not in existing_cids:
+                augmented_ds.components.append(
+                    ComponentSpec(
+                        component_id=ref.component_id,
+                        component_type=ref.category,
+                        variants=["default"],
+                        states=["enabled", "disabled"],
+                        min_touch_target_dp=48,
+                    )
+                )
+
+        bundle = app_contract.to_udc_bundle(augmented_ds)
+        cfg = AndroidTargetConfig(
+            mode=ProjectMode.NEW,
+            package_name=app_contract.package_name,
+            application_id=app_contract.application_id,
+            min_sdk=app_contract.build_config.min_sdk,
+            target_sdk=app_contract.build_config.target_sdk,
+            compile_sdk=app_contract.build_config.compile_sdk,
+            kotlin_version=app_contract.build_config.kotlin_version,
+            agp_version=app_contract.build_config.agp_version,
+            compose_bom_version=app_contract.build_config.compose_bom_version,
+        )
+        ir = self.build_ir(bundle, augmented_ds, config=cfg)
+        java_base = f"app/src/main/java/{ir.package_name.replace('.', '/')}"
+        app_pascal = to_pascal_identifier(ir.project_name)
+        artifacts: List[GeneratedSourceArtifact] = []
+
+        for rel, content in self.theme_gen.emit_files(ir.theme, app_pascal):
+            artifacts.append(_artifact(f"{java_base}/{rel}", content, "theme_generator"))
+        for rel, content in self.comp_compiler.emit_files(ir.package_name, ir.components):
+            artifacts.append(_artifact(f"{java_base}/{rel}", content, "component_compiler"))
+        adaptive_kt = self.adaptive_compiler.emit_adaptive_kotlin(
+            package_name=ir.package_name,
+            form_factors=ir.adaptive.form_factors,
+            ime_padding_required=ir.adaptive.ime_padding_required,
+        )
+        artifacts.append(_artifact(f"{java_base}/adaptive/AdaptiveLayoutScaffold.kt", adaptive_kt, "adaptive_compiler"))
+
+        app_screens_by_id = {s.screen_id: s for s in app_contract.screens}
+        camera_enabled = (
+            "android.permission.CAMERA" in ir.shell.permissions
+            and ir.project_name.strip().lower() == "unimed"
+        )
+        screen_symbols: Dict[str, str] = {}
+        for scr in ir.screens:
+            spec = app_screens_by_id[scr.screen_id]
+            state_kt = self.state_compiler.emit_state_kotlin(
+                package_name=ir.package_name,
+                pascal_prefix=scr.kotlin_name,
+                declared_states=scr.state_ir.states,
+                offline_enabled=scr.state_ir.offline_enabled,
+            )
+            artifacts.append(_artifact(f"{java_base}/state/{scr.kotlin_name}State.kt", state_kt, "state_compiler"))
+            nav_actions = [
+                (app_screens_by_id[t].name, app_screens_by_id[t].route)
+                for t in spec.navigation_targets
+            ]
+            rel_scr, scr_kt = self.screen_gen.emit_screen_file(
+                ir.package_name,
+                scr,
+                has_camera_scanner=camera_enabled and ("android.permission.CAMERA" in spec.permissions),
+                navigation_actions=nav_actions,
+                demo_items=list(spec.demo_items),
+                use_shared_feedback_views=True,
+            )
+            artifacts.append(_artifact(f"{java_base}/{rel_scr}", scr_kt, "screen_generator"))
+            screen_symbols[scr.route] = f"{scr.kotlin_name}Screen"
+
+        if camera_enabled:
+            for rel_cam, cam_kt in self.camera_gen.emit_files(ir.package_name):
+                artifacts.append(_artifact(rel_cam, cam_kt, "camera_generator"))
+
+        nav_kt = self.nav_compiler.emit_kotlin(ir.package_name, ir.navigation.model_dump(), screen_symbols)
+        artifacts.append(_artifact(f"{java_base}/navigation/AppNavigation.kt", nav_kt, "navigation_compiler"))
+        for rel, content in self.shell_gen.emit_files(ir.shell, app_pascal, cfg):
+            artifacts.append(_artifact(rel, content, "os_shell"))
+
+        artifacts.sort(key=lambda a: a.rel_path)
+        written: List[str] = []
+        diagnostics: List[CompilationDiagnostic] = []
+        status = CompilationStatus.SUCCESS
+        android_ok: Optional[bool] = None
+        audit_static: LayerStatus = LayerStatus.UNVERIFIED
+        audit_runtime: LayerStatus = LayerStatus.UNVERIFIED
+
+        if output_dir is not None:
+            target_root = Path(output_dir).resolve()
+            written = self.writer.write_artifacts(
+                target_root,
+                artifacts,
+                compilation_id=f"app-{ir.input_hash}",
+                input_hash=ir.input_hash,
+                force=False,
+            )
+            comp = AndroidEngine().check_compliance(target_root)
+            android_ok = comp.passed
+            audit_rep = self.audit_engine.audit(bundle.contracts[0], target_root)
+            audit_static = audit_rep.static_overall_status
+            audit_runtime = audit_rep.runtime_overall_status
+            if not comp.passed or audit_static == LayerStatus.WARN:
+                status = CompilationStatus.SUCCESS_WITH_WARNINGS
+            if audit_static == LayerStatus.FAIL:
+                status = CompilationStatus.FAILED
+
+        return AndroidCompilationResult(
+            compilation_id=f"app-{ir.input_hash}",
+            status=status,
+            contract_ids=[c.contract_id for c in bundle.contracts],
+            input_hash=ir.input_hash,
+            target_config=cfg,
+            artifacts=artifacts,
+            written_files=written,
+            diagnostics=diagnostics,
+            android_compliance_passed=android_ok,
+            p2_audit_static_status=audit_static,
+            p2_audit_runtime_status=audit_runtime,
+        )

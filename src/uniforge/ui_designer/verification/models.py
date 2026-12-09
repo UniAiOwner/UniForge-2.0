@@ -67,6 +67,9 @@ class RuntimeEnvironmentReport(BaseModel):
     adb_path: Optional[str] = None
     adb_version: Optional[str] = None
     gradle_available: bool = False
+    gradle_path: Optional[str] = None
+    gradle_version: Optional[str] = None
+    gradle_source: Optional[str] = None
     kotlinc_available: bool = False
     emulator_available: bool = False
     devices: List[AndroidDeviceInfo] = Field(default_factory=list)

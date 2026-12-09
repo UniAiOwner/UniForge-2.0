@@ -50,6 +50,61 @@ def parse_adb_devices_output(stdout: str) -> List[AndroidDeviceInfo]:
     return sorted(devices, key=lambda d: d.serial)
 
 
+_GRADLE_VER_RE = re.compile(r"Gradle\s+(\d+)\.(\d+)(?:\.(\d+))?")
+_MIN_COMPAT_GRADLE = (8, 9, 0)
+_DEFAULT_GRADLE_CACHE: dict[tuple[str, tuple[int, int, int]], tuple[Optional[str], Optional[str], Optional[str]]] = {}
+
+
+def _parse_gradle_version(stdout: str) -> Optional[tuple[int, int, int]]:
+    m = _GRADLE_VER_RE.search(stdout or "")
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+
+
+def discover_gradle_executable(
+    runner: CommandRunner = _default_runner,
+    *,
+    cache_roots: Optional[List[Path]] = None,
+    path_executable: Optional[str] = None,
+    min_version: tuple[int, int, int] = _MIN_COMPAT_GRADLE,
+) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """Safely discover a compatible Gradle executable from PATH or wrapper dist cache."""
+    use_memo = runner is _default_runner and cache_roots is None and path_executable is None
+    memo_key = (os.environ.get("PATH", ""), min_version)
+    if use_memo and memo_key in _DEFAULT_GRADLE_CACHE:
+        return _DEFAULT_GRADLE_CACHE[memo_key]
+
+    candidates: List[tuple[str, Path]] = []
+    path_bin = path_executable if path_executable is not None else shutil.which("gradle")
+    if path_bin:
+        candidates.append(("PATH", Path(path_bin)))
+
+    roots = cache_roots if cache_roots is not None else [Path.home() / ".gradle" / "wrapper" / "dists"]
+    cached_bins: List[Path] = []
+    for root in roots:
+        if root.is_dir():
+            cached_bins.extend(root.glob("gradle-*-bin/*/gradle-*/bin/gradle"))
+    for p in sorted(cached_bins, reverse=True):
+        candidates.append(("WRAPPER_CACHE", p))
+
+    for source, exe in candidates:
+        if not exe.is_file() or not os.access(exe, os.X_OK):
+            continue
+        rc, out, _ = runner([str(exe), "--version"], 10)
+        if rc != 0:
+            continue
+        ver = _parse_gradle_version(out)
+        if ver is not None and ver >= min_version:
+            found = (str(exe), f"{ver[0]}.{ver[1]}.{ver[2]}", source)
+            if use_memo:
+                _DEFAULT_GRADLE_CACHE[memo_key] = found
+            return found
+    if use_memo:
+        _DEFAULT_GRADLE_CACHE[memo_key] = (None, None, None)
+    return None, None, None
+
+
 class RuntimeEnvironmentInspector:
     """Inspects host SDK/build tools and connected Android devices without fabricating defaults."""
 
@@ -59,7 +114,8 @@ class RuntimeEnvironmentInspector:
     def inspect(self) -> RuntimeEnvironmentReport:
         tc = AndroidEngine().detect_toolchain()
         adb_path = tc.adb_path or shutil.which("adb")
-        gradle_avail = shutil.which("gradle") is not None
+        gradle_path, gradle_ver, gradle_src = discover_gradle_executable(self._run)
+        gradle_avail = gradle_path is not None
         kotlinc_avail = shutil.which("kotlinc") is not None
 
         sdk_root = tc.android_home or os.environ.get("ANDROID_HOME")
@@ -88,6 +144,9 @@ class RuntimeEnvironmentInspector:
             adb_path=adb_path,
             adb_version=adb_ver,
             gradle_available=gradle_avail,
+            gradle_path=gradle_path,
+            gradle_version=gradle_ver,
+            gradle_source=gradle_src,
             kotlinc_available=kotlinc_avail,
             emulator_available=emulator_avail,
             devices=devices,

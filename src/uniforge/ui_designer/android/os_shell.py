@@ -77,6 +77,8 @@ class OsShellGenerator:
             f'    <uses-permission android:name="{escape_xml_text(p)}" />'
             for p in sorted(set(shell.permissions))
         ]
+        if "android.permission.CAMERA" in shell.permissions:
+            perm_lines.append('    <uses-feature android:name="android.hardware.camera" android:required="false" />')
         manifest_xml = "\n".join(
             [
                 '<?xml version="1.0" encoding="utf-8"?>',
@@ -111,7 +113,27 @@ class OsShellGenerator:
         return tuple(files)
 
     def _emit_gradle_project(self, shell: AndroidShellIR, target: AndroidTargetConfig) -> List[Tuple[str, str]]:
-        settings = f'rootProject.name = "{escape_xml_text(shell.app_name)}"\ninclude(":app")\n'
+        settings = "\n".join(
+            [
+                "pluginManagement {",
+                "    repositories {",
+                "        google()",
+                "        mavenCentral()",
+                "        gradlePluginPortal()",
+                "    }",
+                "}",
+                "dependencyResolutionManagement {",
+                "    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)",
+                "    repositories {",
+                "        google()",
+                "        mavenCentral()",
+                "    }",
+                "}",
+                f'rootProject.name = "{escape_xml_text(shell.app_name)}"',
+                'include(":app")',
+                "",
+            ]
+        )
         root_build = "\n".join(
             [
                 "plugins {",
@@ -121,6 +143,17 @@ class OsShellGenerator:
                 "}",
                 "",
             ]
+        )
+        camera_deps = (
+            [
+                '    implementation("androidx.camera:camera-core:1.4.1")',
+                '    implementation("androidx.camera:camera-camera2:1.4.1")',
+                '    implementation("androidx.camera:camera-lifecycle:1.4.1")',
+                '    implementation("androidx.camera:camera-view:1.4.1")',
+                '    implementation("com.google.mlkit:barcode-scanning:17.3.0")',
+            ]
+            if "android.permission.CAMERA" in shell.permissions
+            else []
         )
         app_build = "\n".join(
             [
@@ -140,6 +173,13 @@ class OsShellGenerator:
                 "        versionCode = 1",
                 '        versionName = "1.0.0"',
                 "    }",
+                "    compileOptions {",
+                "        sourceCompatibility = JavaVersion.VERSION_17",
+                "        targetCompatibility = JavaVersion.VERSION_17",
+                "    }",
+                "    kotlinOptions {",
+                '        jvmTarget = "17"',
+                "    }",
                 "    buildFeatures { compose = true }",
                 "}",
                 "",
@@ -149,6 +189,7 @@ class OsShellGenerator:
                 '    implementation("androidx.compose.material3:material3")',
                 '    implementation("androidx.navigation:navigation-compose:2.8.3")',
                 '    implementation("androidx.core:core-splashscreen:1.0.1")',
+                *camera_deps,
                 "}",
                 "",
             ]

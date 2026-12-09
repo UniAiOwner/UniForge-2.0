@@ -42,6 +42,12 @@ class ComponentCompiler:
                 src = self._emit_summary_card(comp_pkg, design_pkg)
             elif comp.component_id == "nav_destination_bar":
                 src = self._emit_nav_bar(comp_pkg, min_dp)
+            elif comp.component_id == "search_field":
+                src = self._emit_search_field(comp_pkg, min_dp)
+            elif comp.component_id == "entity_list_item":
+                src = self._emit_entity_list_item(comp_pkg, design_pkg)
+            elif comp.component_id == "state_feedback_views":
+                src = self._emit_state_feedback_views(comp_pkg, design_pkg, min_dp)
             else:
                 src = self._emit_generic_component(comp_pkg, comp.kotlin_name, min_dp)
             out.append((f"components/{comp.kotlin_name}.kt", src))
@@ -211,6 +217,128 @@ class ComponentCompiler:
                 "            )",
                 "        }",
                 "    }",
+                "}",
+                "",
+            ]
+        )
+
+    def _emit_search_field(self, pkg: str, min_dp: int) -> str:
+        return "\n".join(
+            [
+                f"package {pkg}",
+                "",
+                "import androidx.compose.foundation.layout.defaultMinSize",
+                "import androidx.compose.foundation.layout.fillMaxWidth",
+                "import androidx.compose.material3.OutlinedTextField",
+                "import androidx.compose.material3.Text",
+                "import androidx.compose.runtime.Composable",
+                "import androidx.compose.ui.Modifier",
+                "import androidx.compose.ui.semantics.contentDescription",
+                "import androidx.compose.ui.semantics.semantics",
+                "import androidx.compose.ui.unit.dp",
+                "",
+                "@Composable",
+                "fun SearchField(",
+                "    query: String,",
+                "    onQueryChange: (String) -> Unit,",
+                "    placeholder: String = \"Search\",",
+                "    modifier: Modifier = Modifier,",
+                ") {",
+                "    OutlinedTextField(",
+                "        value = query,",
+                "        onValueChange = onQueryChange,",
+                "        label = { Text(placeholder) },",
+                "        singleLine = true,",
+                f"        modifier = modifier.fillMaxWidth().defaultMinSize(minHeight = {min_dp}.dp)",
+                "            .semantics { contentDescription = placeholder },",
+                "    )",
+                "}",
+                "",
+            ]
+        )
+
+    def _emit_entity_list_item(self, pkg: str, design_pkg: str) -> str:
+        return "\n".join(
+            [
+                f"package {pkg}",
+                "",
+                "import androidx.compose.foundation.layout.Column",
+                "import androidx.compose.foundation.layout.fillMaxWidth",
+                "import androidx.compose.foundation.layout.padding",
+                "import androidx.compose.material3.Card",
+                "import androidx.compose.material3.MaterialTheme",
+                "import androidx.compose.material3.Text",
+                "import androidx.compose.runtime.Composable",
+                "import androidx.compose.ui.Modifier",
+                f"import {design_pkg}.DesignSpacing",
+                "",
+                "@Composable",
+                "fun EntityListItem(",
+                "    title: String,",
+                "    subtitle: String? = null,",
+                "    modifier: Modifier = Modifier,",
+                ") {",
+                "    Card(modifier = modifier.fillMaxWidth()) {",
+                "        Column(modifier = Modifier.padding(DesignSpacing.md)) {",
+                "            Text(text = title, style = MaterialTheme.typography.bodyLarge)",
+                "            if (subtitle != null) {",
+                "                Text(text = subtitle, style = MaterialTheme.typography.bodySmall)",
+                "            }",
+                "        }",
+                "    }",
+                "}",
+                "",
+            ]
+        )
+
+    def _emit_state_feedback_views(self, pkg: str, design_pkg: str, min_dp: int) -> str:
+        return "\n".join(
+            [
+                f"package {pkg}",
+                "",
+                "import androidx.compose.foundation.layout.Arrangement",
+                "import androidx.compose.foundation.layout.Column",
+                "import androidx.compose.foundation.layout.defaultMinSize",
+                "import androidx.compose.foundation.layout.fillMaxWidth",
+                "import androidx.compose.material3.Button",
+                "import androidx.compose.material3.CircularProgressIndicator",
+                "import androidx.compose.material3.Text",
+                "import androidx.compose.runtime.Composable",
+                "import androidx.compose.ui.Modifier",
+                "import androidx.compose.ui.unit.dp",
+                f"import {design_pkg}.DesignSpacing",
+                "",
+                "@Composable",
+                "fun LoadingStateView(modifier: Modifier = Modifier) {",
+                "    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DesignSpacing.sm)) {",
+                "        CircularProgressIndicator()",
+                '        Text("Loading...")',
+                "    }",
+                "}",
+                "",
+                "@Composable",
+                "fun EmptyStateView(message: String, onRefresh: () -> Unit, modifier: Modifier = Modifier) {",
+                "    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DesignSpacing.sm)) {",
+                '        SummaryCard(title = "Empty", valueText = message)',
+                f"        Button(onClick = onRefresh, modifier = Modifier.defaultMinSize(minWidth = {min_dp}.dp, minHeight = {min_dp}.dp)) {{",
+                '            Text("Refresh")',
+                "        }",
+                "    }",
+                "}",
+                "",
+                "@Composable",
+                "fun ErrorStateView(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {",
+                "    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DesignSpacing.sm)) {",
+                '        SummaryCard(title = "Error", valueText = message)',
+                f"        Button(onClick = onRetry, modifier = Modifier.defaultMinSize(minWidth = {min_dp}.dp, minHeight = {min_dp}.dp)) {{",
+                '            Text("Retry")',
+                "        }",
+                "    }",
+                "}",
+                "",
+                "@Composable",
+                "fun OfflineStateView(pendingCount: Int, modifier: Modifier = Modifier) {",
+                '    SummaryCard(title = "Offline Mode", valueText = "$pendingCount pending", subtitle = "Queued locally.", modifier = modifier)',
                 "}",
                 "",
             ]

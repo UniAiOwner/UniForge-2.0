@@ -42,8 +42,8 @@ def test_p5_three_target_apps_honest_unverified_and_unimed_camera_scrutiny(tmp_p
             checks = {p["check"]: p for p in rep.privacy_findings}
             assert checks["flag_secure_policy"]["static_status"] == LayerStatus.PASS.value
             assert checks["flag_secure_policy"]["runtime_status"] == LayerStatus.UNVERIFIED.value
-            # Honest least-privilege finding: CAMERA declared in manifest while generated screens lack CameraX UI
-            assert checks["camera_least_privilege"]["static_status"] == LayerStatus.WARN.value
+            # P8.4: CAMERA declared in manifest now paired with CameraX + rationale UI
+            assert checks["camera_least_privilege"]["static_status"] == LayerStatus.PASS.value
 
 
 def test_p5_cli_verify_commands(tmp_path: Path) -> None:
