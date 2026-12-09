@@ -16,7 +16,7 @@ def test_designer_health_and_honest_capabilities() -> None:
     status = designer.health()
     assert status.pillar == "UniUiDesigner"
     assert status.pillar_number == 10
-    assert status.phase == "P5"
+    assert status.phase == "P6"
     assert status.status == "READY"
 
     by_name = {cap.name: cap for cap in status.capabilities}

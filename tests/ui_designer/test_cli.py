@@ -48,7 +48,7 @@ def test_ui_status_json() -> None:
     assert res.exit_code == 0
     payload = json.loads(res.stdout)
     assert payload["pillar"] == "UniUiDesigner"
-    assert payload["phase"] == "P5"
+    assert payload["phase"] == "P6"
     assert payload["status"] == "READY"
 
 

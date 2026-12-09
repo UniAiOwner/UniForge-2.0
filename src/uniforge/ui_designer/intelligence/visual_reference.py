@@ -67,6 +67,9 @@ class VisualReferenceEngine:
 
     def _analyze_svg(self, raw: bytes, src_hash: str, prov: SourceProvenance) -> VisualReferenceProfile:
         text = raw.decode("utf-8")
+        upper_text = text.upper()
+        if "<!DOCTYPE" in upper_text or "<!ENTITY" in upper_text:
+            raise ValueError("SVG contains disallowed DOCTYPE or ENTITY declaration")
         if _SVG_SCRIPT_RE.search(text):
             raise ValueError("SVG contains unsafe script or event-handler markup")
         if _SVG_EXTERNAL_REF_RE.search(text):

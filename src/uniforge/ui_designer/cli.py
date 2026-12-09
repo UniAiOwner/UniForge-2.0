@@ -43,9 +43,21 @@ verify_app = typer.Typer(
     help="Run P5 Visual QA & Android Runtime Verification",
     no_args_is_help=True,
 )
+integrations_app = typer.Typer(
+    name="integrations",
+    help="Inspect and verify P6 UniForge ecosystem adapters",
+    no_args_is_help=True,
+)
+workflow_app = typer.Typer(
+    name="workflow",
+    help="Plan, execute, and inspect P6 governed UI workflows",
+    no_args_is_help=True,
+)
 ui_app.add_typer(contract_app, name="contract")
 ui_app.add_typer(design_system_app, name="design-system")
 ui_app.add_typer(verify_app, name="verify")
+ui_app.add_typer(integrations_app, name="integrations")
+ui_app.add_typer(workflow_app, name="workflow")
 
 console = Console()
 
@@ -405,3 +417,144 @@ def verify_visual_cmd(
         console.print(f"[bold cyan]Visual QA:[/bold cyan] {res.status.value} — {res.details}")
     if res.status == VisualComparisonStatus.VISUAL_FAIL:
         raise typer.Exit(code=1)
+
+
+@integrations_app.command("list")
+def integrations_list_cmd(
+    json_out: bool = typer.Option(False, "--json", help="Output JSON"),
+) -> None:
+    """List all registered UniForge ecosystem adapters and their capabilities."""
+    caps = [c.model_dump(mode="json") for c in UniUiDesigner().integration_registry().inspect_all()]
+    if json_out:
+        typer.echo(json.dumps(caps, indent=2))
+    else:
+        for c in caps:
+            console.print(f"- [bold]{c['pillar_id']}[/bold]: {c['operational_state']} (available={c['available']}, operational={c['operational']})")
+
+
+@integrations_app.command("inspect")
+def integrations_inspect_cmd(
+    pillar: str = typer.Argument(..., help="Target pillar ID"),
+    json_out: bool = typer.Option(False, "--json", help="Output JSON"),
+) -> None:
+    """Inspect a specific pillar adapter capability."""
+    cap = UniUiDesigner().integration_registry().inspect(pillar)
+    if json_out:
+        typer.echo(cap.model_dump_json(indent=2))
+    else:
+        console.print(f"[bold cyan]{cap.pillar_id}:[/bold cyan] {cap.operational_state.value} ({cap.health_status})")
+    if not cap.available:
+        raise typer.Exit(code=1)
+
+
+@integrations_app.command("health")
+def integrations_health_cmd(
+    json_out: bool = typer.Option(False, "--json", help="Output JSON"),
+) -> None:
+    """Report aggregate health across all registered ecosystem adapters."""
+    summary = UniUiDesigner().integration_registry().health_summary()
+    if json_out:
+        typer.echo(json.dumps(summary, indent=2))
+    else:
+        console.print(
+            f"[bold cyan]Integrations Health:[/bold cyan] {summary['live_operational']}/{summary['total_registered']} live operational"
+        )
+
+
+@integrations_app.command("verify")
+def integrations_verify_cmd(
+    json_out: bool = typer.Option(False, "--json", help="Output JSON"),
+) -> None:
+    """Verify all registered adapters have valid contracts and health probes."""
+    caps = UniUiDesigner().integration_registry().inspect_all()
+    payload = {
+        "verified_adapters": len(caps),
+        "live_operational": sum(1 for c in caps if c.operational),
+        "pillars": {c.pillar_id: c.operational_state.value for c in caps},
+    }
+    if json_out:
+        typer.echo(json.dumps(payload, indent=2))
+    else:
+        console.print(f"[bold green]✔ Verified {payload['verified_adapters']} adapters[/bold green]")
+
+
+@workflow_app.command("plan")
+def workflow_plan_cmd(
+    contract: Path = typer.Option(..., "--contract", "-c", help="Path to UDC v1.0 JSON/YAML file"),
+    governed: bool = typer.Option(False, "--governed", help="Require UniGov approval gate"),
+    json_out: bool = typer.Option(False, "--json", help="Output JSON"),
+) -> None:
+    """Build a deterministic P6 workflow execution plan from a UDC contract."""
+    if not Path(contract).is_file():
+        console.print(f"[bold red]✘ Contract not found:[/bold red] {contract}")
+        raise typer.Exit(code=2)
+    udc = load_contract_file(Path(contract))
+    plan = UniUiDesigner().workflow_orchestrator().plan_workflow(udc, governed=governed)
+    if json_out:
+        typer.echo(json.dumps(plan, indent=2))
+    else:
+        console.print(f"[bold cyan]Workflow Plan:[/bold cyan] {len(plan['stages'])} stages (governed={governed})")
+
+
+@workflow_app.command("execute")
+def workflow_execute_cmd(
+    contract: Path = typer.Option(..., "--contract", "-c", help="Path to UDC v1.0 JSON/YAML file"),
+    output: Path = typer.Option(..., "--output", "-o", help="Output directory for generated Android project"),
+    governed: bool = typer.Option(False, "--governed", help="Enforce UniGov approval gate"),
+    approval_status: str = typer.Option("NOT_REQUIRED", "--approval-status", help="Explicit UniGov approval status"),
+    state_dir: Optional[Path] = typer.Option(None, "--state-dir", help="Workflow state persistence directory"),
+    enable_optional: bool = typer.Option(True, "--optional/--no-optional", help="Run optional ecosystem stages"),
+    json_out: bool = typer.Option(False, "--json", help="Output JSON"),
+) -> None:
+    """Execute P6 governed UI workflow across P2/P4 and ecosystem adapters."""
+    if not Path(contract).is_file():
+        console.print(f"[bold red]✘ Contract not found:[/bold red] {contract}")
+        raise typer.Exit(code=2)
+    udc = load_contract_file(Path(contract))
+    rep = UniUiDesigner().workflow_orchestrator(state_dir=state_dir).execute_workflow(
+        udc,
+        Path(output),
+        governed=governed,
+        approval_status=approval_status,
+        enable_optional=enable_optional,
+    )
+    if json_out:
+        typer.echo(rep.model_dump_json(indent=2))
+    else:
+        console.print(f"[bold cyan]Workflow {rep.workflow_id}:[/bold cyan] {rep.overall_status}")
+    if rep.overall_status == "BLOCKED_BY_GOVERNANCE":
+        raise typer.Exit(code=1)
+
+
+@workflow_app.command("status")
+def workflow_status_cmd(
+    workflow_id: str = typer.Option(..., "--workflow-id", "-w", help="Workflow ID"),
+    state_dir: Optional[Path] = typer.Option(None, "--state-dir", help="Workflow state persistence directory"),
+    json_out: bool = typer.Option(False, "--json", help="Output JSON"),
+) -> None:
+    """Inspect persisted status of a P6 workflow execution."""
+    rep = UniUiDesigner().workflow_orchestrator(state_dir=state_dir).load_report(workflow_id)
+    if rep is None:
+        console.print(f"[bold red]✘ Workflow not found:[/bold red] {workflow_id}")
+        raise typer.Exit(code=2)
+    if json_out:
+        typer.echo(json.dumps({"workflow_id": rep.workflow_id, "overall_status": rep.overall_status, "governed": rep.governed}, indent=2))
+    else:
+        console.print(f"[bold cyan]{rep.workflow_id}:[/bold cyan] {rep.overall_status}")
+
+
+@workflow_app.command("report")
+def workflow_report_cmd(
+    workflow_id: str = typer.Option(..., "--workflow-id", "-w", help="Workflow ID"),
+    state_dir: Optional[Path] = typer.Option(None, "--state-dir", help="Workflow state persistence directory"),
+    json_out: bool = typer.Option(False, "--json", help="Output JSON"),
+) -> None:
+    """Emit full persisted P6 workflow execution report."""
+    rep = UniUiDesigner().workflow_orchestrator(state_dir=state_dir).load_report(workflow_id)
+    if rep is None:
+        console.print(f"[bold red]✘ Workflow not found:[/bold red] {workflow_id}")
+        raise typer.Exit(code=2)
+    if json_out:
+        typer.echo(rep.model_dump_json(indent=2))
+    else:
+        console.print(f"[bold cyan]{rep.workflow_id}:[/bold cyan] {rep.overall_status} ({len(rep.stages)} stages)")

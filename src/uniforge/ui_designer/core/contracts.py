@@ -175,10 +175,15 @@ def to_json(contract: UniDesignContract) -> str:
     return json.dumps(payload, indent=2, sort_keys=True) + "\n"
 
 
+_MAX_CONTRACT_BYTES = 512_000
+
+
 def from_json(raw: str) -> UniDesignContract:
-    """Safely parse JSON text and validate as UniDesignContract."""
+    """Strictly parse JSON text into a validated UniDesignContract."""
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("JSON contract input is empty")
+    if len(raw.encode("utf-8")) > _MAX_CONTRACT_BYTES:
+        raise ValueError(f"JSON contract exceeds {_MAX_CONTRACT_BYTES} byte limit")
     parsed = json.loads(raw, parse_constant=_reject_json_constant)
     if not isinstance(parsed, dict):
         raise ValueError("JSON contract root must be an object")
@@ -212,6 +217,8 @@ def from_yaml(raw: str) -> UniDesignContract:
         raise RuntimeError("PyYAML is not installed; YAML parsing is unavailable") from exc
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("YAML contract input is empty")
+    if len(raw.encode("utf-8")) > _MAX_CONTRACT_BYTES:
+        raise ValueError(f"YAML contract exceeds {_MAX_CONTRACT_BYTES} byte limit")
     parsed = yaml.safe_load(raw)
     if not isinstance(parsed, dict):
         raise ValueError("YAML contract root must be a mapping/object")
@@ -223,6 +230,8 @@ def load_contract_file(path: Path) -> UniDesignContract:
     target = Path(path)
     if not target.is_file():
         raise FileNotFoundError(f"Contract file not found: {target}")
+    if target.stat().st_size > _MAX_CONTRACT_BYTES:
+        raise ValueError(f"Contract file exceeds {_MAX_CONTRACT_BYTES} byte limit: {target}")
     suffix = target.suffix.lower()
     raw = target.read_text(encoding="utf-8")
     if suffix == ".json":

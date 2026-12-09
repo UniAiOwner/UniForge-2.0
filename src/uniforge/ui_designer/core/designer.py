@@ -455,17 +455,29 @@ class UniUiDesigner:
             CapabilityEntry(
                 name="cross_pillar_adapters",
                 phase="P6",
-                status=CapabilityStatus.PLANNED,
-                detail="Scheduled for P6; external pillar adapters intentionally omitted in P1.",
+                status=CapabilityStatus.IMPLEMENTED,
+                detail="P6 typed integration registry, 11 ecosystem adapters, and fail-closed workflow orchestrator.",
             ),
         ]
 
+    def integration_registry(self):
+        """Return default P6 IntegrationRegistry with all 11 ecosystem adapters."""
+        from uniforge.ui_designer.integrations import build_default_integration_registry
+
+        return build_default_integration_registry()
+
+    def workflow_orchestrator(self, *, state_dir: Optional[Path] = None):
+        """Return P6 EcosystemWorkflowOrchestrator wired to the default integration registry."""
+        from uniforge.ui_designer.integrations import EcosystemWorkflowOrchestrator
+
+        return EcosystemWorkflowOrchestrator(self.integration_registry(), state_dir=state_dir)
+
     def health(self) -> DesignerStatus:
-        """Return deterministic P1 readiness and capability report."""
+        """Return deterministic readiness and capability report."""
         return DesignerStatus(
             pillar="UniUiDesigner",
             pillar_number=10,
-            phase="P5",
+            phase="P6",
             status="READY",
             supported_contract_versions=self.registry.list_contract_versions(),
             supported_platforms=self.registry.list_platforms(),
