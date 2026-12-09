@@ -306,6 +306,19 @@ class UniUiDesigner:
         """Inspect host Android SDK, Gradle, and connected ADB devices truthfully."""
         return self.runtime_orchestrator.env_inspector.inspect()
 
+    def compile_application(
+        self,
+        app_contract: Any,
+        design_system: DesignSystemSpec,
+        output_dir: Optional[Path] = None,
+    ) -> AndroidCompilationResult:
+        """P9: Compile an ApplicationContract into a complete multi-screen Android project."""
+        return AndroidComposeCompiler().compile_application(
+            app_contract,
+            design_system,
+            output_dir=output_dir,
+        )
+
     def verify_android_runtime(
         self,
         contract: UniDesignContract | Mapping[str, Any] | Path | str,
@@ -341,6 +354,120 @@ class UniUiDesigner:
             diff_output_path=diff_output_path,
             warn_threshold=warn_threshold,
             fail_threshold=fail_threshold,
+        )
+
+    def analyze_visual(self, request: Any) -> tuple[Any, Any]:
+        """P11: Analyze a visual artifact into VisualDocument and VisualQualityReport."""
+        from uniforge.ui_designer.visual_intelligence import (
+            VisualAccessibilityAnalyzer,
+            VisualDesignMapper,
+            VisualIngestionEngine,
+            VisualQualityEvaluator,
+            VisualStructureExtractor,
+        )
+
+        metadata, rgb_array = VisualIngestionEngine().ingest(request.visual_input)
+        regions, elements, xml_count, ocr_used, limitations = VisualStructureExtractor().extract(
+            visual_input=request.visual_input,
+            metadata=metadata,
+            rgb_array=rgb_array,
+            enable_ocr=request.enable_ocr,
+        )
+        token_mapping = VisualDesignMapper().map_to_tokens(
+            screen_id=request.visual_input.screen_id,
+            rgb_array=rgb_array,
+            elements=elements,
+            expected_token_colors=request.expected_token_colors,
+            expected_spacing_grid_px=request.expected_spacing_grid_px,
+        )
+        from uniforge.ui_designer.visual_intelligence.models import VisualDocument
+
+        doc = VisualDocument(
+            document_id=f"vdoc-{metadata.asset_id}",
+            screen_id=request.visual_input.screen_id,
+            metadata=metadata,
+            regions=regions,
+            elements=elements,
+            token_mapping=token_mapping,
+            xml_node_count=xml_count,
+            ocr_used=ocr_used,
+            limitations=limitations,
+        )
+        a11y_findings = VisualAccessibilityAnalyzer().analyze(
+            doc,
+            min_contrast_ratio=request.min_contrast_ratio,
+            min_touch_dp=request.expected_min_touch_dp,
+        )
+        report = VisualQualityEvaluator().evaluate_single(doc, a11y_findings)
+        return doc, report
+
+    def evaluate_visual_suite(self, requests: List[Any]) -> tuple[List[Any], Any]:
+        """P11: Analyze and cross-evaluate a multi-screen visual suite."""
+        from uniforge.ui_designer.visual_intelligence import VisualQualityEvaluator
+
+        pairs = [self.analyze_visual(req) for req in requests]
+        suite_report = VisualQualityEvaluator().evaluate_suite(pairs)
+        return pairs, suite_report
+
+    def propose_visual_refinements(self, report: Any) -> List[Any]:
+        """P11: Generate bounded, reversible refinement proposals from visual findings."""
+        from uniforge.ui_designer.visual_intelligence import RefinementEngine
+
+        return RefinementEngine().generate_proposals(report.findings)
+
+    def compare_visual_intelligence(self, request: Any) -> Any:
+        """P11: Viewport-aware, masked, structural visual regression comparison."""
+        from uniforge.ui_designer.visual_intelligence import VisualRegressionEngine
+
+        return VisualRegressionEngine().compare(request)
+
+    def plan_application_from_brief(self, brief: Any) -> Any:
+        """P12: Parse an ApplicationBrief and produce an executable ApplicationEngineeringPlan."""
+        from uniforge.ui_designer.autonomous import (
+            ApplicationPlanningEngine,
+            RequirementsIntelligenceEngine,
+        )
+
+        reqs, errors = RequirementsIntelligenceEngine().analyze(brief)
+        plan = ApplicationPlanningEngine().build_plan(brief, reqs)
+        if errors:
+            plan = plan.model_copy(update={"blocked_reasons": list(plan.blocked_reasons) + errors})
+        return plan
+
+    def run_autonomous_engineering(
+        self,
+        brief: Any,
+        workspace_dir: Path,
+        *,
+        autonomy_level: Any = None,
+        run_real_gradle: bool = False,
+    ) -> Any:
+        """P12: Execute end-to-end governed autonomous application engineering."""
+        from uniforge.ui_designer.autonomous import (
+            AutonomousEngineeringOrchestrator,
+            AutonomyLevel,
+        )
+
+        level = autonomy_level or AutonomyLevel.LEVEL_4_CERTIFY
+        return AutonomousEngineeringOrchestrator().execute(
+            brief,
+            Path(workspace_dir),
+            autonomy_level=level,
+            run_real_gradle=run_real_gradle,
+        )
+
+    def resume_autonomous_engineering(
+        self,
+        workspace_dir: Path,
+        *,
+        run_real_gradle: bool = False,
+    ) -> Any:
+        """P12: Resume an interrupted autonomous engineering run from checkpoint."""
+        from uniforge.ui_designer.autonomous import AutonomousEngineeringOrchestrator
+
+        return AutonomousEngineeringOrchestrator().resume_run(
+            Path(workspace_dir),
+            run_real_gradle=run_real_gradle,
         )
 
     def validate_contract(

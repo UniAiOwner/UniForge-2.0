@@ -1,0 +1,75 @@
+"""UniUiDesigner P12: Autonomous Application Engineering Engine (`UD-P12-01`)."""
+
+from uniforge.ui_designer.autonomous.generation import AutonomousGenerationEngine
+from uniforge.ui_designer.autonomous.governance import GovernanceController, GovernanceSecurityError
+from uniforge.ui_designer.autonomous.models import (
+    ApplicationBrief,
+    ApplicationEngineeringPlan,
+    ApplicationRequirement,
+    ArchitectureDecision,
+    AutonomyLevel,
+    BuildExecutionResult,
+    EngineeringCertification,
+    EngineeringCheckpoint,
+    EngineeringDependency,
+    EngineeringEvent,
+    EngineeringExecutionState,
+    EngineeringRisk,
+    EngineeringRun,
+    EngineeringWorkItem,
+    GeneratedArtifact,
+    GeneratedSourceManifest,
+    GenerationRequest,
+    RefinementDecision,
+    ReleaseReadinessReport,
+    RequirementCoverageReport,
+    RequirementCoverageStatus,
+    RequirementOrigin,
+    RequirementTrace,
+    RiskDisposition,
+    TestExecutionResult,
+    VisualFeedbackResult,
+)
+from uniforge.ui_designer.autonomous.orchestrator import AutonomousEngineeringOrchestrator
+from uniforge.ui_designer.autonomous.planning import ApplicationPlanningEngine, topological_sort_work_items
+from uniforge.ui_designer.autonomous.requirements import RequirementsIntelligenceEngine
+from uniforge.ui_designer.autonomous.verification import AutonomousVerificationEngine
+from uniforge.ui_designer.autonomous.visual_feedback import VisualFeedbackController
+
+__all__ = [
+    "ApplicationBrief",
+    "ApplicationEngineeringPlan",
+    "ApplicationPlanningEngine",
+    "ApplicationRequirement",
+    "ArchitectureDecision",
+    "AutonomousEngineeringOrchestrator",
+    "AutonomousGenerationEngine",
+    "AutonomousVerificationEngine",
+    "AutonomyLevel",
+    "BuildExecutionResult",
+    "EngineeringCertification",
+    "EngineeringCheckpoint",
+    "EngineeringDependency",
+    "EngineeringEvent",
+    "EngineeringExecutionState",
+    "EngineeringRisk",
+    "EngineeringRun",
+    "EngineeringWorkItem",
+    "GeneratedArtifact",
+    "GeneratedSourceManifest",
+    "GenerationRequest",
+    "GovernanceController",
+    "GovernanceSecurityError",
+    "RefinementDecision",
+    "ReleaseReadinessReport",
+    "RequirementCoverageReport",
+    "RequirementCoverageStatus",
+    "RequirementOrigin",
+    "RequirementTrace",
+    "RequirementsIntelligenceEngine",
+    "RiskDisposition",
+    "TestExecutionResult",
+    "VisualFeedbackController",
+    "VisualFeedbackResult",
+    "topological_sort_work_items",
+]
