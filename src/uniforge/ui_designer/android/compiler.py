@@ -1,0 +1,326 @@
+"""WS-02 & WS-14/15: End-to-End Deterministic Android Jetpack Compose Compiler."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from uniforge.android_engine import AndroidEngine
+from uniforge.ui_designer.android.component_compiler import ComponentCompiler
+from uniforge.ui_designer.android.ir import (
+    AndroidAdaptiveLayoutIR,
+    AndroidCompilationResult,
+    AndroidNavigationIR,
+    AndroidProjectIR,
+    AndroidScreenIR,
+    AndroidShellIR,
+    AndroidStateIR,
+    AndroidTargetConfig,
+    CompilationDiagnostic,
+    CompilationStatus,
+    GeneratedSourceArtifact,
+    ProjectMode,
+)
+from uniforge.ui_designer.android.os_shell import OsShellGenerator
+from uniforge.ui_designer.android.screen_generator import ScreenGenerator
+from uniforge.ui_designer.android.source_writer import SafeSourceWriter
+from uniforge.ui_designer.android.theme_generator import ThemeGenerator
+from uniforge.ui_designer.android.validation import (
+    check_unique_normalized_names,
+    enforce_compiler_bounds,
+    to_pascal_identifier,
+    validate_package_name,
+)
+from uniforge.ui_designer.architecture.adaptive_layout import AdaptiveLayoutCompiler
+from uniforge.ui_designer.architecture.navigation import NavigationCompiler
+from uniforge.ui_designer.architecture.screen_states import ScreenStateCompiler
+from uniforge.ui_designer.core.contracts import validate_udc
+from uniforge.ui_designer.core.intelligence_models import DesignSystemSpec, UDCBundle
+from uniforge.ui_designer.core.models import LayerId, LayerStatus
+from uniforge.ui_designer.verification.layer_audit import LayerAuditEngine
+
+
+def _artifact(rel_path: str, content: str, owner_stage: str) -> GeneratedSourceArtifact:
+    return GeneratedSourceArtifact(
+        rel_path=rel_path,
+        content=content,
+        sha256=hashlib.sha256(content.encode("utf-8")).hexdigest()[:16],
+        owner_stage=owner_stage,
+    )
+
+
+class AndroidComposeCompiler:
+    """UDC-driven deterministic compiler producing multi-screen Android Jetpack Compose projects."""
+
+    COMPILER_VERSION = "1.0.0-p4"
+
+    def __init__(self) -> None:
+        self.theme_gen = ThemeGenerator()
+        self.comp_compiler = ComponentCompiler()
+        self.nav_compiler = NavigationCompiler()
+        self.state_compiler = ScreenStateCompiler()
+        self.adaptive_compiler = AdaptiveLayoutCompiler()
+        self.screen_gen = ScreenGenerator()
+        self.shell_gen = OsShellGenerator()
+        self.writer = SafeSourceWriter()
+        self.audit_engine = LayerAuditEngine()
+
+    def build_ir(
+        self,
+        bundle: UDCBundle,
+        design_system: DesignSystemSpec,
+        config: Optional[AndroidTargetConfig] = None,
+    ) -> AndroidProjectIR:
+        """Normalize UDCBundle + DesignSystemSpec into a validated AndroidProjectIR."""
+        cfg = config or AndroidTargetConfig(
+            mode=ProjectMode.EXISTING,
+            package_name=f"com.uniforge.{to_pascal_identifier(bundle.project_name).lower()}",
+            application_id=f"com.uniforge.{to_pascal_identifier(bundle.project_name).lower()}",
+        )
+        if not cfg.package_name or not cfg.application_id:
+            raise ValueError("REQUIRES_INPUT: package_name and application_id are required")
+
+        pkg = validate_package_name(cfg.package_name)
+        app_id = validate_package_name(cfg.application_id)
+
+        for c in bundle.contracts:
+            res = validate_udc(c)
+            if not res.valid:
+                raise ValueError(f"Invalid UDC contract '{c.contract_id}': {'; '.join(res.errors)}")
+            if c.target.platform.value != "android":
+                raise ValueError(f"UNSUPPORTED target platform '{c.target.platform.value}' for Android compiler")
+
+        enforce_compiler_bounds(len(bundle.screens), len(design_system.components))
+
+        theme_ir = self.theme_gen.build_ir(design_system, pkg)
+        comp_irs = self.comp_compiler.build_ir(design_system.components)
+        first_contract = bundle.contracts[0]
+        nav_spec = self.nav_compiler.compile_spec(
+            bundle.navigation,
+            bundle.contracts,
+            form_factors=first_contract.target.form_factors,
+        )
+        nav_ir = AndroidNavigationIR(package_name=pkg, **nav_spec)
+
+        screen_names = check_unique_normalized_names([s.screen_id for s in bundle.screens])
+        by_route = {c.navigation.route: c for c in bundle.contracts if c.navigation is not None}
+
+        screens_ir: List[AndroidScreenIR] = []
+        any_sensitive = False
+        needs_camera_perm = False
+        for scr in bundle.screens:
+            c = by_route.get(scr.route, first_contract)
+            pascal = screen_names[scr.screen_id]
+            sensitive = bool(c.security_privacy.sensitive_screen or c.security_privacy.flag_secure)
+            any_sensitive = any_sensitive or sensitive
+            if LayerId.L11 in c.architecture.applicable_layers:
+                needs_camera_perm = True
+            state_ir = AndroidStateIR(
+                screen_id=scr.screen_id,
+                kotlin_prefix=pascal,
+                states=list(c.states),
+                offline_enabled=("offline" in c.states),
+                saved_state_keys=["summary"],
+                requires_confirm_dialog=bool(c.security_privacy.destructive_confirm_required and sensitive),
+            )
+            screens_ir.append(
+                AndroidScreenIR(
+                    screen_id=scr.screen_id,
+                    kotlin_name=pascal,
+                    route=scr.route,
+                    title=scr.title,
+                    purpose=scr.purpose,
+                    component_names=[comp.kotlin_name for comp in comp_irs],
+                    state_ir=state_ir,
+                    sensitive_screen=sensitive,
+                    flag_secure=bool(c.security_privacy.flag_secure),
+                    tabular_numerals=bool(c.design_tokens.tabular_numerals_required),
+                    hardware_dependencies=["android.permission.CAMERA"] if LayerId.L11 in c.architecture.applicable_layers else [],
+                )
+            )
+
+        permissions = ["android.permission.CAMERA"] if needs_camera_perm else []
+        adaptive_ir = AndroidAdaptiveLayoutIR(
+            form_factors=list(first_contract.target.form_factors),
+            navigation_container=nav_ir.container_type,
+            ime_padding_required=True,
+        )
+        shell_ir = AndroidShellIR(
+            package_name=pkg,
+            application_id=app_id,
+            app_name=bundle.project_name,
+            sensitive_flag_secure=any_sensitive,
+            permissions=permissions,
+            min_sdk=cfg.min_sdk,
+            target_sdk=cfg.target_sdk,
+            compile_sdk=cfg.compile_sdk,
+        )
+        in_hash = hashlib.sha256(
+            f"{bundle.bundle_id}:{pkg}:{app_id}:{cfg.mode.value}".encode("utf-8")
+        ).hexdigest()[:16]
+
+        return AndroidProjectIR(
+            project_name=bundle.project_name,
+            package_name=pkg,
+            application_id=app_id,
+            mode=cfg.mode,
+            input_hash=in_hash,
+            theme=theme_ir,
+            components=comp_irs,
+            navigation=nav_ir,
+            adaptive=adaptive_ir,
+            shell=shell_ir,
+            screens=screens_ir,
+        )
+
+    def compile(
+        self,
+        bundle: UDCBundle,
+        design_system: DesignSystemSpec,
+        config: Optional[AndroidTargetConfig] = None,
+    ) -> AndroidCompilationResult:
+        """Compile UDCBundle + DesignSystemSpec into deterministic Android source artifacts (in-memory)."""
+        cfg = config or AndroidTargetConfig(
+            mode=ProjectMode.EXISTING,
+            package_name=f"com.uniforge.{to_pascal_identifier(bundle.project_name).lower()}",
+            application_id=f"com.uniforge.{to_pascal_identifier(bundle.project_name).lower()}",
+        )
+        if not cfg.package_name or not cfg.application_id:
+            return AndroidCompilationResult(
+                compilation_id="comp-requires-input",
+                status=CompilationStatus.REQUIRES_INPUT,
+                contract_ids=[c.contract_id for c in bundle.contracts],
+                input_hash=bundle.metadata.input_hash,
+                target_config=cfg,
+                diagnostics=[
+                    CompilationDiagnostic(
+                        code="P4-INPUT-001",
+                        severity="ERROR",
+                        stage="target_validation",
+                        message="package_name and application_id are required for Android compilation.",
+                    )
+                ],
+            )
+
+        ir = self.build_ir(bundle, design_system, cfg)
+        app_pascal = to_pascal_identifier(ir.project_name)
+        java_base = f"app/src/main/java/{ir.package_name.replace('.', '/')}"
+        artifacts: List[GeneratedSourceArtifact] = []
+
+        for rel, content in self.theme_gen.emit_files(ir.theme, app_pascal):
+            artifacts.append(_artifact(f"{java_base}/{rel}", content, "theme_generator"))
+
+        for rel, content in self.comp_compiler.emit_files(ir.package_name, ir.components):
+            artifacts.append(_artifact(f"{java_base}/{rel}", content, "component_compiler"))
+
+        adaptive_kt = self.adaptive_compiler.emit_adaptive_kotlin(
+            package_name=ir.package_name,
+            form_factors=ir.adaptive.form_factors,
+            ime_padding_required=ir.adaptive.ime_padding_required,
+        )
+        artifacts.append(_artifact(f"{java_base}/adaptive/AdaptiveLayoutScaffold.kt", adaptive_kt, "adaptive_compiler"))
+
+        screen_symbols: Dict[str, str] = {}
+        for scr in ir.screens:
+            state_kt = self.state_compiler.emit_state_kotlin(
+                package_name=ir.package_name,
+                pascal_prefix=scr.kotlin_name,
+                declared_states=scr.state_ir.states,
+                offline_enabled=scr.state_ir.offline_enabled,
+            )
+            artifacts.append(_artifact(f"{java_base}/state/{scr.kotlin_name}State.kt", state_kt, "state_compiler"))
+            rel_scr, scr_kt = self.screen_gen.emit_screen_file(ir.package_name, scr)
+            artifacts.append(_artifact(f"{java_base}/{rel_scr}", scr_kt, "screen_generator"))
+            screen_symbols[scr.route] = f"{scr.kotlin_name}Screen"
+
+        nav_kt = self.nav_compiler.emit_kotlin(ir.package_name, ir.navigation.model_dump(), screen_symbols)
+        artifacts.append(_artifact(f"{java_base}/navigation/AppNavigation.kt", nav_kt, "navigation_compiler"))
+
+        for rel, content in self.shell_gen.emit_files(ir.shell, app_pascal, cfg):
+            artifacts.append(_artifact(rel, content, "os_shell"))
+
+        artifacts.append(
+            _artifact(
+                "generated/design_tokens/design_tokens.json",
+                self.theme_gen and __import__("json").dumps(
+                    {
+                        "light": ir.theme.light_colors | {"text_primary": ir.theme.light_colors["on-surface"], "text_secondary": ir.theme.light_colors["on-surface"], "secondary": ir.theme.light_colors["primary"]},
+                        "dark": ir.theme.dark_colors | {"text_primary": ir.theme.dark_colors["on-surface"], "text_secondary": ir.theme.dark_colors["on-surface"], "secondary": ir.theme.dark_colors["primary"]},
+                    },
+                    indent=2,
+                    sort_keys=True,
+                ) + "\n",
+                "token_mapping",
+            )
+        )
+
+        artifacts.sort(key=lambda a: a.rel_path)
+        return AndroidCompilationResult(
+            compilation_id=f"comp-{ir.input_hash}",
+            status=CompilationStatus.SUCCESS,
+            contract_ids=[c.contract_id for c in bundle.contracts],
+            input_hash=ir.input_hash,
+            target_config=cfg,
+            artifacts=artifacts,
+        )
+
+    def generate(
+        self,
+        bundle: UDCBundle,
+        design_system: DesignSystemSpec,
+        output_path: Path,
+        config: Optional[AndroidTargetConfig] = None,
+        *,
+        force: bool = False,
+        dry_run: bool = False,
+    ) -> AndroidCompilationResult:
+        """Compile, write safely (unless dry_run), and run AndroidEngine + P2 static audit."""
+        result = self.compile(bundle, design_system, config)
+        if result.status in {CompilationStatus.REQUIRES_INPUT, CompilationStatus.FAILED, CompilationStatus.UNSUPPORTED}:
+            return result
+        if dry_run:
+            return result
+
+        out_root = Path(output_path).resolve()
+        written = self.writer.write_artifacts(
+            out_root,
+            result.artifacts,
+            compilation_id=result.compilation_id,
+            input_hash=result.input_hash,
+            force=force,
+        )
+        result.written_files = written
+
+        # Run AndroidEngine compliance & P2 static audit
+        compliance = AndroidEngine().check_compliance(out_root)
+        result.android_compliance_passed = compliance.passed
+        if not compliance.passed:
+            for v in compliance.violations:
+                result.diagnostics.append(
+                    CompilationDiagnostic(
+                        code=v.rule,
+                        severity="WARNING",
+                        stage="android_engine_compliance",
+                        message=v.detail,
+                        file_path=v.file,
+                    )
+                )
+
+        audit_rep = self.audit_engine.audit(bundle.contracts[0], out_root)
+        result.p2_audit_static_status = audit_rep.static_overall_status
+        result.p2_audit_runtime_status = audit_rep.runtime_overall_status
+
+        if audit_rep.static_overall_status == LayerStatus.FAIL:
+            result.status = CompilationStatus.FAILED
+        elif result.diagnostics or audit_rep.static_overall_status == LayerStatus.WARN:
+            result.status = CompilationStatus.SUCCESS_WITH_WARNINGS
+
+        # Honest Gradle check: only run if gradlew exists inside output_root
+        gradlew = out_root / "gradlew"
+        if gradlew.is_file():
+            build_rep = AndroidEngine().run_gradle(out_root, task=":app:compileDebugKotlin")
+            result.gradle_build_status = "PASS" if build_rep.passed else "FAIL"
+        else:
+            result.gradle_build_status = "UNVERIFIED (gradlew/Gradle unavailable in output)"
+        return result

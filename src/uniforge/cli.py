@@ -10,6 +10,7 @@ from typing import Optional
 from rich.console import Console
 from rich.panel import Panel
 from unimemory.project_intelligence.cli import upis_app
+from uniforge.ui_designer.cli import ui_app
 
 app = typer.Typer(
     help="UniForge: Sovereign Autonomous Developer Suite & Engineering Machine",
@@ -50,6 +51,7 @@ app.add_typer(spec_app, name="spec")
 app.add_typer(task_app, name="task")
 app.add_typer(android_app, name="android")
 app.add_typer(design_app, name="design")
+app.add_typer(ui_app, name="ui")
 app.add_typer(invent_app, name="invent")
 app.add_typer(upis_app, name="upis")
 console = Console()
