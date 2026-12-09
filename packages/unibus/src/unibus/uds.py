@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import socket
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import Set, Dict, Any, Optional, AsyncGenerator, Tuple
 
 from unibus.config import CANONICAL_SOCKET_PATH, MAX_EVENT_BYTES
+
+logger = logging.getLogger(__name__)
 
 
 def _is_posix_uds() -> bool:
@@ -64,8 +67,8 @@ class UDSServer:
         if self.socket_path.exists():
             try:
                 self.socket_path.unlink()
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.warning("Failed to unlink stale UDS socket %s: %s", self.socket_path, exc)
 
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -77,8 +80,8 @@ class UDSServer:
             # Enforce strict user-only permissions (0600)
             try:
                 os.chmod(self.socket_path, 0o600)
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.warning("Failed to chmod UDS socket %s: %s", self.socket_path, exc)
         else:
             self._server = await asyncio.start_server(
                 self._handle_client,
@@ -103,17 +106,17 @@ class UDSServer:
                 try:
                     payload = json.loads(line.decode("utf-8"))
                     await self.broadcast(payload)
-                except Exception:
-                    pass
-        except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError):
-            pass
+                except (UnicodeDecodeError, json.JSONDecodeError, OSError) as exc:
+                    logger.debug("Dropped malformed UDS client packet: %s", exc)
+        except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError) as exc:
+            logger.debug("UDS client stream closed: %s", exc)
         finally:
             self.subscribers.discard(writer)
             try:
                 writer.close()
                 await writer.wait_closed()
-            except Exception:
-                pass
+            except (OSError, ConnectionError) as exc:
+                logger.debug("Ignoring UDS writer close error: %s", exc)
 
     async def broadcast(self, event_packet: Dict[str, Any]):
         raw_bytes = json.dumps(event_packet).encode("utf-8") + b"\n"
@@ -132,8 +135,8 @@ class UDSServer:
             self.subscribers.discard(dw)
             try:
                 dw.close()
-            except Exception:
-                pass
+            except (OSError, RuntimeError) as exc:
+                logger.debug("Ignoring dead UDS writer close error: %s", exc)
 
     async def stop(self):
         self._is_running = False
@@ -146,8 +149,8 @@ class UDSServer:
             try:
                 w.close()
                 await w.wait_closed()
-            except Exception:
-                pass
+            except (OSError, ConnectionError, RuntimeError) as exc:
+                logger.debug("Ignoring UDS subscriber close error during stop: %s", exc)
         self.subscribers.clear()
 
         if self._server:
@@ -163,8 +166,8 @@ class UDSServer:
         if self.socket_path.exists():
             try:
                 self.socket_path.unlink()
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.warning("Failed to unlink UDS socket %s on stop: %s", self.socket_path, exc)
 
 
 def _connect_sync_socket(socket_path: Path, timeout: float) -> Optional[socket.socket]:

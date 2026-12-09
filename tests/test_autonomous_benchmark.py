@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+import pytest
 from typer.testing import CliRunner
 
 from deliberation.frontal_lobe import UniCortexFrontalLobe
@@ -69,11 +70,8 @@ def test_autonomous_10_step_benchmark_on_synthetic_repo(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
     (repo / "escape_link").symlink_to(outside)
-    try:
+    with pytest.raises(WorkspaceIOError):
         gw.write_text("escape_link/pwn.txt", "blocked")
-        raise AssertionError("Expected WorkspaceIOError on symlink escape")
-    except WorkspaceIOError:
-        pass
 
     # Step 4: UniWatch Syntax Validation across all generated Python & JSON files
     for candidate in list(repo.rglob("*.py")) + list(repo.rglob("*.json")):

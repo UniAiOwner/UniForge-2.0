@@ -8,7 +8,10 @@ and multi-step blast-radius impact analysis for Python, Kotlin, TypeScript, and 
 import ast
 import hashlib
 import json
+import logging
 import math
+
+logger = logging.getLogger(__name__)
 import os
 import re
 import sqlite3
@@ -456,8 +459,8 @@ def build_project_ast_graph(project_root: Path) -> ProjectASTGraph:
                         "INSERT OR REPLACE INTO file_ast_cache (rel_path, sha256, symbols_json, edges_json) VALUES (?, ?, ?, ?)",
                         updates,
                     )
-        except sqlite3.Error:
-            pass
+        except sqlite3.Error as exc:
+            logger.warning("AST graph cache update skipped: %s", exc)
         finally:
             cache_conn.close()
 

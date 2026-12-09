@@ -4,6 +4,7 @@ UVM-R1 Unit, Regression & Adversarial Tests for Formal Proof Engine & UVM-19 Com
 
 from pathlib import Path
 import sys
+from typing import Any
 
 import pytest
 
@@ -14,7 +15,6 @@ from univerify.formal import (
     IntConst,
     ProofObligation,
     RankingTerminationProver,
-    RealConst,
     VarRef,
     Z3SolverAdapter,
 )
@@ -241,7 +241,8 @@ def test_paise_overflow_refuted_and_bool_rejected():
     assert not res_ovf.is_satisfied
     assert res_ovf.proof_status == "REFUTED"
 
-    res_bool = FormalZ3Prover.prove_paise_overflow_safety(base_amount=True, multiplier=1)  # type: ignore[arg-type]
+    bad_bool: Any = True
+    res_bool = FormalZ3Prover.prove_paise_overflow_safety(base_amount=bad_bool, multiplier=1)
     assert not res_bool.is_satisfied
     assert res_bool.proof_status == "INVALID"
 

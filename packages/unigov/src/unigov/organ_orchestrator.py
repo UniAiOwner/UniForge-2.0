@@ -172,7 +172,7 @@ class GovernedOrganOrchestrator:
         try:
             self._bus.publish_event(topic=topic, payload=payload, event_id=event_id)
             return True, None
-        except Exception as exc:  # noqa: BLE001 — UniBus transport isolation boundary; recorded in bus_err/audit
+        except Exception as exc:  # UniBus transport isolation boundary; recorded in bus_err/audit
             return False, f"{type(exc).__name__}: {exc}"
 
     def _persist_audit_log(
@@ -437,7 +437,7 @@ class GovernedOrganOrchestrator:
                 },
             )
             return response
-        except Exception as exc:  # noqa: BLE001 — fail-closed organ crash boundary; marks FAILED & audits
+        except Exception as exc:  # fail-closed organ crash boundary; marks FAILED & audits
             executor.shutdown(wait=False)
             self._registry.set_organ_state(
                 envelope.organ_id,

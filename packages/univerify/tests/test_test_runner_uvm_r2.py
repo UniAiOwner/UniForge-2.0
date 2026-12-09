@@ -44,8 +44,8 @@ def test_uniexec_unavailable_returns_incomplete_never_host_fallback(tmp_path: Pa
         import uniexec.runtime as rt
 
         monkeypatch.setattr(rt, "discover_delegated_cgroup_parent", lambda: None)
-    except ImportError:
-        pass
+    except ImportError as exc:
+        pytest.skip(f"uniexec.runtime unavailable in isolated test: {exc}")
     res = TestRunner.run_unittest(str(tfile), cwd=str(tmp_path))
     assert not res.passed
     assert res.status == "INCOMPLETE"

@@ -123,3 +123,14 @@ def test_ur01_law000_ignores_python_string_literals_but_flags_real_comments(tmp_
     assert any(f.rule_id == "LAW-000" and f.line == 3 for f in rep_bad.findings)
     assert rep_bad.overall_score <= 4.0
 
+
+def test_ur01_non_monetary_score_and_regex_exec_not_flagged(tmp_path: Path) -> None:
+    from univerify.analysis.orchestrator import LayeredStaticAnalyzer
+
+    py_rep = LayeredStaticAnalyzer.analyze("total_score: float = 9.5\n", filename="score.py")
+    assert not any(f.rule_id == "LAW-ACC-001-INTEGER-PAISE" for f in py_rep.findings)
+
+    ts_rep = LayeredStaticAnalyzer.analyze("const m = /a/.exec('a');\n", filename="app.tsx")
+    assert not any(f.rule_id == "UNSAFE-DYNAMIC-EXEC" for f in ts_rep.findings)
+
+

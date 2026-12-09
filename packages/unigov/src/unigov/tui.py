@@ -1,5 +1,8 @@
 import json
+import logging
 import sqlite3
+
+logger = logging.getLogger(__name__)
 from typing import Optional
 from textual.app import App, ComposeResult
 from textual.widgets import Header, Footer, DataTable, Static, Label
@@ -200,8 +203,8 @@ def render_terminal_dashboard() -> None:
     if sentinel_file.exists():
         try:
             sentinel_data = json.loads(sentinel_file.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("Failed to parse sentinel.json at %s: %s", sentinel_file, exc)
 
     skills_stats = {}
     skills_parity = {}
@@ -214,8 +217,8 @@ def render_terminal_dashboard() -> None:
         from uniskill.sync import audit_triple_env_parity
         skills_stats = get_catalog_stats()
         skills_parity = audit_triple_env_parity()
-    except Exception:
-        pass
+    except (ImportError, OSError, RuntimeError) as exc:
+        logger.debug("UniSkill stats unavailable in TUI: %s", exc)
 
     viol_count = sentinel_data.get("violations_count", 0)
     viol_color = "green" if not viol_count else "red"

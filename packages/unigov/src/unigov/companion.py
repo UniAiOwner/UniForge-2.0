@@ -6,11 +6,14 @@ requiring a web browser.
 """
 
 import json
+import logging
 from pathlib import Path
 import sqlite3
 import subprocess
 import time
 from typing import Dict, Any, Optional
+
+logger = logging.getLogger(__name__)
 
 from rich.console import Console
 from rich.panel import Panel
@@ -33,8 +36,8 @@ def get_active_branch(project_root: Path) -> str:
         )
         if res.returncode == 0:
             return res.stdout.strip()
-    except Exception:
-        pass
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.debug("Git branch lookup failed for %s: %s", project_root, exc)
     return "main"
 
 
@@ -113,8 +116,8 @@ def get_companion_state(project_root: Optional[Path] = None) -> Dict[str, Any]:
             s_data = json.loads(sentinel_file.read_text(encoding="utf-8"))
             sentinel_active = s_data.get("active", False)
             violations_count = s_data.get("violations_count", 0)
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, TypeError) as exc:
+            logger.warning("Failed to parse sentinel.json at %s: %s", sentinel_file, exc)
 
     return {
         "initialized": True,

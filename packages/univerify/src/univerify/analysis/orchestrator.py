@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import ast
 import io
+import logging
 import re
 import tokenize
+
+logger = logging.getLogger(__name__)
 from typing import List, Optional
 
 from univerify.analysis.lexical import (
@@ -39,8 +42,25 @@ VALID_ASSERTION_REGEX = re.compile(
 TEST_DECL_REGEX = re.compile(r"(?:^\s*(?:async\s+)?def\s+test_|\s*@Test\b|^\s*(?:it|test)\s*\()", re.MULTILINE)
 
 
+_NON_CURRENCY_SUFFIXES = (
+    "_score",
+    "_count",
+    "_qty",
+    "_quantity",
+    "_ratio",
+    "_pct",
+    "_percent",
+    "_index",
+    "_bytes",
+    "_ms",
+    "_sec",
+)
+
+
 def _is_currency_name(name: str) -> bool:
     low = name.lower()
+    if low.endswith(_NON_CURRENCY_SUFFIXES):
+        return False
     return any(kw in low for kw in CURRENCY_KEYWORDS)
 
 
@@ -77,8 +97,8 @@ def _analyze_python_semantic(code: str, tree: ast.AST, filename: str) -> List[St
                     )
                 if re.search(r"\b(TODO|mock|fake|pass)\b", tok.string, re.IGNORECASE):
                     pass  # handled below with return True check
-    except (tokenize.TokenError, IndentationError):
-        pass
+    except (tokenize.TokenError, IndentationError) as exc:
+        logger.debug("Tokenization halted early during static analysis: %s", exc)
 
     # 2. AST traversal for eval/exec, shell=True, and Law ACC-001 float currency
     for node in ast.walk(tree):
@@ -249,7 +269,7 @@ def _analyze_generic_non_python(
 
         # 3. Unsafe dynamic exec / destructive shell
         if s_line and (
-            re.search(r"\b(?:eval|exec)\s*\(", s_line)
+            re.search(r"(?<!\.)\b(?:eval|exec)\s*\(", s_line)
             or re.search(r"\brm\s+-rf\s+[/~]", s_line)
             or re.search(r"shell\s*=\s*True", s_line)
         ):

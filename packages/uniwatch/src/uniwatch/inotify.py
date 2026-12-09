@@ -3,8 +3,11 @@ Native Linux inotify wrapper via ctypes (Zero pip dependencies).
 Binds directly to libc.so.6 for sub-millisecond kernel filesystem event delivery.
 """
 
+import logging
 import os
 import struct
+
+logger = logging.getLogger(__name__)
 import select
 import ctypes
 from pathlib import Path
@@ -138,8 +141,8 @@ class NativeInotify:
         if self.fd >= 0:
             try:
                 os.close(self.fd)
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.debug("Ignoring inotify fd close error (%s): %s", self.fd, exc)
             self.fd = -1
         self.watch_descriptors.clear()
         self.path_to_wd.clear()

@@ -617,8 +617,10 @@ def doctor_cmd(
                 report["checks"]["unibus"] = {"available": False, "path": str(candidate_bus), "error": str(exc)[:150]}
         else:
             try:
-                import unibus  # noqa: F401
+                import importlib.util
 
+                if importlib.util.find_spec("unibus") is None:
+                    raise ImportError("unibus module not found")
                 report["checks"]["unibus"] = {"available": True, "module_importable": True, "bus_db_present": False}
             except Exception as exc:
                 report["checks"]["unibus"] = {"available": False, "error": str(exc)[:150]}

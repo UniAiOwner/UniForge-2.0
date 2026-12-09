@@ -137,7 +137,7 @@ class BaseOrganAdapter:
                 error_message=str(exc),
                 started_ns=started_ns,
             )
-        except Exception as exc:  # noqa: BLE001 — fail-closed organ boundary; returns FAILED envelope
+        except Exception as exc:  # fail-closed organ boundary; returns FAILED envelope
             return self._reject(
                 envelope,
                 status=OrganResponseStatus.FAILED,

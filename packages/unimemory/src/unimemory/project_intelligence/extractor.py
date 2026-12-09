@@ -8,7 +8,10 @@ without requiring any LLM, embeddings, or network access.
 from __future__ import annotations
 
 import json
+import logging
 import re
+
+logger = logging.getLogger(__name__)
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -172,8 +175,8 @@ def extract_from_markdown(
                         },
                     )
                 )
-        except json.JSONDecodeError:
-            pass
+        except json.JSONDecodeError as exc:
+            logger.debug("Skipping non-JSON structured block during knowledge extraction: %s", exc)
 
     # Track current heading
     current_section = "Document"

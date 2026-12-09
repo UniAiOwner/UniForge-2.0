@@ -1,5 +1,8 @@
+import logging
 import os
 import json
+
+logger = logging.getLogger(__name__)
 import re
 import sqlite3
 from pathlib import Path
@@ -178,8 +181,8 @@ def find_candidate_files(root_dir: Path, target_files: List[str], task_title: st
                     lp = Path(line.strip())
                     if lp.is_file() and lp.suffix in exts and lp.resolve() not in seen:
                         rg_matches.append(lp)
-        except Exception:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.debug("ripgrep candidate search skipped: %s", exc)
 
     # 5. Score candidates by token match density
     scored = []
@@ -269,8 +272,8 @@ def check_tier1_deterministic_completion(
                 for d in defs:
                     symbol = next(s for s in d[1:] if s)
                     classes_or_functions.append(symbol)
-            except Exception:
-                pass
+            except OSError as exc:
+                logger.debug("Failed to read candidate %s during Tier-1 check: %s", cand, exc)
 
         if classes_or_functions:
             title_tokens = [w.lower() for w in re.findall(r"[A-Za-z0-9]+", task_title) if len(w) >= 4 and w.lower() not in {"implement", "update", "build", "create", "task"}]
@@ -556,8 +559,8 @@ def reconcile_project(
                             reason="Partial implementation observed during reconciliation",
                             require_evidence=False,
                         )
-                    except IllegalTransitionError:
-                        pass
+                    except IllegalTransitionError as exc:
+                        logger.debug("Skipping illegal IN_PROGRESS transition for %s: %s", r.task_id, exc)
         cascade_task_completions(conn)
         from .invariants import apply_topological_phase_locks
         apply_topological_phase_locks(conn)

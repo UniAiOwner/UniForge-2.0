@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 import uuid
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Literal, Optional, Tuple
 
 from univerify.analysis.orchestrator import LayeredStaticAnalyzer
 from univerify.artifact_scorer import DeterministicArtifactScorer
@@ -28,8 +28,6 @@ from univerify.formal.termination import verify_python_loops_soundly
 from univerify.invariants import InvariantGuard
 from univerify.models import (
     GateResult,
-    InvariantCheckResult,
-    InvariantViolation,
     TestRunResult,
     Z3ProofResult,
 )
@@ -244,9 +242,15 @@ class Gatekeeper:
                 f"Z3 Refutation: {proof.mathematical_rationale} (Counter-example: {proof.counter_example})"
             )
 
-        decision_status = proof.proof_status if proof.proof_status != "REFUTED" else "FAIL"
+        decision_status: Literal["PASS", "FAIL", "INVALID", "INCOMPLETE"]
         if proof.proof_status == "PROVEN":
             decision_status = "PASS"
+        elif proof.proof_status == "INVALID":
+            decision_status = "INVALID"
+        elif proof.proof_status == "INCOMPLETE":
+            decision_status = "INCOMPLETE"
+        else:
+            decision_status = "FAIL"
 
         return GateResult(
             is_passed=proof.is_satisfied,
@@ -254,7 +258,7 @@ class Gatekeeper:
             level2_z3_proofs=[proof],
             level3_artifact_score=None,
             overall_verdict="RATIFIED" if proof.is_satisfied else "REJECTED",
-            decision_status=decision_status,  # type: ignore[arg-type]
+            decision_status=decision_status,
             latency_ms=round(latency, 2),
             blockers=blockers,
         )
@@ -271,14 +275,16 @@ class Gatekeeper:
                 f"Z3 Refutation: {proof.mathematical_rationale} (Counter-example: {proof.counter_example})"
             )
 
-        decision_status = "PASS" if proof.is_satisfied else ("INVALID" if proof.proof_status == "INVALID" else "FAIL")
+        decision_status: Literal["PASS", "FAIL", "INVALID", "INCOMPLETE"] = (
+            "PASS" if proof.is_satisfied else ("INVALID" if proof.proof_status == "INVALID" else "FAIL")
+        )
         return GateResult(
             is_passed=proof.is_satisfied,
             level1_invariants=None,
             level2_z3_proofs=[proof],
             level3_artifact_score=None,
             overall_verdict="RATIFIED" if proof.is_satisfied else "REJECTED",
-            decision_status=decision_status,  # type: ignore[arg-type]
+            decision_status=decision_status,
             latency_ms=round(latency, 2),
             blockers=blockers,
         )

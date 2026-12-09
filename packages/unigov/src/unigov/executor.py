@@ -1,7 +1,10 @@
 import ast
 import hashlib
 import json
+import logging
 import os
+
+logger = logging.getLogger(__name__)
 import re
 import shlex
 import subprocess
@@ -660,8 +663,8 @@ def execute_task_with_agent(
                 if skill_p.exists():
                     skill_text = skill_p.read_text(encoding="utf-8", errors="ignore")
                     skill_blueprint_section = f"\n\nSOVEREIGN 2026 SOTA SKILL BLUEPRINT ({best_skill['skill_name']} - Precision: {best_skill['relevance_score']}%):\n{skill_text[:3000]}\n"
-    except Exception:
-        pass
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        logger.debug("Optional skill blueprint injection skipped: %s", exc)
 
     feedback_section = f"\nPREVIOUS VERIFICATION FAILURE LOG (FIX THIS):\n{error_feedback}\n" if error_feedback else ""
     prompt = f"""
@@ -1353,8 +1356,8 @@ def verify_and_unlock(
                     outcome = record_skill_execution_outcome(routed[0]["skill_name"], passed=False)
                     if outcome["reliability_score"] < 80.0:
                         console.print(f"[bold yellow]⚠️ Skill Reliability Alert:[/bold yellow] {outcome['skill_name']} dropped to {outcome['reliability_score']}%. SOTA upgrade recommended.")
-            except Exception:
-                pass
+            except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                logger.debug("Skill failure outcome recording skipped: %s", exc)
             raise typer.Exit(1)
 
         if wt_after != wt_before or git_after != git_before:
@@ -1473,8 +1476,8 @@ def verify_and_unlock(
             from .db import resolve_gov_dir
             from .vision_plan_sync import sync_vision_and_plan
             sync_vision_and_plan(conn, resolve_gov_dir(Path(".")).parent)
-        except Exception:
-            pass
+        except (ImportError, OSError, RuntimeError) as exc:
+            logger.warning("Vision/plan sync after verification skipped: %s", exc)
 
         console.print(f"[bold green]Task {task_id} VERIFIED & LOCKED![/bold green]")
 
@@ -1490,8 +1493,8 @@ def verify_and_unlock(
             if routed and routed[0]["relevance_score"] >= 35.0:
                 outcome = record_skill_execution_outcome(routed[0]["skill_name"], passed=True)
                 console.print(f"[cyan]Skill Reliability Boosted:[/cyan] {outcome['skill_name']} -> {outcome['reliability_score']}% ({outcome['success_count']} passed)")
-        except Exception:
-            pass
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            logger.debug("Skill pass outcome recording skipped: %s", exc)
 
         # 🧠 Closed-Loop Reflexive Skill Learning
         try:
@@ -1501,8 +1504,8 @@ def verify_and_unlock(
                 sys.path.insert(0, skills_src)
             from uniskill.learner import distill_lesson_into_skill
             distill_lesson_into_skill(Path("."))
-        except Exception:
-            pass
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            logger.debug("Reflexive skill lesson distillation skipped: %s", exc)
 
         return
 

@@ -4,12 +4,15 @@ Unifies System 1 Fast Reflex with System 2 Deep Deliberation (MCTS + 5 Living Co
 across the 7 Sovereign Services (UniGov, UniSkill, UniMemory, UniVerify, UniExec, UniBus, UniWatch).
 """
 
+import logging
 import time
 import os
 import sys
 import textwrap
 from pathlib import Path
 from typing import Dict, List, Any, Optional
+
+logger = logging.getLogger(__name__)
 
 from .models import (
     CouncilRole,
@@ -110,8 +113,8 @@ class UniCortexFrontalLobe:
                         target_object="RATIFIED" if is_ratified else "REJECTED",
                         confidence=round(avg_score, 2),
                     )
-                except Exception:
-                    pass
+                except (OSError, RuntimeError, ValueError) as exc:
+                    logger.warning("UniMemory verdict persistence skipped in plenary deliberation: %s", exc)
 
             duration_ms = (time.perf_counter() - start_t) * 1000.0
 

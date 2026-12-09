@@ -6,8 +6,11 @@ strict syscall allowlist (default EPERM), pre-exec PID gating, and bounded strea
 from __future__ import annotations
 
 import ctypes.util
+import logging
 import math
 import os
+
+logger = logging.getLogger(__name__)
 import selectors
 import shutil
 import signal
@@ -201,8 +204,8 @@ class LinuxBubblewrapBackend:
                 available = set((parent / "cgroup.controllers").read_text(encoding="ascii").split())
                 enabled = set((parent / "cgroup.subtree_control").read_text(encoding="ascii").split())
                 controller_readable = True
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.debug("Unable to read cgroup controllers under %s: %s", parent, exc)
         required = {"cpu", "memory", "pids"}
         missing_available = required - available
         checks.append(LinuxPreflightCheck(
@@ -623,7 +626,7 @@ class LinuxBubblewrapBackend:
                         HostRPCTransport(session, timeout_seconds=60.0).serve_connection(host_rpc)
                     except (OSError, TimeoutError):
                         return
-                    except BaseException as exc:  # noqa: BLE001 - fail closed on gateway failure
+                    except BaseException as exc:  # fail closed on gateway failure
                         rpc_errors.append(exc)
                 rpc_thread = threading.Thread(target=serve_rpc, name="uniexec-rpc", daemon=True)
                 rpc_thread.start()
@@ -712,13 +715,13 @@ class LinuxBubblewrapBackend:
             if cgroup is not None:
                 try:
                     cgroup.kill()
-                except CgroupV2Unavailable:
-                    pass
+                except CgroupV2Unavailable as cg_exc:
+                    logger.debug("Ignoring cgroup kill failure during abort: %s", cg_exc)
             if process is not None and process.poll() is None:
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                except ProcessLookupError as proc_exc:
+                    logger.debug("Process group %s already exited: %s", process.pid, proc_exc)
                 process.wait()
             raise
         finally:
@@ -727,8 +730,8 @@ class LinuxBubblewrapBackend:
             if host_rpc is not None:
                 try:
                     host_rpc.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
+                except OSError as sock_exc:
+                    logger.debug("Ignoring host RPC socket shutdown error: %s", sock_exc)
                 host_rpc.close()
             if rpc_thread is not None:
                 rpc_thread.join(timeout=1.0)

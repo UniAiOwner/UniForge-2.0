@@ -22,6 +22,6 @@ def _isolate_default_brain_memory_db(tmp_path: Path, monkeypatch: pytest.MonkeyP
     if _engine_mod._ENGINE_INSTANCE is not None:
         try:
             _engine_mod._ENGINE_INSTANCE.close()
-        except Exception:
-            pass
+        except OSError as exc:
+            _ = exc
         _engine_mod._ENGINE_INSTANCE = None

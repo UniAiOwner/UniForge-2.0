@@ -5,12 +5,15 @@ architecture, dependencies, and API levels before execution.
 """
 
 import json
+import logging
 import re
 import sqlite3
 from pathlib import Path
 from typing import Dict, Any
 
 from uniskill.registry import get_skill, DEFAULT_DB_PATH
+
+logger = logging.getLogger(__name__)
 
 
 class ProjectStackInspector:
@@ -48,8 +51,8 @@ class ProjectStackInspector:
                         info["dependencies"]["camerax"] = True
                     if "room" in text.lower():
                         info["dependencies"]["room"] = True
-                except Exception:
-                    pass
+                except OSError as exc:
+                    logger.warning("Failed to inspect Android Gradle file %s: %s", gf, exc)
 
         # 2. Web Detection
         package_json = project_path / "package.json"
@@ -63,8 +66,8 @@ class ProjectStackInspector:
                 for dep, ver in deps.items():
                     if dep in ["next", "react", "tailwindcss"]:
                         info["dependencies"][dep] = ver
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, TypeError) as exc:
+                logger.warning("Failed to parse package.json at %s: %s", package_json, exc)
 
         # 3. Python Detection
         pyproject = project_path / "pyproject.toml"
@@ -160,8 +163,8 @@ def evaluate_skill_for_project(
         ))
         conn.commit()
         conn.close()
-    except Exception:
-        pass
+    except sqlite3.Error as exc:
+        logger.warning("Failed to record skill evaluation event for %s: %s", skill_name, exc)
 
     return {
         "skill_name": skill_name,

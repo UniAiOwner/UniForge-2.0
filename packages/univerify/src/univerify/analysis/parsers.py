@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 import uuid
 from pathlib import Path
+from typing import Literal
 from typing import Any, Dict, List, Optional, Tuple
 
 from univerify.analysis.models import (
@@ -266,6 +267,24 @@ def _payload_to_parser_result(
             )
         )
 
+    typed_status: Literal[
+        "SUCCESS", "SYNTAX_ERROR", "UNAVAILABLE", "UNSUPPORTED", "TIMEOUT", "CRASHED", "INVALID_RESULT"
+    ]
+    if status == "SUCCESS":
+        typed_status = "SUCCESS"
+    elif status == "SYNTAX_ERROR":
+        typed_status = "SYNTAX_ERROR"
+    elif status == "UNAVAILABLE":
+        typed_status = "UNAVAILABLE"
+    elif status == "UNSUPPORTED":
+        typed_status = "UNSUPPORTED"
+    elif status == "TIMEOUT":
+        typed_status = "TIMEOUT"
+    elif status == "CRASHED":
+        typed_status = "CRASHED"
+    else:
+        typed_status = "INVALID_RESULT"
+
     return ParserResult(
         request_id=request_id,
         language=language,
@@ -274,7 +293,7 @@ def _payload_to_parser_result(
         runtime_id=str(payload.get("runtime_id") or default_runtime_id),
         runtime_version=str(payload.get("runtime_sha256") or ""),
         capability=capability,
-        status=status,  # type: ignore[arg-type]
+        status=typed_status,
         source_digest=expected_digest,
         diagnostics=diags,
         structural_summary=dict(payload.get("structural_summary") or {}),

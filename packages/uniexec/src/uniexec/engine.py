@@ -80,12 +80,12 @@ class UniExecEngine:
                     scope_by_capability if scope_by_capability is not None else {},
                 )
                 session.activate()
-            except Exception:  # noqa: BLE001 - session setup is a fail-closed trust boundary
+            except Exception:  # session setup is a fail-closed trust boundary
                 cleanup_failed = False
                 if session is not None:
                     try:
                         session.close()
-                    except Exception:  # noqa: BLE001 - preserve the original setup failure
+                    except Exception:  # preserve the original setup failure
                         cleanup_failed = True
                 outcome = "SESSION_START_CLEANUP_FAILED" if cleanup_failed else "SESSION_START_FAILED"
                 self._audit(request, "EXECUTION_FINISHED", decision.decision_id, outcome)
@@ -122,7 +122,7 @@ class UniExecEngine:
                     error_code="EXECUTION_TIMEOUT",
                     error_message="Execution exceeded its enforced time budget.",
                 )
-            except Exception:  # noqa: BLE001 - isolate backend failures at the supervisor boundary
+            except Exception:  # isolate backend failures at the supervisor boundary
                 outcome = "BACKEND_ERROR"
                 execution_result = ExecutionResult(
                     status=ExecutionStatus.ERROR,
@@ -147,7 +147,7 @@ class UniExecEngine:
                 try:
                     session.close()
                     closed_ok = True
-                except Exception:  # noqa: BLE001 - failed session teardown must not be reported as success
+                except Exception:  # failed session teardown must not be reported as success
                     outcome = "SESSION_CLOSE_FAILED"
                     execution_result = ExecutionResult(
                         status=ExecutionStatus.ERROR,

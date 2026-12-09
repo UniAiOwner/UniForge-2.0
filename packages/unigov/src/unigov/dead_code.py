@@ -6,8 +6,11 @@ and dead functions with zero callers, producing deterministic audit reports.
 """
 
 import ast
+import logging
 import os
 import re
+
+logger = logging.getLogger(__name__)
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
@@ -181,8 +184,8 @@ class DeadCodeScanner:
                         continue
                     line_count = (getattr(node, 'end_lineno', node.lineno) - node.lineno + 1)
                     symbols.append((node.name, "Function", node.lineno, line_count))
-        except Exception:
-            pass
+        except SyntaxError as exc:
+            logger.debug("Skipping Python dead-code AST parse for %s: %s", path, exc)
         return symbols
 
     def _extract_js_ts_declarations(self, content: str, path: Path) -> List[Tuple[str, str, int, int]]:

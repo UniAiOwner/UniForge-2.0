@@ -4,8 +4,11 @@ Autonomously detects project tech stack, maps Clean Architecture layers (Domain,
 Presentation, Infrastructure), and detects layer boundary violations.
 """
 
+import logging
 import os
 import re
+
+logger = logging.getLogger(__name__)
 from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Set, Optional, Tuple, Any
@@ -81,8 +84,8 @@ class ArchitectureCartographer:
                 pkg_text = pkg_json.read_text(encoding="utf-8", errors="ignore")
                 if "next" in pkg_text or "react" in pkg_text:
                     detected.append(TechStackType.NEXTJS_REACT)
-            except Exception:
-                pass
+            except OSError as exc:
+                logger.warning("Failed to read package.json at %s: %s", pkg_json, exc)
 
         # Rust
         if (self.project_root / "Cargo.toml").exists():

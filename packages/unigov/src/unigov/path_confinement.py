@@ -7,8 +7,11 @@ authorized workspace.
 
 from __future__ import annotations
 
+import logging
 import os
 import stat
+
+logger = logging.getLogger(__name__)
 from pathlib import Path, PurePosixPath
 
 PROTECTED_PATH_SEGMENTS: frozenset[str] = frozenset({".git", ".unigov"})
@@ -153,8 +156,8 @@ def resolve_confined_path(
         try:
             pre_rel = joined.relative_to(canonical_root)
             _check_protected_segments(pre_rel.parts, allow_internal=allow_internal, raw=raw)
-        except ValueError:
-            pass
+        except ValueError as exc:
+            logger.debug("Skipping pre-resolve relative check for %s: %s", joined, exc)
 
     _ensure_no_unresolved_symlink_loop(joined)
 
@@ -263,8 +266,8 @@ def _traverse_parent_dir_fd(
                     raise PathConfinementError(f"Parent directory does not exist: '{part}'")
                 try:
                     os.mkdir(part, 0o755, dir_fd=cur_fd)
-                except FileExistsError:
-                    pass
+                except FileExistsError as exc:
+                    logger.debug("Parent directory segment '%s' already exists: %s", part, exc)
                 except OSError as exc:
                     raise PathConfinementError(
                         f"Failed to create parent directory '{part}': {exc}"
@@ -461,15 +464,15 @@ def confined_write_text(
                 os.replace(tmp_name, filename, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
                 try:
                     os.fsync(parent_fd)
-                except OSError:
-                    pass
+                except OSError as exc:
+                    logger.debug("Parent directory fsync unsupported or skipped: %s", exc)
             except Exception as exc:
                 if tmp_fd >= 0:
                     os.close(tmp_fd)
                 try:
                     os.unlink(tmp_name, dir_fd=parent_fd)
-                except OSError:
-                    pass
+                except OSError as unlink_exc:
+                    logger.warning("Failed to unlink temp file '%s': %s", tmp_name, unlink_exc)
                 if isinstance(exc, PathConfinementError):
                     raise
                 raise PathConfinementError(

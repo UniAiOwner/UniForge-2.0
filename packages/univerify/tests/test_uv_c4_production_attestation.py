@@ -10,6 +10,7 @@ import json
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -46,7 +47,7 @@ def _make_manifest(code: str = "def add(a: int, b: int) -> int:\n    return a + 
     return m
 
 
-def _make_key_entry(key_id: str, pub_pem: str, *, signer_id: str = "univerify-test-signer", status: str = "ACTIVE") -> TrustedKeyEntry:
+def _make_key_entry(key_id: str, pub_pem: str, *, signer_id: str = "univerify-test-signer", status: Any = "ACTIVE") -> TrustedKeyEntry:
     now = datetime.now(timezone.utc)
     return TrustedKeyEntry(
         key_id=key_id,
@@ -55,7 +56,7 @@ def _make_key_entry(key_id: str, pub_pem: str, *, signer_id: str = "univerify-te
         public_key_fingerprint=compute_public_key_fingerprint(pub_pem),
         not_before=(now - timedelta(minutes=5)).isoformat(),
         expires_at=(now + timedelta(hours=24)).isoformat(),
-        status=status,  # type: ignore[arg-type]
+        status=status,
     )
 
 

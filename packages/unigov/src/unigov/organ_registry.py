@@ -142,7 +142,7 @@ class OrganRegistry:
 
         try:
             entry.adapter.initialize()
-        except Exception as exc:  # noqa: BLE001 — lifecycle boundary; marks organ FAILED & records last_error
+        except Exception as exc:  # lifecycle boundary; marks organ FAILED & records last_error
             with self._lock:
                 entry.state = OrganLifecycleState.FAILED
                 entry.last_error = f"{type(exc).__name__}: {exc}"
@@ -175,7 +175,7 @@ class OrganRegistry:
 
         try:
             entry.adapter.shutdown()
-        except Exception as exc:  # noqa: BLE001 — shutdown boundary; marks organ FAILED & records last_error
+        except Exception as exc:  # shutdown boundary; marks organ FAILED & records last_error
             with self._lock:
                 entry.state = OrganLifecycleState.FAILED
                 entry.last_error = f"{type(exc).__name__}: {exc}"
@@ -280,7 +280,7 @@ class OrganRegistry:
                 adapter_health = {}
                 try:
                     adapter_health = entry.adapter.health_check()
-                except Exception as exc:  # noqa: BLE001 — health-check boundary; surfaces error in snapshot
+                except Exception as exc:  # health-check boundary; surfaces error in snapshot
                     adapter_health = {"error": f"{type(exc).__name__}: {exc}"}
                 organs_snapshot[oid] = {
                     "state": entry.state.value,

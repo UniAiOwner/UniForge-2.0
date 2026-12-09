@@ -4,10 +4,13 @@ Synthesizes new production-grade skills on demand with verified blueprints,
 AST validation, and automatic registration in the catalog.
 """
 
+import logging
 import re
 import sqlite3
 from pathlib import Path
 from typing import Dict, List, Optional, Any, Tuple
+
+logger = logging.getLogger(__name__)
 
 from uniskill.invariants import (
     validate_skill_file,
@@ -174,8 +177,8 @@ if __name__ == "__main__":
 
         conn.commit()
         conn.close()
-    except Exception:
-        pass
+    except sqlite3.Error as exc:
+        logger.warning("Failed to record skill forge event for %s: %s", clean_name, exc)
 
     # Synchronize across all 3 environments
     sync_ok, sync_msg = sync_skill_to_all_environments(clean_name, source_env="config", db_path=db_path)

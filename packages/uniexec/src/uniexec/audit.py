@@ -4,7 +4,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
+
+logger = logging.getLogger(__name__)
 import re
 import sqlite3
 import tempfile
@@ -154,8 +157,8 @@ class SQLiteAuditSink:
                     parsed = json.loads(stripped)
                     if isinstance(parsed, (dict, list)):
                         return json.dumps(_redact_obj(parsed), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-                except json.JSONDecodeError:
-                    pass
+                except json.JSONDecodeError as exc:
+                    logger.debug("Audit detail value for %s is non-JSON text: %s", k, exc)
             return v
 
         details = {

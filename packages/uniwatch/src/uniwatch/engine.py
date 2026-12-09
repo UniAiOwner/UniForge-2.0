@@ -2,9 +2,12 @@
 UniWatch Engine Facade.
 """
 
+import logging
 import sys
 from pathlib import Path
 from typing import Dict, Any, List
+
+logger = logging.getLogger(__name__)
 
 from uniwatch.config import INOTIFY_MAX_USER_WATCHES_PATH, IGNORED_DIRECTORIES
 from uniwatch.inotify import NativeInotify
@@ -39,11 +42,9 @@ class UniWatchEngine:
     @staticmethod
     def doctor() -> Dict[str, Any]:
         if sys.platform == "win32":
-            try:
-                from watchdog.observers import Observer  # noqa: F401
-                watchdog_ok = True
-            except ImportError:
-                watchdog_ok = False
+            import importlib.util
+
+            watchdog_ok = importlib.util.find_spec("watchdog.observers") is not None
             return {
                 "status": "HEALTHY" if watchdog_ok else "DEGRADED",
                 "backend": "windows_watchdog",
@@ -61,8 +62,8 @@ class UniWatchEngine:
         if INOTIFY_MAX_USER_WATCHES_PATH.exists():
             try:
                 max_watches = int(INOTIFY_MAX_USER_WATCHES_PATH.read_text().strip())
-            except Exception:
-                pass
+            except (OSError, ValueError) as exc:
+                logger.warning("Failed to read max_user_watches from %s: %s", INOTIFY_MAX_USER_WATCHES_PATH, exc)
 
         return {
             "status": "HEALTHY" if inotify_ok and max_watches > 8192 else "DEGRADED",

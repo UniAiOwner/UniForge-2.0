@@ -2,11 +2,14 @@
 UniBus SQLite WAL Database Persistence Layer.
 """
 
+import logging
 import sqlite3
 from pathlib import Path
 from contextlib import contextmanager
 from typing import Generator
 from unibus.config import CANONICAL_DB_PATH
+
+logger = logging.getLogger(__name__)
 
 
 SCHEMA_SQL = """
@@ -104,8 +107,8 @@ class DatabaseManager:
             if conn.in_transaction:
                 try:
                     conn.execute("ROLLBACK;")
-                except sqlite3.Error:
-                    pass
+                except sqlite3.Error as rollback_exc:
+                    logger.warning("SQLite rollback failed during exception cleanup: %s", rollback_exc)
             raise
         finally:
             conn.close()

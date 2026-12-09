@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -28,14 +29,14 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _live_config(**overrides: object) -> LinuxSandboxConfig:
-    params: dict[str, object] = {
+def _live_config(**overrides: Any) -> LinuxSandboxConfig:
+    params: dict[str, Any] = {
         "cgroup_parent": os.environ["UNIEXEC_LIVE_CGROUP_PARENT"],
         "allow_unverified_for_testing": True,
         "python_executable": _resolve_sandbox_python(),
     }
     params.update(overrides)
-    return LinuxSandboxConfig(**params)  # type: ignore[arg-type]
+    return LinuxSandboxConfig(**params)
 
 
 def test_adversarial_clearenv_hides_host_secrets(monkeypatch: pytest.MonkeyPatch) -> None:

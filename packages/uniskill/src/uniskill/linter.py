@@ -4,9 +4,12 @@ Scans the skills catalog to detect deprecated APIs, legacy toolchain versions,
 and constitutional violations, flagging skills that require 2026 SOTA upgrades.
 """
 
+import logging
 import re
 from pathlib import Path
 from typing import List, Dict, Any
+
+logger = logging.getLogger(__name__)
 from uniskill.registry import list_skills
 from uniskill.invariants import (
     check_devanagari_invariant,
@@ -152,7 +155,7 @@ def scan_catalog_for_outdated_skills() -> List[Dict[str, Any]]:
                     "issue_count": len(issues),
                     "has_critical": any(i["severity"] == "CRITICAL" for i in issues),
                 })
-        except Exception:
-            pass
+        except OSError as exc:
+            logger.warning("Failed to lint skill file %s: %s", path, exc)
 
     return flagged

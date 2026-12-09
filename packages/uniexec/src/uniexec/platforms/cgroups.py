@@ -1,8 +1,11 @@
 """Fail-closed cgroup v2 workload resource controller."""
 from __future__ import annotations
 
+import logging
 import math
 import re
+
+logger = logging.getLogger(__name__)
 import time
 import uuid
 from dataclasses import dataclass
@@ -171,12 +174,12 @@ class CgroupV2Manager:
         except CgroupV2Unavailable:
             try:
                 child.rmdir()
-            except OSError:
-                pass
+            except OSError as rm_exc:
+                logger.debug("Ignoring cgroup rmdir cleanup failure for %s: %s", child, rm_exc)
             raise
         except OSError as exc:
             try:
                 child.rmdir()
-            except OSError:
-                pass
+            except OSError as rm_exc:
+                logger.debug("Ignoring cgroup rmdir cleanup failure for %s: %s", child, rm_exc)
             raise CgroupV2Unavailable("failed to configure workload cgroup limits") from exc

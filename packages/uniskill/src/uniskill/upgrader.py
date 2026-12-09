@@ -4,10 +4,13 @@ Repairs YAML frontmatter, sanitizes forbidden nomenclature,
 updates blueprints to 2026 SOTA standards, and re-syncs across environments.
 """
 
+import logging
 import re
 import sqlite3
 from pathlib import Path
 from typing import Dict, Any, Tuple
+
+logger = logging.getLogger(__name__)
 
 from uniskill.invariants import (
     validate_skill_file,
@@ -164,8 +167,8 @@ def upgrade_skill_file(
 
         conn.commit()
         conn.close()
-    except Exception:
-        pass
+    except sqlite3.Error as exc:
+        logger.warning("Failed to record skill upgrade event for %s: %s", name, exc)
 
     # Synchronize across all 3 environments
     sync_ok, sync_msg = sync_skill_to_all_environments(name, source_env="config", db_path=db_path)

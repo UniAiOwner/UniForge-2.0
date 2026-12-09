@@ -16,8 +16,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import time
+from typing import Literal
+
+logger = logging.getLogger(__name__)
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
@@ -217,20 +221,23 @@ class UniExecAdapter:
             require_pytest_runtime=True,
         )
         if init_err or backend is None:
-            err_status = "INCOMPLETE"
+            err_status: Literal["INVALID", "INCOMPLETE"] = "INCOMPLETE"
             err_msg = init_err or "UniExec unavailable."
             err_failure = err_msg
             if "|" in err_msg:
                 parts = err_msg.split("|", 2)
+                if parts[0] == "INVALID":
+                    err_status = "INVALID"
+                elif parts[0] == "INCOMPLETE":
+                    err_status = "INCOMPLETE"
                 if parts[0] in ("INVALID", "INCOMPLETE"):
-                    err_status = parts[0]
                     err_failure = f"{parts[1]}: {parts[2]}" if len(parts) == 3 else parts[1]
                     err_msg = parts[2] if len(parts) == 3 else parts[1]
             return TestRunResult(
                 command=cmd_str,
                 exit_code=1,
                 passed=False,
-                status=err_status,  # type: ignore[arg-type]
+                status=err_status,
                 duration_sec=round(time.perf_counter() - start, 3),
                 output_summary=err_msg,
                 failures=[err_failure],
@@ -436,8 +443,8 @@ class UniExecAdapter:
                 try:
                     parsed_obj = json.loads(line.strip())
                     break
-                except json.JSONDecodeError:
-                    pass
+                except json.JSONDecodeError as exc:
+                    logger.debug("Skipping non-JSON line with _univerify_status marker: %s", exc)
 
         if not parsed_obj:
             return TestRunResult(

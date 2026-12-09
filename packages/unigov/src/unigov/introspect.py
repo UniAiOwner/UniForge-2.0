@@ -1,5 +1,8 @@
+import logging
 import os
 import json
+
+logger = logging.getLogger(__name__)
 import sqlite3
 from pathlib import Path
 from typing import List, Optional
@@ -46,8 +49,8 @@ def introspect_unigov_self() -> dict:
             loc = len([l for l in lines if l.strip() and not l.strip().startswith("#")])
             total_loc += loc
             mod_stats[m.name] = loc
-        except Exception:
-            pass
+        except OSError as exc:
+            logger.debug("Skipping module LOC count for %s: %s", m, exc)
     from . import __version__
     return {
         "version": f"v{__version__}",
@@ -97,8 +100,8 @@ def analyze_target_project(project_root: Path = Path(".")) -> dict:
                 test_loc += line_count
             else:
                 main_loc += line_count
-        except Exception:
-            pass
+        except OSError as exc:
+            logger.debug("Skipping line count for %s: %s", p, exc)
 
     tasks = conn.execute("SELECT * FROM tasks").fetchall()
     tracked_files = set()

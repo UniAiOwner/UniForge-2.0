@@ -1,7 +1,10 @@
 import hashlib
 import json
+import logging
 import shutil
 import sqlite3
+
+logger = logging.getLogger(__name__)
 from pathlib import Path
 from typing import Any, Optional, Tuple
 
@@ -20,7 +23,8 @@ def get_registry_data() -> dict:
     try:
         import json
         return json.loads(REGISTRY_FILE.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.debug("Using empty global UniGov registry fallback: %s", exc)
         return {"active_project": None, "active_path": None, "projects": {}}
 
 
@@ -29,8 +33,8 @@ def save_registry_data(data: dict) -> None:
         import json
         GLOBAL_UNIGOV_DIR.mkdir(parents=True, exist_ok=True)
         REGISTRY_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+    except OSError as exc:
+        logger.warning("Failed to persist global UniGov registry: %s", exc)
 
 
 def record_active_project(project_name: str, project_root: Path) -> None:
@@ -54,8 +58,8 @@ def _try_register_project(project_root: Path, gov_dir: Path) -> None:
             c.close()
             if row and row["project_name"]:
                 record_active_project(row["project_name"], project_root)
-    except Exception:
-        pass
+    except (sqlite3.Error, OSError) as exc:
+        logger.debug("Skipping project auto-registration for %s: %s", project_root, exc)
 
 
 def resolve_gov_dir(project_root: Path = Path(".")) -> Path:
@@ -142,8 +146,8 @@ def prune_reports_dir(reports_dir: Path, keep_latest: int = 25) -> int:
         try:
             old_file.unlink()
             removed += 1
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.warning("Failed to prune old report %s: %s", old_file, exc)
     return removed
 
 
@@ -200,8 +204,8 @@ def get_db(project_root: Any = None, require_init: bool = True) -> sqlite3.Conne
 
     try:
         active_dir.mkdir(parents=True, exist_ok=True)
-    except Exception:
-        pass
+    except OSError as exc:
+        logger.warning("Failed to ensure governance directory %s: %s", active_dir, exc)
 
     try:
         conn = sqlite3.connect(db_file)

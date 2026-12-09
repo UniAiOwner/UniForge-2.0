@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
 import re
+
+logger = logging.getLogger(__name__)
 import shlex
 import subprocess
 from pathlib import Path
@@ -128,8 +131,8 @@ def run_stage0_probe(project_root: Path, target_scope: Optional[str] = None) -> 
         )
         if hd.returncode == 0:
             git_head = hd.stdout.strip()
-    except Exception:
-        pass
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.debug("Git HEAD lookup skipped for %s: %s", root, exc)
 
     ignore_parts = {".git", ".venv", "venv", "__pycache__", "node_modules", ".pytest_cache", ".unigov"}
     source_files: List[str] = []
@@ -154,8 +157,8 @@ def run_stage0_probe(project_root: Path, target_scope: Optional[str] = None) -> 
                     ast_symbols += sum(
                         1 for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
                     )
-                except SyntaxError:
-                    pass
+                except SyntaxError as exc:
+                    logger.debug("Skipping AST symbol count on syntax error in %s: %s", path, exc)
 
     return Stage0Baseline(
         project_root=str(root),
@@ -339,9 +342,8 @@ def build_system_blueprint(
             enriched = generate_structured(prompt, SystemBlueprintSpec, model=model, provider=provider)
             enriched.stage0_baseline = baseline
             spec = enriched
-        except Exception:
-            # Deterministic offline fallback preserves complete valid blueprint
-            pass
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            logger.warning("Blueprint LLM enrichment skipped (using deterministic offline fallback): %s", exc)
 
     return spec
 

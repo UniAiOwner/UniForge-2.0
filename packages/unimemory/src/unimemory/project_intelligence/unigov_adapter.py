@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import sqlite3
+
+logger = logging.getLogger(__name__)
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -120,8 +123,8 @@ class UniGovReadOnlyAdapter:
                                 metadata={"unigov_table": "project_vision", "constraint_index": idx, "certainty": "EXPLICIT"},
                             )
                         )
-            except (json.JSONDecodeError, TypeError):
-                pass
+            except (json.JSONDecodeError, TypeError) as exc:
+                logger.warning("Skipping malformed hard_constraints JSON in UniGov snapshot: %s", exc)
 
         task_title_by_id: dict[str, str] = {}
         for t in snapshot["tasks"]:

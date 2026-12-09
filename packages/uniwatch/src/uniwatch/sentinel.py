@@ -6,8 +6,11 @@ Connects filesystem mutations to:
 3. UniVerify (Pillar 4) -> Law-000 Invariant Guard
 """
 
+import logging
 import os
 import shutil
+
+logger = logging.getLogger(__name__)
 import subprocess
 from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
@@ -91,6 +94,6 @@ def dispatch_reflex_alert(
                 capture_output=True,
                 timeout=1
             )
-        except Exception:
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.debug("Desktop notify-send alert failed for %s: %s", file_path.name, exc)
     return published

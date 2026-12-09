@@ -4,8 +4,11 @@ Combines multiple complementary skills into a single high-density prompt payload
 deduplicating dependency blocks and respecting LLM context token budgets.
 """
 
+import logging
 from typing import List, Dict, Any
 from uniskill.economizer import economize_skill
+
+logger = logging.getLogger(__name__)
 
 
 def deduplicate_dependency_blocks(content: str) -> str:
@@ -90,8 +93,8 @@ def compose_skills(
                 clean_inv = "\n".join(lines).strip()
                 if clean_inv:
                     sections.append(f"### Invariants: {s_name}\n{clean_inv}")
-            except Exception:
-                pass
+            except (OSError, KeyError, ValueError) as exc:
+                logger.warning("Skipping invariants extraction for skill %s: %s", s_name, exc)
 
     # 2. Merge Blueprints
     if include_blueprints:
@@ -104,8 +107,8 @@ def compose_skills(
                 clean_bp = "\n".join(lines).strip()
                 if clean_bp:
                     sections.append(f"### Blueprints: {s_name}\n{clean_bp}")
-            except Exception:
-                pass
+            except (OSError, KeyError, ValueError) as exc:
+                logger.warning("Skipping blueprint extraction for skill %s: %s", s_name, exc)
 
     raw_composed = "\n\n".join(sections)
     deduped_composed = deduplicate_dependency_blocks(raw_composed)

@@ -17,6 +17,7 @@ import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -53,7 +54,7 @@ def _make_key_entry(
     pub_pem: str,
     *,
     signer_id: str = "univerify-audit-signer",
-    status: str = "ACTIVE",
+    status: Any = "ACTIVE",
 ) -> TrustedKeyEntry:
     now = datetime.now(timezone.utc)
     return TrustedKeyEntry(
@@ -63,7 +64,7 @@ def _make_key_entry(
         public_key_fingerprint=compute_public_key_fingerprint(pub_pem),
         not_before=(now - timedelta(minutes=5)).isoformat(),
         expires_at=(now + timedelta(hours=24)).isoformat(),
-        status=status,  # type: ignore[arg-type]
+        status=status,
     )
 
 

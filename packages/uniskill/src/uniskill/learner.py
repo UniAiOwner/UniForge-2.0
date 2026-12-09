@@ -4,10 +4,13 @@ Extracts verified architectural patterns and bug fixes from project dev_logs.txt
 and distills them into relevant skills' references/LESSONS_LEARNED.md.
 """
 
+import logging
 import re
 import sqlite3
 from pathlib import Path
 from typing import Dict, Optional, Any, Tuple
+
+logger = logging.getLogger(__name__)
 
 from uniskill.router import route_skills_for_task
 from uniskill.sync import sync_skill_to_all_environments
@@ -90,8 +93,8 @@ def distill_lesson_into_skill(
         """, (skill_name, f"Distilled lesson from {project_root.name}: {latest['title']}"))
         conn.commit()
         conn.close()
-    except Exception:
-        pass
+    except sqlite3.Error as exc:
+        logger.warning("Failed to record skill learn event for %s: %s", skill_name, exc)
 
     return True, f"Successfully distilled lesson into '{skill_name}': {sync_msg}", {
         "skill_name": skill_name,

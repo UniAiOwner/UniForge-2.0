@@ -16,6 +16,9 @@ Scoring is deterministic, versioned (`upis-det-rank-v1.0`), and explicitly separ
 from __future__ import annotations
 
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 import re
 import sqlite3
 import time
@@ -219,8 +222,8 @@ class ProjectContextAssembler:
                         kid = str(fr["doc_id"])
                         norm_bm25 = 1.0 if len(fts_rows) == 1 else (max_r - float(fr["rank_score"])) / span
                         _add_match(kid, round(0.40 * max(0.1, norm_bm25), 4), f"L2_FTS5_LEXICAL:{norm_bm25:.2f}")
-            except sqlite3.OperationalError:
-                pass
+            except sqlite3.OperationalError as exc:
+                logger.debug("Skipping FTS5 lexical retrieval (table/query unavailable): %s", exc)
         elif fts_query and (as_of_valid_at or as_of_tx_at):
             # Bitemporal point-in-time lexical matching directly on historical rows
             for kid, r in rows_by_id.items():

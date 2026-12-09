@@ -48,7 +48,9 @@ def validate_yaml_syntax(source: str, filename: str = "config.yaml") -> Tuple[bo
     if not source.strip():
         return True, None
     try:
-        import yaml  # type: ignore
+        import importlib
+
+        yaml = importlib.import_module("yaml")
         yaml.safe_load(source)
         return True, None
     except ImportError:

@@ -1,8 +1,11 @@
 """Scoped, symlink-safe workspace I/O gateway for capability-gated host actions."""
 from __future__ import annotations
 
+import logging
 import os
 import secrets
+
+logger = logging.getLogger(__name__)
 import stat
 import sys
 import tempfile
@@ -173,8 +176,8 @@ class WorkspaceIOGateway:
                 if create_missing:
                     try:
                         os.mkdir(seg, 0o755, dir_fd=cur_fd)
-                    except FileExistsError:
-                        pass
+                    except FileExistsError as exc:
+                        logger.debug("Directory segment '%s' already exists: %s", seg, exc)
                     except OSError as exc:
                         raise WorkspaceIOError(f"cannot create directory '{seg}': {exc}") from exc
                 try:
@@ -220,8 +223,8 @@ class WorkspaceIOGateway:
                         raise WorkspaceIOError("cannot overwrite a symlink")
                     if stat.S_ISDIR(st.st_mode):
                         raise WorkspaceIOError("cannot overwrite a directory")
-                except FileNotFoundError:
-                    pass
+                except FileNotFoundError as exc:
+                    logger.debug("Target file '%s' does not exist yet: %s", filename, exc)
 
                 tmp_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
                 fd = os.open(tmp_name, tmp_flags, 0o600, dir_fd=parent_fd)
@@ -234,8 +237,8 @@ class WorkspaceIOGateway:
                 except BaseException:
                     try:
                         os.unlink(tmp_name, dir_fd=parent_fd)
-                    except OSError:
-                        pass
+                    except OSError as unlink_exc:
+                        logger.warning("Failed to unlink temp file '%s': %s", tmp_name, unlink_exc)
                     raise
             finally:
                 os.close(parent_fd)

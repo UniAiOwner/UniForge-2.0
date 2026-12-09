@@ -2,7 +2,10 @@
 
 import hashlib
 import json
+import logging
 import os
+
+logger = logging.getLogger(__name__)
 import platform
 import re
 import sqlite3
@@ -375,8 +378,8 @@ def install_excepthook(project_root: Path = Path("."), app_version: str = "1.0.0
     def _hook(exc_type, exc_value, exc_tb):
         try:
             capture_error(exc_value, project_root=project_root, app_version=app_version, severity="FATAL")
-        except Exception:
-            pass
+        except (OSError, sqlite3.Error, RuntimeError) as exc:
+            logger.warning("Crash capture inside excepthook failed: %s", exc)
         orig_hook(exc_type, exc_value, exc_tb)
 
     sys.excepthook = _hook

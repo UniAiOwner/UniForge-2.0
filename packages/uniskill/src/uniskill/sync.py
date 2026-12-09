@@ -6,6 +6,7 @@ Enforces 100% SHA-256 bit-parity across:
 3. ~/.gemini/antigravity-ide/skills/
 """
 
+import logging
 import os
 import shutil
 import sqlite3
@@ -13,6 +14,8 @@ from pathlib import Path
 from typing import Dict, Tuple, Any
 
 from uniskill.registry import compute_file_sha256, DEFAULT_DB_PATH
+
+logger = logging.getLogger(__name__)
 
 
 ENVIRONMENTS = {
@@ -183,9 +186,8 @@ def sync_skill_to_all_environments(
         ))
         conn.commit()
         conn.close()
-    except sqlite3.OperationalError:
-        # Standalone sync tests or pre-init DBs may not have skill_lifecycle_events yet
-        pass
+    except sqlite3.OperationalError as exc:
+        logger.debug("Skipping lifecycle event log for %s (pre-init DB): %s", skill_name, exc)
 
     return True, f"Successfully synced '{skill_name}' across {len(synced_targets)} environments."
 

@@ -22,7 +22,7 @@ def test_review_loop_scores_and_auto_fixes_to_target(tmp_path: Path) -> None:
     assert any(i.rule_id == "LAW-000" for i in initial.issues)
     assert any(i.rule_id == "TEST-001" for i in initial.issues)
 
-    # Loop removes '# type: ignore' and adds baseline test until >= 9.5
+    # Loop removes suppression marker and adds baseline test until >= 9.5
     res = CliRunner().invoke(
         app,
         ["review", "--repo", str(tmp_path), "--target", "9.5", "--max-iters", "5", "--json"],

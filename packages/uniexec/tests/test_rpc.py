@@ -74,7 +74,7 @@ def exchange(transport, request):
     def serve():
         try:
             transport.serve_connection(host)
-        except Exception as exc:  # noqa: BLE001 - capture worker-thread failures for assertions  # surfaced in the test thread
+        except Exception as exc:  # capture worker-thread failures for assertions  # surfaced in the test thread
             errors.append(exc)
         finally:
             host.close()
@@ -121,7 +121,7 @@ def test_rpc_rejects_identity_and_grant_fields(extra):
     def serve():
         try:
             transport.serve_connection(host)
-        except Exception as exc:  # noqa: BLE001 - capture worker-thread failures for assertions
+        except Exception as exc:  # capture worker-thread failures for assertions
             errors.append(exc)
         finally:
             host.close()
@@ -163,7 +163,7 @@ def test_rpc_closes_on_duplicate_json_keys():
     def serve():
         try:
             transport.serve_connection(host)
-        except Exception as exc:  # noqa: BLE001 - capture worker-thread failures for assertions
+        except Exception as exc:  # capture worker-thread failures for assertions
             errors.append(exc)
         finally:
             host.close()
@@ -248,7 +248,7 @@ def test_workload_client_round_trips_through_host_gateway():
     def serve():
         try:
             HostRPCTransport(session).serve_connection(host)
-        except Exception as exc:  # noqa: BLE001 - capture worker-thread failures for assertions
+        except Exception as exc:  # capture worker-thread failures for assertions
             errors.append(exc)
         finally:
             host.close()
@@ -343,7 +343,7 @@ def test_host_transport_rejects_non_finite_json_numbers():
     def serve():
         try:
             HostRPCTransport(session).serve_connection(host)
-        except Exception as exc:  # noqa: BLE001 - capture protocol failure for assertion
+        except Exception as exc:  # capture protocol failure for assertion
             errors.append(exc)
         finally:
             host.close()

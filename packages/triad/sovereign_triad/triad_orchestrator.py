@@ -4,10 +4,13 @@ Unifies Python Systems Prime, Kotlin Android Prime, and Security AppSec Prime
 across the 7-Pillar Substrate (UniGov, UniSkill, UniMemory, UniVerify, UniExec, UniBus, UniWatch).
 """
 
+import logging
 import os
 import sys
 from pathlib import Path
 from typing import Dict, List, Any, Optional
+
+logger = logging.getLogger(__name__)
 
 from .models import (
     TriadLanguage,
@@ -194,8 +197,8 @@ class SovereignTriadOrchestrator:
                         target_object="RATIFIED" if overall_passed else "REJECTED",
                         confidence=round(artifact_score, 2),
                     )
-                except Exception:
-                    pass
+                except (OSError, RuntimeError, ValueError) as exc:
+                    logger.warning("UniMemory triad verdict persistence skipped: %s", exc)
 
             # 3. UniBus Event Broadcast
             if bus:

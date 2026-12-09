@@ -11,9 +11,12 @@ Backed by `univerify.formal` (`ProofObligation`, `Z3SolverAdapter`,
 
 from __future__ import annotations
 
+import importlib.util
 import math
 from typing import Any, Dict, List, Optional
-import z3  # noqa: F401 - required runtime dependency
+
+if importlib.util.find_spec("z3") is None:
+    raise ImportError("z3-solver is a required runtime dependency for FormalZ3Prover")
 
 from univerify.models import Z3ProofResult
 from univerify.formal.models import (

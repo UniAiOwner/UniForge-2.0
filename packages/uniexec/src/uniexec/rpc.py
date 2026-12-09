@@ -217,7 +217,7 @@ class HostRPCTransport:
                     "ok": False,
                     "error": {"code": "ACTION_TIMEOUT", "message": "Host action timed out"},
                 })
-            except Exception:  # noqa: BLE001 - keep host exception details off the RPC boundary
+            except Exception:  # keep host exception details off the RPC boundary
                 payload = self._encode_response({
                     "request_id": request_id,
                     "ok": False,

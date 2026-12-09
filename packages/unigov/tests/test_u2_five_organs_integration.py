@@ -477,7 +477,8 @@ class _SlowOrBrokenAdapter(_DummyAdapter):
         if self._mode == "crash":
             raise RuntimeError("simulated organ crash")
         if self._mode == "malformed":
-            return "not-an-envelope"  # type: ignore[return-value]
+            bad_envelope: Any = "not-an-envelope"
+            return bad_envelope
         return super().invoke(envelope)
 
 
