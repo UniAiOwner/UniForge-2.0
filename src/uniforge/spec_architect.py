@@ -9,11 +9,14 @@ Enforces zero-guesswork engineering specifications:
 from __future__ import annotations
 
 import ast
+import logging
 import re
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 
 PLACEHOLDER_RE = re.compile(r"\b(?:TODO|TBD|FIXME|coming soon|to be decided)\b", re.IGNORECASE)
@@ -259,41 +262,46 @@ Define exact Kotlin/Python models, MVI UiState/UiIntent/UiEffect, Room DDL, or A
 3. **UniForge Gate:** Must pass `uniforge spec audit`, `uniwatch check`, and `uniforge repo audit`.
 """
 
+    @staticmethod
+    def _compute_build_waves(graph: FileGraphBlueprint) -> List[List[str]]:
+        """Compute topological build waves for an acyclic FileGraphBlueprint."""
+        build_waves: List[List[str]] = []
+        remaining = {n.file_id: set(n.depends_on) for n in graph.nodes}
+        built: Set[str] = set()
+        while remaining:
+            wave = sorted(fid for fid, deps in remaining.items() if deps.issubset(built))
+            if not wave:
+                break
+            build_waves.append(wave)
+            built.update(wave)
+            for fid in wave:
+                del remaining[fid]
+        return build_waves
+
     def audit_file_graph(self, graph: FileGraphBlueprint) -> FileGraphAuditReport:
         node_map: Dict[str, FileNode] = {n.file_id: n for n in graph.nodes}
         dangling: List[str] = []
         layer_violations: List[str] = []
         cycles: List[str] = []
-
-        forbidden_layer_deps = {
-            "domain": {"data", "presentation", "di", "app"},
-            "data": {"presentation", "app"},
-            "presentation": {"data", "app"},
-        }
+        forbidden_layer_deps = {"domain": {"data", "presentation", "di", "app"}, "data": {"presentation", "app"}, "presentation": {"data", "app"}}
 
         for node in graph.nodes:
             for dep_id in node.depends_on:
                 if dep_id not in node_map:
                     dangling.append(f"{node.file_id} -> missing '{dep_id}'")
-                    continue
-                dep_node = node_map[dep_id]
-                if dep_node.layer in forbidden_layer_deps.get(node.layer, set()):
-                    layer_violations.append(
-                        f"Layer violation: {node.file_id} ({node.layer}) cannot depend on {dep_id} ({dep_node.layer})"
-                    )
+                elif node_map[dep_id].layer in forbidden_layer_deps.get(node.layer, set()):
+                    layer_violations.append(f"Layer violation: {node.file_id} ({node.layer}) cannot depend on {dep_id} ({node_map[dep_id].layer})")
 
-        # DFS cycle detection
-        state: Dict[str, int] = {}  # 0=unvisited, 1=visiting, 2=visited
+        state: Dict[str, int] = {}
 
-        def _dfs(curr: str, stack: List[str]):
+        def _dfs(curr: str, stack: List[str]) -> None:
             state[curr] = 1
             for dep in node_map[curr].depends_on:
                 if dep not in node_map:
                     continue
                 st = state.get(dep, 0)
                 if st == 1:
-                    cycle_path = " -> ".join(stack[stack.index(dep):] + [dep])
-                    cycles.append(cycle_path)
+                    cycles.append(" -> ".join(stack[stack.index(dep):] + [dep]))
                 elif st == 0:
                     _dfs(dep, stack + [dep])
             state[curr] = 2
@@ -302,43 +310,14 @@ Define exact Kotlin/Python models, MVI UiState/UiIntent/UiEffect, Room DDL, or A
             if state.get(fid, 0) == 0:
                 _dfs(fid, [fid])
 
-        # Orphan detection (non-app, non-test files with zero consumers in depends_on)
         referenced_ids = {dep for n in graph.nodes for dep in n.depends_on}
-        orphan_files = [
-            f"{n.file_id} ({n.path})"
-            for n in graph.nodes
-            if n.layer not in ("app", "test") and n.file_id not in referenced_ids
-        ]
-
-        # Compute topological build waves if acyclic and no dangling deps
-        build_waves: List[List[str]] = []
-        if not cycles and not dangling:
-            remaining = {n.file_id: set(n.depends_on) for n in graph.nodes}
-            built = set()
-            while remaining:
-                wave = sorted(fid for fid, deps in remaining.items() if deps.issubset(built))
-                if not wave:
-                    break
-                build_waves.append(wave)
-                built.update(wave)
-                for fid in wave:
-                    del remaining[fid]
-
-        passed = (
-            len(dangling) == 0
-            and len(layer_violations) == 0
-            and len(cycles) == 0
-            and len(orphan_files) == 0
-        )
+        orphan_files = [f"{n.file_id} ({n.path})" for n in graph.nodes if n.layer not in ("app", "test") and n.file_id not in referenced_ids]
+        build_waves = self._compute_build_waves(graph) if (not cycles and not dangling) else []
+        passed = not (dangling or layer_violations or cycles or orphan_files)
         return FileGraphAuditReport(
-            project_name=graph.project_name,
-            total_files=len(graph.nodes),
-            passed=passed,
-            cycles=cycles,
-            layer_violations=layer_violations,
-            dangling_deps=dangling,
-            orphan_files=orphan_files,
-            build_waves=build_waves,
+            project_name=graph.project_name, total_files=len(graph.nodes), passed=passed,
+            cycles=cycles, layer_violations=layer_violations, dangling_deps=dangling,
+            orphan_files=orphan_files, build_waves=build_waves,
         )
 
     def build_android_clean_graph(self, project_name: str) -> FileGraphBlueprint:
@@ -462,32 +441,51 @@ Define exact Kotlin/Python models, MVI UiState/UiIntent/UiEffect, Room DDL, or A
         return FileGraphBlueprint(project_name=project_name, stack="nextjs_postgres", nodes=nodes)
 
     @staticmethod
-    def _extract_imports_and_symbols(text: str, ext: str) -> tuple[List[str], Set[str]]:
-        """Extract imports and declared symbol names using Python AST or Kotlin/TS patterns."""
+    def _parse_python_ast_imports(text: str) -> Optional[tuple[List[str], Set[str]]]:
+        """Parse Python AST imports and symbols; return None on SyntaxError."""
+        try:
+            tree = ast.parse(text)
+        except SyntaxError as exc:
+            logger.warning("Falling back to regex symbol extraction after Python SyntaxError: %s", exc)
+            return None
         imports: List[str] = []
         symbols: Set[str] = set()
-        if ext == ".py":
-            try:
-                tree = ast.parse(text)
-                for stmt in ast.walk(tree):
-                    if isinstance(stmt, ast.Import):
-                        imports.extend(alias.name for alias in stmt.names)
-                    elif isinstance(stmt, ast.ImportFrom) and stmt.module:
-                        imports.append(stmt.module)
-                    elif isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-                        symbols.add(stmt.name)
-                return imports, symbols
-            except SyntaxError:
-                pass
-
-        for m in re.finditer(r"^\s*(?:import|from)\s+([A-Za-z0-9_.\/*{},\s'\"]+)", text, re.MULTILINE):
-            imports.append(m.group(1).strip())
-        for m in re.finditer(
-            r"\b(?:class|interface|object|fun|function|const|type|enum)\s+([A-Za-z_][A-Za-z0-9_]*)",
-            text,
-        ):
-            symbols.add(m.group(1))
+        for stmt in ast.walk(tree):
+            if isinstance(stmt, ast.Import):
+                imports.extend(alias.name for alias in stmt.names)
+            elif isinstance(stmt, ast.ImportFrom) and stmt.module:
+                imports.append(stmt.module)
+            elif isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                symbols.add(stmt.name)
         return imports, symbols
+
+    @staticmethod
+    def _extract_imports_and_symbols(text: str, ext: str) -> tuple[List[str], Set[str]]:
+        """Extract imports and declared symbol names using Python AST or Kotlin/TS patterns."""
+        if ext == ".py":
+            parsed = SpecArchitect._parse_python_ast_imports(text)
+            if parsed is not None:
+                return parsed
+
+        imports = [m.group(1).strip() for m in re.finditer(r"^\s*(?:import|from)\s+([A-Za-z0-9_.\/*{},\s'\"]+)", text, re.MULTILINE)]
+        symbols = {m.group(1) for m in re.finditer(r"\b(?:class|interface|object|fun|function|const|type|enum)\s+([A-Za-z_][A-Za-z0-9_]*)", text)}
+        return imports, symbols
+
+    @staticmethod
+    def _check_strict_node_wiring(
+        node: FileNode, text: str, symbols: Set[str], node_by_id: Dict[str, FileNode]
+    ) -> tuple[List[str], List[str]]:
+        """Verify expected exports and entrypoint references for a FileNode."""
+        missing_exports = [f"{node.path} missing expected export '{exp}'" for exp in node.exports if exp not in symbols]
+        unwired: List[str] = []
+        is_entrypoint = node.layer == "app" or Path(node.path).name in {"MainActivity.kt", "main.py", "layout.tsx", "App.kt"}
+        if not (is_entrypoint and (node.depends_on or node.wired_to)):
+            return missing_exports, unwired
+        expected_refs = [node_by_id[ref] for ref in (node.depends_on + node.wired_to) if ref in node_by_id]
+        referenced = any(Path(rn.path).stem in text or any(exp in text for exp in rn.exports) for rn in expected_refs)
+        if expected_refs and not referenced:
+            unwired.append(f"{node.path} entrypoint does not reference any planned dependency/navigation target")
+        return missing_exports, unwired
 
     def verify_wiring(
         self, graph: FileGraphBlueprint, repo_root: Path, strict_ast: bool = False
@@ -510,53 +508,21 @@ Define exact Kotlin/Python models, MVI UiState/UiIntent/UiEffect, Room DDL, or A
             imports, symbols = self._extract_imports_and_symbols(text, target.suffix.lower())
             import_blob = "\n".join(imports) + "\n" + text
 
-            if node.layer == "domain":
-                if re.search(r"(?:\bfrom|\bimport)\s+[^\n]*(?:\.data\.|\.presentation\.|\.di\.|/data/|/presentation/|/di/)", import_blob):
-                    import_violations.append(f"{node.path} (domain) imports forbidden data/presentation/di layer")
-            elif node.layer == "presentation":
-                if re.search(r"(?:\bfrom|\bimport)\s+[^\n]*(?:\.data\.|/data/)", import_blob):
-                    import_violations.append(f"{node.path} (presentation) directly imports data layer")
+            if node.layer == "domain" and re.search(r"(?:\bfrom|\bimport)\s+[^\n]*(?:\.data\.|\.presentation\.|\.di\.|/data/|/presentation/|/di/)", import_blob):
+                import_violations.append(f"{node.path} (domain) imports forbidden data/presentation/di layer")
+            elif node.layer == "presentation" and re.search(r"(?:\bfrom|\bimport)\s+[^\n]*(?:\.data\.|/data/)", import_blob):
+                import_violations.append(f"{node.path} (presentation) directly imports data layer")
 
             if strict_ast:
-                for exp in node.exports:
-                    if exp not in symbols:
-                        missing_exports.append(f"{node.path} missing expected export '{exp}'")
+                m_exp, u_ent = self._check_strict_node_wiring(node, text, symbols, node_by_id)
+                missing_exports.extend(m_exp)
+                unwired_entrypoints.extend(u_ent)
 
-                is_entrypoint = node.layer == "app" or Path(node.path).name in {
-                    "MainActivity.kt",
-                    "main.py",
-                    "layout.tsx",
-                    "App.kt",
-                }
-                if is_entrypoint and (node.depends_on or node.wired_to):
-                    expected_refs = [node_by_id[ref] for ref in (node.depends_on + node.wired_to) if ref in node_by_id]
-                    referenced = False
-                    for ref_node in expected_refs:
-                        stem = Path(ref_node.path).stem
-                        if stem in text or any(exp in text for exp in ref_node.exports):
-                            referenced = True
-                            break
-                    if expected_refs and not referenced:
-                        unwired_entrypoints.append(
-                            f"{node.path} entrypoint does not reference any planned dependency/navigation target"
-                        )
-
-        passed = (
-            len(missing) == 0
-            and len(import_violations) == 0
-            and len(unwired_entrypoints) == 0
-            and len(missing_exports) == 0
-        )
+        passed = not (missing or import_violations or unwired_entrypoints or missing_exports)
         return WiringVerificationReport(
-            project_name=graph.project_name,
-            repo_root=str(root),
-            total_planned=len(graph.nodes),
-            existing_count=existing_count,
-            missing_files=missing,
-            layer_import_violations=import_violations,
-            unwired_entrypoints=unwired_entrypoints,
-            missing_exports=missing_exports,
-            passed=passed,
+            project_name=graph.project_name, repo_root=str(root), total_planned=len(graph.nodes),
+            existing_count=existing_count, missing_files=missing, layer_import_violations=import_violations,
+            unwired_entrypoints=unwired_entrypoints, missing_exports=missing_exports, passed=passed,
         )
 
     def scaffold_graph_stubs(

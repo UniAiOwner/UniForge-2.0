@@ -93,3 +93,33 @@ def test_ur03_uqi_separates_file_package_and_repo_and_cli_json(tmp_path: Path) -
     assert data["repository_uqi"] < 9.5
     assert any(f["file_path"] == "pkg_a/good.py" and f["overall_score"] >= 9.5 for f in data["file_reports"])
     assert any(f["file_path"] == "pkg_b/bad.py" and f["overall_score"] < 8.5 for f in data["file_reports"])
+
+
+def test_ur01_law000_ignores_python_string_literals_but_flags_real_comments(tmp_path: Path) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_ok.py").write_text('"""Tests."""\n\ndef test_ok() -> None:\n    assert True\n', encoding="utf-8")
+    src = tmp_path / "src"
+    src.mkdir()
+
+    scanner_def = src / "scanner_rules.py"
+    scanner_def.write_text(
+        '"""Scanner patterns."""\n\n'
+        'PATTERNS = ["@Suppress(", "@SuppressLint(", "# type: ignore", "@ts-ignore", "eslint-disable"]\n\n\n'
+        'def get_patterns() -> list[str]:\n'
+        '    """Return scanner patterns."""\n'
+        '    return PATTERNS\n',
+        encoding="utf-8",
+    )
+    rep_clean = UniReviewEngine().review_file(scanner_def, repo_root=tmp_path, has_tests=True)
+    assert not any(f.rule_id == "LAW-000" for f in rep_clean.findings)
+    assert rep_clean.overall_score >= 9.5
+
+    real_violation = src / "suppressed.py"
+    real_violation.write_text(
+        '"""Suppressed."""\n\ndef f(x: int) -> int:  # type: ignore\n    return x\n',
+        encoding="utf-8",
+    )
+    rep_bad = UniReviewEngine().review_file(real_violation, repo_root=tmp_path, has_tests=True)
+    assert any(f.rule_id == "LAW-000" and f.line == 3 for f in rep_bad.findings)
+    assert rep_bad.overall_score <= 4.0
+

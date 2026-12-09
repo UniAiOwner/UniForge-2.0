@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import logging
 import os
 import re
 import subprocess
@@ -10,6 +11,8 @@ from pathlib import Path
 from typing import List, Optional
 
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 
 SECRET_FILENAME_PATTERNS = [
@@ -124,6 +127,83 @@ class GitHubRepoManager:
     def _is_allowlisted(self, rel_path: str, allow_patterns: List[str]) -> bool:
         return any(fnmatch.fnmatch(rel_path, pat) for pat in allow_patterns)
 
+    def _audit_tracked_file(self, rel: str) -> Optional[RepoIssue]:
+        """Inspect a single tracked file for bloat, long paths, secret filenames, or secret content."""
+        rel_lower = rel.lower()
+        if any(rel_lower.startswith(seg) or f"/{seg}" in rel_lower for seg in BUILD_BLOAT_SEGMENTS):
+            return RepoIssue(
+                category="BUILD_BLOAT",
+                severity="CRITICAL",
+                path=rel,
+                message="Build/runtime artifact is tracked in git; untrack and ignore it.",
+            )
+        if len(rel) > MAX_SAFE_WINDOWS_REL_PATH:
+            return RepoIssue(
+                category="LONG_PATH",
+                severity="WARNING",
+                path=rel,
+                message=f"Path length ({len(rel)} chars) exceeds {MAX_SAFE_WINDOWS_REL_PATH} and may fail on Windows clones.",
+            )
+        if any(p.search(rel) for p in SECRET_FILENAME_PATTERNS) and not rel_lower.endswith(ALLOWED_ENV_EXAMPLES):
+            return RepoIssue(
+                category="SECRET_FILE",
+                severity="CRITICAL",
+                path=rel,
+                message="Sensitive credential/config file is tracked in git.",
+            )
+        full_p = self.repo_root / rel
+        if not full_p.is_file() or full_p.stat().st_size > 512_000:
+            return None
+        try:
+            lines = full_p.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError as exc:
+            logger.warning("Failed to scan tracked file %s for secrets: %s", rel, exc)
+            return None
+        has_secret = any(
+            SECRET_CONTENT_REGEX.search(ln) and "re.compile" not in ln and "SECRET_" not in ln
+            for ln in lines
+        )
+        if has_secret:
+            return RepoIssue(
+                category="SECRET_CONTENT",
+                severity="CRITICAL",
+                path=rel,
+                message="Hardcoded API key or private key signature detected in tracked file.",
+            )
+        return None
+
+    def _audit_git_history(self, allow_patterns: List[str], max_history_blob_bytes: int) -> List[RepoIssue]:
+        """Scan git object history for committed bloat, secret files, and oversized blobs."""
+        issues: List[RepoIssue] = []
+        rev = self._run_git(["rev-list", "--objects", "--all"])
+        if rev.returncode != 0:
+            return issues
+        for line in rev.stdout.splitlines():
+            parts = line.split(" ", 1)
+            if len(parts) != 2:
+                continue
+            oid, obj_path = parts[0].strip(), parts[1].strip().replace("\\", "/")
+            if self._is_allowlisted(obj_path, allow_patterns):
+                continue
+            obj_lower = obj_path.lower()
+            if any(obj_lower.startswith(seg) or f"/{seg}" in obj_lower for seg in BUILD_BLOAT_SEGMENTS):
+                issues.append(RepoIssue(category="HISTORY_BLOAT", severity="CRITICAL", path=obj_path, message="Historical git commit contains build/runtime bloat."))
+                continue
+            if any(p.search(obj_path) for p in SECRET_FILENAME_PATTERNS) and not obj_lower.endswith(ALLOWED_ENV_EXAMPLES):
+                issues.append(RepoIssue(category="HISTORY_SECRET", severity="CRITICAL", path=obj_path, message="Historical git commit contains sensitive secret file."))
+                continue
+            sz_res = self._run_git(["cat-file", "-s", oid])
+            if sz_res.returncode == 0 and sz_res.stdout.strip().isdigit():
+                blob_sz = int(sz_res.stdout.strip())
+                if blob_sz > max_history_blob_bytes:
+                    issues.append(RepoIssue(
+                        category="HISTORY_LARGE_BLOB",
+                        severity="WARNING",
+                        path=obj_path,
+                        message=f"Historical blob size {blob_sz} bytes exceeds {max_history_blob_bytes} bytes.",
+                    ))
+        return issues
+
     def audit(self, scan_history: bool = False, max_history_blob_bytes: int = 5 * 1024 * 1024) -> RepoAuditReport:
         if not (self.repo_root / ".git").exists():
             return RepoAuditReport(
@@ -144,92 +224,12 @@ class GitHubRepoManager:
         for rel in candidates:
             if self._is_allowlisted(rel, allow_patterns):
                 continue
-            rel_lower = rel.lower()
-            is_bloat = any(rel_lower.startswith(seg) or f"/{seg}" in rel_lower for seg in BUILD_BLOAT_SEGMENTS)
-            if is_bloat:
-                issues.append(RepoIssue(
-                    category="BUILD_BLOAT",
-                    severity="CRITICAL",
-                    path=rel,
-                    message="Build/runtime artifact is tracked in git; untrack and ignore it.",
-                ))
-                continue
-
-            if len(rel) > MAX_SAFE_WINDOWS_REL_PATH:
-                issues.append(RepoIssue(
-                    category="LONG_PATH",
-                    severity="WARNING",
-                    path=rel,
-                    message=f"Path length ({len(rel)} chars) exceeds {MAX_SAFE_WINDOWS_REL_PATH} and may fail on Windows clones.",
-                ))
-
-            is_secret_file = any(p.search(rel) for p in SECRET_FILENAME_PATTERNS) and not rel_lower.endswith(ALLOWED_ENV_EXAMPLES)
-            if is_secret_file:
-                issues.append(RepoIssue(
-                    category="SECRET_FILE",
-                    severity="CRITICAL",
-                    path=rel,
-                    message="Sensitive credential/config file is tracked in git.",
-                ))
-                continue
-
-            full_p = self.repo_root / rel
-            if full_p.is_file() and full_p.stat().st_size <= 512_000:
-                try:
-                    lines = full_p.read_text(encoding="utf-8", errors="ignore").splitlines()
-                    has_secret = any(
-                        SECRET_CONTENT_REGEX.search(ln)
-                        and "re.compile" not in ln
-                        and "SECRET_" not in ln
-                        for ln in lines
-                    )
-                    if has_secret:
-                        issues.append(RepoIssue(
-                            category="SECRET_CONTENT",
-                            severity="CRITICAL",
-                            path=rel,
-                            message="Hardcoded API key or private key signature detected in tracked file.",
-                        ))
-                except OSError:
-                    pass
+            issue = self._audit_tracked_file(rel)
+            if issue is not None:
+                issues.append(issue)
 
         if scan_history:
-            rev = self._run_git(["rev-list", "--objects", "--all"])
-            if rev.returncode == 0:
-                for line in rev.stdout.splitlines():
-                    parts = line.split(" ", 1)
-                    if len(parts) != 2:
-                        continue
-                    oid, obj_path = parts[0].strip(), parts[1].strip().replace("\\", "/")
-                    if self._is_allowlisted(obj_path, allow_patterns):
-                        continue
-                    obj_lower = obj_path.lower()
-                    if any(obj_lower.startswith(seg) or f"/{seg}" in obj_lower for seg in BUILD_BLOAT_SEGMENTS):
-                        issues.append(RepoIssue(
-                            category="HISTORY_BLOAT",
-                            severity="CRITICAL",
-                            path=obj_path,
-                            message="Historical git commit contains build/runtime bloat.",
-                        ))
-                        continue
-                    if any(p.search(obj_path) for p in SECRET_FILENAME_PATTERNS) and not obj_lower.endswith(ALLOWED_ENV_EXAMPLES):
-                        issues.append(RepoIssue(
-                            category="HISTORY_SECRET",
-                            severity="CRITICAL",
-                            path=obj_path,
-                            message="Historical git commit contains sensitive secret file.",
-                        ))
-                        continue
-                    sz_res = self._run_git(["cat-file", "-s", oid])
-                    if sz_res.returncode == 0 and sz_res.stdout.strip().isdigit():
-                        blob_sz = int(sz_res.stdout.strip())
-                        if blob_sz > max_history_blob_bytes:
-                            issues.append(RepoIssue(
-                                category="HISTORY_LARGE_BLOB",
-                                severity="WARNING",
-                                path=obj_path,
-                                message=f"Historical blob size {blob_sz} bytes exceeds {max_history_blob_bytes} bytes.",
-                            ))
+            issues.extend(self._audit_git_history(allow_patterns, max_history_blob_bytes))
 
         has_critical = any(i.severity == "CRITICAL" for i in issues)
         return RepoAuditReport(
@@ -252,8 +252,8 @@ class GitHubRepoManager:
         hook_path.write_text(hook_script, encoding="utf-8")
         try:
             os.chmod(hook_path, 0o755)
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.warning("Failed to chmod pre-push hook %s: %s", hook_path, exc)
         return hook_path
 
     def harden(self, fix_tracked: bool = False) -> dict:

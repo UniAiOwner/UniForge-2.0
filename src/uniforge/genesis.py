@@ -306,25 +306,28 @@ class VisionGenesisArchitect:
             key_entities=entities,
         )
 
-    def recommend_tech_stack(self, profile: VisionProfile) -> TechStackRecommendation:
-        """Step 2: Select optimal stack based on categorized domain and platforms."""
+    @staticmethod
+    def _resolve_stack_id(profile: VisionProfile) -> str:
+        """Select canonical stack identifier from target platforms and domain."""
         if "Android" in profile.target_platforms:
-            stack_id = "android_compose_room"
-        elif "Desktop" in profile.target_platforms and profile.domain == "CLI_DEVTOOL":
-            stack_id = "rust_desktop"
-        elif "CLI" in profile.target_platforms or (
+            return "android_compose_room"
+        if "Desktop" in profile.target_platforms and profile.domain == "CLI_DEVTOOL":
+            return "rust_desktop"
+        if "CLI" in profile.target_platforms or (
             profile.domain == "CLI_DEVTOOL" and "Web" not in profile.target_platforms
         ):
-            stack_id = "python_cli"
-        elif profile.domain == "AI_SYSTEM" or (
+            return "python_cli"
+        if profile.domain == "AI_SYSTEM" or (
             "Backend/API" in profile.target_platforms and "Web" not in profile.target_platforms
         ):
-            stack_id = "python_fastapi"
-        elif "Web" in profile.target_platforms or profile.domain in ("SAAS_WEB", "FINTECH"):
-            stack_id = "nextjs_postgres"
-        else:
-            stack_id = "python_fastapi"
+            return "python_fastapi"
+        if "Web" in profile.target_platforms or profile.domain in ("SAAS_WEB", "FINTECH"):
+            return "nextjs_postgres"
+        return "python_fastapi"
 
+    def recommend_tech_stack(self, profile: VisionProfile) -> TechStackRecommendation:
+        """Step 2: Select optimal stack based on categorized domain and platforms."""
+        stack_id = self._resolve_stack_id(profile)
         entry = STACK_CATALOG[stack_id]
         return TechStackRecommendation(
             stack_id=stack_id,
@@ -616,6 +619,86 @@ class VisionGenesisArchitect:
         finally:
             conn.close()
 
+    @staticmethod
+    def _write_if_allowed(target_dir: Path, rel_path: str, content: str, force: bool, created: List[str]) -> None:
+        dest = target_dir / rel_path
+        if dest.exists() and not force:
+            return
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+        created.append(rel_path)
+
+    def _scaffold_python_stack(self, bp: GenesisBlueprint, target_dir: Path, slug: str, force: bool, created: List[str]) -> None:
+        is_api = bp.tech_stack.stack_id == "python_fastapi"
+        deps = '["fastapi>=0.115.0", "pydantic>=2.0.0", "uvicorn>=0.30.0"]' if is_api else '["typer>=0.9.0", "rich>=13.0.0", "pydantic>=2.0.0"]'
+        self._write_if_allowed(
+            target_dir,
+            "pyproject.toml",
+            f'[build-system]\nrequires = ["setuptools>=61.0"]\nbuild-backend = "setuptools.build_meta"\n\n'
+            f'[project]\nname = "{slug}"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
+            f'dependencies = {deps}\n\n[tool.setuptools.packages.find]\nwhere = ["src"]\n',
+            force,
+            created,
+        )
+        self._write_if_allowed(target_dir, f"src/{slug}/__init__.py", f'"""{bp.vision.project_name} package."""\n', force, created)
+        self._write_if_allowed(
+            target_dir,
+            f"src/{slug}/domain/models.py",
+            "from pydantic import BaseModel\n\n\n"
+            + "\n\n".join(f"class {e}(BaseModel):\n    id: str\n    name: str\n" for e in bp.vision.key_entities),
+            force,
+            created,
+        )
+        self._write_if_allowed(target_dir, f"src/{slug}/data/__init__.py", "", force, created)
+        self._write_if_allowed(target_dir, f"src/{slug}/main.py", 'def health() -> dict[str, str]:\n    return {"status": "ok"}\n', force, created)
+        self._write_if_allowed(target_dir, "tests/test_smoke.py", f"from {slug}.main import health\n\n\ndef test_health() -> None:\n    assert health()['status'] == 'ok'\n", force, created)
+
+    def _scaffold_nextjs_stack(self, bp: GenesisBlueprint, target_dir: Path, slug: str, force: bool, created: List[str]) -> None:
+        self._write_if_allowed(
+            target_dir,
+            "package.json",
+            json.dumps(
+                {
+                    "name": slug.replace("_", "-"),
+                    "version": "0.1.0",
+                    "private": True,
+                    "scripts": {"dev": "next dev", "build": "next build", "test": "vitest run"},
+                },
+                indent=2,
+            )
+            + "\n",
+            force,
+            created,
+        )
+        self._write_if_allowed(
+            target_dir,
+            "src/domain/models.ts",
+            "\n".join(f"export interface {e} {{\n  id: string;\n  name: string;\n}}\n" for e in bp.vision.key_entities),
+            force,
+            created,
+        )
+        self._write_if_allowed(target_dir, "src/data/repository.ts", "// Repository interfaces & persistence adapters\n", force, created)
+        self._write_if_allowed(target_dir, "src/app/page.tsx", f"export default function HomePage() {{\n  return <main><h1>{bp.vision.project_name}</h1></main>;\n}}\n", force, created)
+
+    def _scaffold_android_stack(self, bp: GenesisBlueprint, target_dir: Path, slug: str, force: bool, created: List[str]) -> None:
+        pkg_path = f"app/src/main/java/com/app/{slug}"
+        self._write_if_allowed(
+            target_dir,
+            f"{pkg_path}/domain/Models.kt",
+            f"package com.app.{slug}.domain\n\n" + "\n".join(f"data class {e}(val id: String, val name: String)" for e in bp.vision.key_entities) + "\n",
+            force,
+            created,
+        )
+        self._write_if_allowed(target_dir, f"{pkg_path}/data/Repository.kt", f"package com.app.{slug}.data\n\n// Room DAO & offline-first repository contracts\n", force, created)
+        self._write_if_allowed(target_dir, f"{pkg_path}/ui/MainScreen.kt", f"package com.app.{slug}.ui\n\n// Jetpack Compose Material 3 entry screen\n", force, created)
+        self._write_if_allowed(
+            target_dir,
+            f"app/src/test/java/com/app/{slug}/SmokeTest.kt",
+            f"package com.app.{slug}\n\nimport org.junit.Assert.assertTrue\nimport org.junit.Test\n\nclass SmokeTest {{\n    @Test fun sanity() {{ assertTrue(true) }}\n}}\n",
+            force,
+            created,
+        )
+
     def scaffold_skeleton(
         self, bp: GenesisBlueprint, target_dir: Path, force: bool = False
     ) -> List[str]:
@@ -624,101 +707,26 @@ class VisionGenesisArchitect:
         slug = re.sub(r"[^a-z0-9_]+", "_", bp.vision.project_name.lower()).strip("_") or "app"
         stack_id = bp.tech_stack.stack_id
 
-        def write_if_allowed(rel_path: str, content: str) -> None:
-            dest = target_dir / rel_path
-            if dest.exists() and not force:
-                return
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(content, encoding="utf-8")
-            created.append(rel_path)
-
-        # Common docs
-        write_if_allowed(
+        self._write_if_allowed(
+            target_dir,
             "README.md",
             f"# {bp.vision.project_name}\n\n{bp.vision.raw_vision}\n\n"
             f"- **Domain:** `{bp.vision.domain}`\n"
             f"- **Stack:** `{stack_id}`\n"
             f"- **Blueprint:** `PLANNING/MASTER_ARCHITECTURE_BLUEPRINT.md`\n",
+            force,
+            created,
         )
 
         if stack_id in ("python_cli", "python_fastapi"):
-            is_api = stack_id == "python_fastapi"
-            deps = '["fastapi>=0.115.0", "pydantic>=2.0.0", "uvicorn>=0.30.0"]' if is_api else '["typer>=0.9.0", "rich>=13.0.0", "pydantic>=2.0.0"]'
-            write_if_allowed(
-                "pyproject.toml",
-                f'[build-system]\nrequires = ["setuptools>=61.0"]\nbuild-backend = "setuptools.build_meta"\n\n'
-                f'[project]\nname = "{slug}"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
-                f'dependencies = {deps}\n\n[tool.setuptools.packages.find]\nwhere = ["src"]\n',
-            )
-            write_if_allowed(f"src/{slug}/__init__.py", f'"""{bp.vision.project_name} package."""\n')
-            write_if_allowed(
-                f"src/{slug}/domain/models.py",
-                "from pydantic import BaseModel\n\n\n"
-                + "\n\n".join(
-                    f"class {e}(BaseModel):\n    id: str\n    name: str\n"
-                    for e in bp.vision.key_entities
-                ),
-            )
-            write_if_allowed(f"src/{slug}/data/__init__.py", "")
-            write_if_allowed(
-                f"src/{slug}/main.py",
-                'def health() -> dict[str, str]:\n    return {"status": "ok"}\n',
-            )
-            write_if_allowed(
-                "tests/test_smoke.py",
-                f"from {slug}.main import health\n\n\ndef test_health() -> None:\n    assert health()['status'] == 'ok'\n",
-            )
+            self._scaffold_python_stack(bp, target_dir, slug, force, created)
         elif stack_id == "nextjs_postgres":
-            write_if_allowed(
-                "package.json",
-                json.dumps(
-                    {
-                        "name": slug.replace("_", "-"),
-                        "version": "0.1.0",
-                        "private": True,
-                        "scripts": {"dev": "next dev", "build": "next build", "test": "vitest run"},
-                    },
-                    indent=2,
-                )
-                + "\n",
-            )
-            write_if_allowed(
-                "src/domain/models.ts",
-                "\n".join(f"export interface {e} {{\n  id: string;\n  name: string;\n}}\n" for e in bp.vision.key_entities),
-            )
-            write_if_allowed("src/data/repository.ts", "// Repository interfaces & persistence adapters\n")
-            write_if_allowed(
-                "src/app/page.tsx",
-                f"export default function HomePage() {{\n  return <main><h1>{bp.vision.project_name}</h1></main>;\n}}\n",
-            )
+            self._scaffold_nextjs_stack(bp, target_dir, slug, force, created)
         elif stack_id == "android_compose_room":
-            pkg_path = f"app/src/main/java/com/app/{slug}"
-            write_if_allowed(
-                f"{pkg_path}/domain/Models.kt",
-                f"package com.app.{slug}.domain\n\n"
-                + "\n".join(f"data class {e}(val id: String, val name: String)" for e in bp.vision.key_entities)
-                + "\n",
-            )
-            write_if_allowed(
-                f"{pkg_path}/data/Repository.kt",
-                f"package com.app.{slug}.data\n\n// Room DAO & offline-first repository contracts\n",
-            )
-            write_if_allowed(
-                f"{pkg_path}/ui/MainScreen.kt",
-                f"package com.app.{slug}.ui\n\n// Jetpack Compose Material 3 entry screen\n",
-            )
-            write_if_allowed(
-                f"app/src/test/java/com/app/{slug}/SmokeTest.kt",
-                f"package com.app.{slug}\n\nimport org.junit.Assert.assertTrue\nimport org.junit.Test\n\n"
-                "class SmokeTest {\n    @Test fun sanity() { assertTrue(true) }\n}\n",
-            )
+            self._scaffold_android_stack(bp, target_dir, slug, force, created)
         else:
-            write_if_allowed(
-                "Cargo.toml",
-                f'[package]\nname = "{slug}"\nversion = "0.1.0"\nedition = "2021"\n',
-            )
-            write_if_allowed("src/main.rs", f'fn main() {{\n    println!("{bp.vision.project_name} initialized");\n}}\n')
-
+            self._write_if_allowed(target_dir, "Cargo.toml", f'[package]\nname = "{slug}"\nversion = "0.1.0"\nedition = "2021"\n', force, created)
+            self._write_if_allowed(target_dir, "src/main.rs", f'fn main() {{\n    println!("{bp.vision.project_name} initialized");\n}}\n', force, created)
         return created
 
     def render_terminal_report(self, bp: GenesisBlueprint) -> None:

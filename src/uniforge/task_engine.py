@@ -7,6 +7,7 @@ so every planned file wave becomes an executable, dependency-locked task DAG.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import subprocess
 import time
@@ -17,6 +18,8 @@ from typing import Callable, List, Optional
 from pydantic import BaseModel, Field
 
 from uniforge.spec_architect import FileGraphBlueprint, SpecArchitect
+
+logger = logging.getLogger(__name__)
 
 
 class TaskItem(BaseModel):
@@ -94,6 +97,40 @@ class TaskEngine:
             conn.execute("ALTER TABLE tasks ADD COLUMN assigned_agent TEXT")
         return conn
 
+    @staticmethod
+    def _insert_verification_wave(conn: sqlite3.Connection, graph: FileGraphBlueprint, now: str) -> tuple[int, int]:
+        """Insert WAVE-FINAL verification gate tasks and wire dependencies to leaf FILE-* tasks."""
+        depended_on = {dep for n in graph.nodes for dep in n.depends_on}
+        leaf_ids = [f"FILE-{n.file_id}" for n in graph.nodes if n.file_id not in depended_on]
+        if not leaf_ids:
+            leaf_ids = [f"FILE-{n.file_id}" for n in graph.nodes]
+
+        final_wave_id = "WAVE-FINAL"
+        conn.execute(
+            "INSERT OR REPLACE INTO tasks (task_id, parent_id, level, title, description, target_files_json, verify_cmd, status, created_at) "
+            "VALUES (?, NULL, 'MODULE', 'Wave Final: Verification Gate', 'Compile, wiring, and repository compliance gates', '[]', NULL, 'PENDING', ?)",
+            (final_wave_id, now),
+        )
+        build_cmd = "uniforge android build" if "android" in graph.stack.lower() or "kotlin" in graph.stack.lower() else "pytest"
+        verify_specs = [
+            ("VERIFY-WIRING", "[verify] Wiring & AST Check", "Verify FileGraph wiring", "uniforge spec verify-wiring --strict-ast"),
+            ("VERIFY-BUILD", "[verify] Build & Unit Tests", "Compile and execute unit tests", build_cmd),
+            ("VERIFY-REPO", "[verify] Repo Compliance Audit", "Run RepoManager compliance audit", "uniforge repo audit"),
+        ]
+        inserted_tasks = 0
+        inserted_deps = 0
+        for v_id, v_title, v_desc, v_cmd in verify_specs:
+            conn.execute(
+                "INSERT OR REPLACE INTO tasks (task_id, parent_id, level, title, description, target_files_json, verify_cmd, status, created_at) "
+                "VALUES (?, ?, 'TASK', ?, ?, '[]', ?, 'PENDING', ?)",
+                (v_id, final_wave_id, v_title, v_desc, v_cmd, now),
+            )
+            inserted_tasks += 1
+            for leaf_tid in leaf_ids:
+                conn.execute("INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id) VALUES (?, ?)", (v_id, leaf_tid))
+                inserted_deps += 1
+        return inserted_tasks, inserted_deps
+
     def plan_from_graph(self, graph: FileGraphBlueprint, include_verification_wave: bool = False) -> dict:
         architect = SpecArchitect()
         audit = architect.audit_file_graph(graph)
@@ -111,97 +148,29 @@ class TaskEngine:
             for wave_idx, wave_ids in enumerate(audit.build_waves):
                 wave_task_id = f"WAVE-{wave_idx}"
                 conn.execute(
-                    """
-                    INSERT OR REPLACE INTO tasks
-                    (task_id, parent_id, level, title, description, target_files_json, verify_cmd, status, created_at)
-                    VALUES (?, NULL, 'MODULE', ?, ?, '[]', NULL, ?, ?)
-                    """,
-                    (
-                        wave_task_id,
-                        f"Wave {wave_idx}: Topological Build Batch",
-                        f"Contains {len(wave_ids)} independent files at topological depth {wave_idx}",
-                        "READY" if wave_idx == 0 else "PENDING",
-                        now,
-                    ),
+                    "INSERT OR REPLACE INTO tasks (task_id, parent_id, level, title, description, target_files_json, verify_cmd, status, created_at) "
+                    "VALUES (?, NULL, 'MODULE', ?, ?, '[]', NULL, ?, ?)",
+                    (wave_task_id, f"Wave {wave_idx}: Topological Build Batch", f"Contains {len(wave_ids)} independent files at topological depth {wave_idx}", "READY" if wave_idx == 0 else "PENDING", now),
                 )
                 for fid in wave_ids:
                     node = node_map[fid]
                     task_id = f"FILE-{fid}"
-                    existing_target = (self.repo_root / node.path).is_file()
-                    status = "COMPLETED" if existing_target else ("READY" if not node.depends_on else "PENDING")
+                    status = "COMPLETED" if (self.repo_root / node.path).is_file() else ("READY" if not node.depends_on else "PENDING")
                     conn.execute(
-                        """
-                        INSERT OR REPLACE INTO tasks
-                        (task_id, parent_id, level, title, description, target_files_json, verify_cmd, status, created_at)
-                        VALUES (?, ?, 'TASK', ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            task_id,
-                            wave_task_id,
-                            f"[{node.layer}] {Path(node.path).name}",
-                            node.responsibility,
-                            json.dumps([node.path]),
-                            "uniforge spec verify-wiring",
-                            status,
-                            now,
-                        ),
+                        "INSERT OR REPLACE INTO tasks (task_id, parent_id, level, title, description, target_files_json, verify_cmd, status, created_at) "
+                        "VALUES (?, ?, 'TASK', ?, ?, ?, 'uniforge spec verify-wiring', ?, ?)",
+                        (task_id, wave_task_id, f"[{node.layer}] {Path(node.path).name}", node.responsibility, json.dumps([node.path]), status, now),
                     )
                     inserted_tasks += 1
                     for dep_fid in node.depends_on:
-                        conn.execute(
-                            "INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id) VALUES (?, ?)",
-                            (task_id, f"FILE-{dep_fid}"),
-                        )
+                        conn.execute("INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id) VALUES (?, ?)", (task_id, f"FILE-{dep_fid}"))
                         inserted_deps += 1
 
             total_waves = len(audit.build_waves)
             if include_verification_wave:
-                # Identify leaf FILE-* tasks (no other node depends on them)
-                depended_on = {dep for n in graph.nodes for dep in n.depends_on}
-                leaf_ids = [f"FILE-{n.file_id}" for n in graph.nodes if n.file_id not in depended_on]
-                if not leaf_ids:
-                    leaf_ids = [f"FILE-{n.file_id}" for n in graph.nodes]
-
-                final_wave_id = "WAVE-FINAL"
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO tasks
-                    (task_id, parent_id, level, title, description, target_files_json, verify_cmd, status, created_at)
-                    VALUES (?, NULL, 'MODULE', ?, ?, '[]', NULL, 'PENDING', ?)
-                    """,
-                    (
-                        final_wave_id,
-                        "Wave Final: Verification Gate",
-                        "Compile, wiring, and repository compliance gates",
-                        now,
-                    ),
-                )
-                build_cmd = (
-                    "uniforge android build"
-                    if "android" in graph.stack.lower() or "kotlin" in graph.stack.lower()
-                    else "pytest"
-                )
-                verify_specs = [
-                    ("VERIFY-WIRING", "[verify] Wiring & AST Check", "Verify FileGraph wiring", "uniforge spec verify-wiring --strict-ast"),
-                    ("VERIFY-BUILD", "[verify] Build & Unit Tests", "Compile and execute unit tests", build_cmd),
-                    ("VERIFY-REPO", "[verify] Repo Compliance Audit", "Run RepoManager compliance audit", "uniforge repo audit"),
-                ]
-                for v_id, v_title, v_desc, v_cmd in verify_specs:
-                    conn.execute(
-                        """
-                        INSERT OR REPLACE INTO tasks
-                        (task_id, parent_id, level, title, description, target_files_json, verify_cmd, status, created_at)
-                        VALUES (?, ?, 'TASK', ?, ?, '[]', ?, 'PENDING', ?)
-                        """,
-                        (v_id, final_wave_id, v_title, v_desc, v_cmd, now),
-                    )
-                    inserted_tasks += 1
-                    for leaf_tid in leaf_ids:
-                        conn.execute(
-                            "INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id) VALUES (?, ?)",
-                            (v_id, leaf_tid),
-                        )
-                        inserted_deps += 1
+                v_tasks, v_deps = self._insert_verification_wave(conn, graph, now)
+                inserted_tasks += v_tasks
+                inserted_deps += v_deps
                 total_waves += 1
 
             conn.commit()
@@ -210,11 +179,7 @@ class TaskEngine:
         finally:
             conn.close()
 
-        return {
-            "waves": total_waves,
-            "tasks_planned": inserted_tasks,
-            "dependencies_locked": inserted_deps,
-        }
+        return {"waves": total_waves, "tasks_planned": inserted_tasks, "dependencies_locked": inserted_deps}
 
     def _promote_ready_tasks(self, conn: sqlite3.Connection) -> int:
         pending_rows = conn.execute(
@@ -305,8 +270,8 @@ class TaskEngine:
             try:
                 from unibus.bus import UniBus
                 UniBus().release_lease(self._lease_key(task_id))
-            except Exception:
-                pass
+            except (ImportError, OSError, RuntimeError) as exc:
+                logger.warning("Failed to release UniBus lease for %s: %s", task_id, exc)
         return updated
 
     def implement_next_wave(self, graph: FileGraphBlueprint, scaffold_missing: bool = True) -> dict:
@@ -407,8 +372,8 @@ class TaskEngine:
         try:
             from unibus.bus import UniBus
             UniBus().release_lease(self._lease_key(task_id))
-        except Exception:
-            pass
+        except (ImportError, OSError, RuntimeError) as exc:
+            logger.warning("Failed to release UniBus lease on fail for %s: %s", task_id, exc)
         return new_status
 
     def recover_task(self, task_id: str, reason: str = "Bounded failure recovery", max_retries: int = 2) -> dict:
@@ -484,8 +449,8 @@ class TaskEngine:
         try:
             from uniskill.router import route_skills_for_task
             routed_skills = route_skills_for_task(f"{task_info['title']} {task_info['description']}", top_k=3)
-        except Exception:
-            pass
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            logger.warning("Skill routing unavailable for %s: %s", task_id, exc)
 
         memory_hits = []
         try:
@@ -493,8 +458,8 @@ class TaskEngine:
             mem = get_engine(str(self.repo_root))
             if hasattr(mem, "recall"):
                 memory_hits = mem.recall(task_info["title"], top_k=3)
-        except Exception:
-            pass
+        except (ImportError, OSError, sqlite3.Error, RuntimeError) as exc:
+            logger.warning("UniMemory recall unavailable for %s: %s", task_id, exc)
 
         deliberation_summary = {}
         try:
@@ -507,15 +472,15 @@ class TaskEngine:
                 "ratified": getattr(decision, "is_ratified", True),
                 "score": getattr(decision, "consensus_score", None),
             }
-        except Exception:
-            pass
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            logger.warning("Frontal lobe deliberation unavailable for %s: %s", task_id, exc)
 
         cgroup_parent = None
         try:
             from uniexec.runtime import discover_delegated_cgroup_parent
             cgroup_parent = discover_delegated_cgroup_parent()
-        except Exception:
-            pass
+        except (ImportError, OSError, RuntimeError) as exc:
+            logger.warning("Cgroup parent discovery unavailable for %s: %s", task_id, exc)
 
         return {
             "ok": True,
@@ -529,6 +494,20 @@ class TaskEngine:
             "human_approval_required": True,
         }
 
+    @staticmethod
+    def _is_stale_task(tid: str, created_str: Optional[str], now_ts: float, stale_after_seconds: int) -> bool:
+        """Return True if an IN_PROGRESS task has exceeded its lease age."""
+        if stale_after_seconds <= 0:
+            return True
+        if not created_str:
+            return False
+        try:
+            dt = datetime.strptime(created_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            return (now_ts - dt.timestamp()) >= stale_after_seconds
+        except ValueError as exc:
+            logger.warning("Invalid created_at timestamp %r for task %s: %s", created_str, tid, exc)
+            return False
+
     def reclaim_stale_tasks(self, stale_after_seconds: int = 120) -> dict:
         """Reclaim expired IN_PROGRESS tasks back to READY and detect deadlocked PENDING tasks."""
         conn = self._connect()
@@ -541,25 +520,15 @@ class TaskEngine:
             ).fetchall()
             for row in in_prog:
                 tid = str(row["task_id"])
-                created_str = row["created_at"]
-                expired = False
-                if stale_after_seconds <= 0:
-                    expired = True
-                elif created_str:
-                    try:
-                        dt = datetime.strptime(created_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-                        if (now_ts - dt.timestamp()) >= stale_after_seconds:
-                            expired = True
-                    except ValueError:
-                        pass
-                if expired:
-                    next_retry = int(row["retry_count"] or 0) + 1
-                    conn.execute(
-                        "UPDATE tasks SET status = 'READY', retry_count = ?, assigned_agent = NULL, "
-                        "last_error = 'stale lease reclaimed' WHERE task_id = ?",
-                        (next_retry, tid),
-                    )
-                    reclaimed.append(tid)
+                if not self._is_stale_task(tid, row["created_at"], now_ts, stale_after_seconds):
+                    continue
+                next_retry = int(row["retry_count"] or 0) + 1
+                conn.execute(
+                    "UPDATE tasks SET status = 'READY', retry_count = ?, assigned_agent = NULL, "
+                    "last_error = 'stale lease reclaimed' WHERE task_id = ?",
+                    (next_retry, tid),
+                )
+                reclaimed.append(tid)
 
             # Detect deadlocked PENDING tasks (blocked by FAILED dependencies or zero active progress)
             pending_rows = conn.execute(

@@ -5,6 +5,7 @@ Dynamically discovers and audits all sovereign diagnostic pillars, sub-packages,
 
 import ast
 import importlib
+import logging
 import os
 import sqlite3
 import stat
@@ -16,6 +17,7 @@ from rich.console import Console
 from rich.table import Table
 
 console = Console()
+logger = logging.getLogger(__name__)
 
 SUITE_ROOT = Path(os.environ.get("UNIFORGE_HOME", str(Path(__file__).resolve().parents[2])))
 
@@ -44,8 +46,8 @@ def discover_packages(suite_root: Path = SUITE_ROOT) -> List[Tuple[str, str]]:
             proj = data.get("project", {})
             name = proj.get("name", entry.name)
             desc = proj.get("description", desc)
-        except Exception:
-            pass
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            logger.warning("Failed to parse pyproject.toml at %s: %s", pyproject, exc)
         discovered.append((name, desc))
     return discovered
 
@@ -65,8 +67,8 @@ def discover_core_modules(suite_root: Path = SUITE_ROOT) -> List[Tuple[str, str]
             raw_doc = ast.get_docstring(tree)
             if raw_doc:
                 doc = raw_doc.strip().splitlines()[0].rstrip(".")
-        except Exception:
-            pass
+        except (OSError, SyntaxError) as exc:
+            logger.warning("Failed to inspect module docstring in %s: %s", py_file, exc)
         modules.append((py_file.stem, doc))
     return modules
 
@@ -158,14 +160,8 @@ def check_packages_integrity(suite_root: Path | None = None, verify_imports: boo
     }
 
 
-def check_dependency_dag(suite_root: Path | None = None) -> Dict[str, Any]:
-    """Verify cross-package AST imports form a strict acyclic DAG (0 circular dependencies)."""
-    root = suite_root or SUITE_ROOT
-    packages_dir = root / "packages"
-    if not packages_dir.exists():
-        return {"name": "Monorepo Dependency DAG", "passed": False, "details": f"Missing {packages_dir}"}
-
-    pkg_names = sorted([p.name for p in packages_dir.iterdir() if p.is_dir()])
+def _collect_package_edges(packages_dir: Path, pkg_names: List[str]) -> Dict[str, set[str]]:
+    """Collect cross-package AST import edges excluding test directories."""
     edges: Dict[str, set[str]] = {p: set() for p in pkg_names}
     for p in pkg_names:
         for py_file in (packages_dir / p).rglob("*.py"):
@@ -176,15 +172,26 @@ def check_dependency_dag(suite_root: Path | None = None) -> Dict[str, Any]:
             except SyntaxError:
                 continue
             for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        top = alias.name.split(".")[0]
-                        if top in edges and top != p:
-                            edges[p].add(top)
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    top = node.module.split(".")[0]
-                    if top in edges and top != p:
-                        edges[p].add(top)
+                tops = (
+                    [alias.name.split(".")[0] for alias in node.names]
+                    if isinstance(node, ast.Import)
+                    else [node.module.split(".")[0]]
+                    if isinstance(node, ast.ImportFrom) and node.module
+                    else []
+                )
+                edges[p].update(t for t in tops if t in edges and t != p)
+    return edges
+
+
+def check_dependency_dag(suite_root: Path | None = None) -> Dict[str, Any]:
+    """Verify cross-package AST imports form a strict acyclic DAG (0 circular dependencies)."""
+    root = suite_root or SUITE_ROOT
+    packages_dir = root / "packages"
+    if not packages_dir.exists():
+        return {"name": "Monorepo Dependency DAG", "passed": False, "details": f"Missing {packages_dir}"}
+
+    pkg_names = sorted([p.name for p in packages_dir.iterdir() if p.is_dir()])
+    edges = _collect_package_edges(packages_dir, pkg_names)
 
     cycles: List[List[str]] = []
     state: Dict[str, int] = {}
@@ -236,8 +243,8 @@ def check_binary_symlinks() -> Dict[str, Any]:
             try:
                 scripts = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {}).get("scripts", {})
                 expected.extend(scripts.keys())
-            except Exception:
-                pass
+            except (OSError, tomllib.TOMLDecodeError) as exc:
+                logger.warning("Failed to read CLI scripts from %s: %s", pyproject, exc)
     missing = []
     scripts_dir = Path(sys.executable).resolve().parent
     for b in expected:

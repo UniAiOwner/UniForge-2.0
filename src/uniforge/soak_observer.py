@@ -29,45 +29,23 @@ from unimemory.project_intelligence.event_security import LocalFileKeyProvider, 
 from unimemory.project_intelligence.registry import ProjectRegistry
 
 
-def run_daily_soak_check(
-    soak_root: Path | str,
-    *,
-    day_index: int,
-    keys_dir: Path | str | None = None,
-) -> dict[str, Any]:
-    """Execute one bounded daily observation cycle and append JSONL evidence."""
-    root = Path(soak_root).resolve()
-    storage = root / "storage"
-    repo_dir = root / "synthetic_repo"
-    resolved_keys_dir = (
-        Path(keys_dir).resolve()
-        if keys_dir is not None
-        else (Path.home() / ".local" / "share" / "uniforge" / "phase9_soak_keys")
-    )
-    bkp_dir = storage / "backups"
-    bus_db = storage / "bus.db"
-    log_path = root / "soak_observations.jsonl"
-
-    repo_dir.mkdir(parents=True, exist_ok=True)
-    spec = repo_dir / "SPEC.md"
-    if not spec.exists():
-        spec.write_text("---\ntitle: Soak operator\nstatus: APPROVED\n---\n# Synthetic Soak Project\n", encoding="utf-8")
-
-    # Keys MUST live on a POSIX-permission-enforcing filesystem (e.g. ~/.local/share on ext4)
+def _prepare_soak_key(resolved_keys_dir: Path) -> Tuple[LocalFileKeyProvider, Any]:
+    """Ensure POSIX-protected key directory and HMAC key exist, returning provider and key."""
     resolved_keys_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
     os.chmod(resolved_keys_dir, 0o700)
     kfile = resolved_keys_dir / "soak_watch.key"
     if not kfile.exists():
         kfile.write_bytes(secrets.token_bytes(32))
         os.chmod(kfile, stat.S_IRUSR | stat.S_IWUSR)
-
     lfp = LocalFileKeyProvider(resolved_keys_dir)
     watch_key = lfp.load_hmac_key_file(key_id="soak-watch-k1", source_module="uniwatch", filename="soak_watch.key")
+    return lfp, watch_key
 
-    reg = ProjectRegistry(storage)
-    if not reg.get_project("soak_pilot"):
-        reg.register_project("soak_pilot", repo_dir, project_name="Phase 9 Soak operator")
 
+def _execute_soak_bus_cycle(
+    reg: ProjectRegistry, bus_db: Path, lfp: LocalFileKeyProvider, repo_dir: Path, watch_key: Any, day_index: int
+) -> Tuple[List[Any], dict[str, Any]]:
+    """Publish and drain one signed watch event through UniBusAdapter."""
     bus = UniBus(db_path=bus_db)
     eng = reg.open_project_engine("soak_pilot")
     try:
@@ -89,31 +67,57 @@ def run_daily_soak_check(
         adapter.publish_signed_envelope(env)
         drained = adapter.drain_topic(limit=5)
         dlq = adapter.processor.dead_letter_stats(project_id="soak_pilot")
+        return drained, dlq
     finally:
         eng.close()
 
-    runner = CliRunner()
-    r_doc = runner.invoke(
+
+def run_daily_soak_check(
+    soak_root: Path | str,
+    *,
+    day_index: int,
+    keys_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    """Execute one bounded daily observation cycle and append JSONL evidence."""
+    root = Path(soak_root).resolve()
+    storage = root / "storage"
+    repo_dir = root / "synthetic_repo"
+    resolved_keys_dir = (
+        Path(keys_dir).resolve()
+        if keys_dir is not None
+        else (Path.home() / ".local" / "share" / "uniforge" / "phase9_soak_keys")
+    )
+    bkp_dir, bus_db, log_path = storage / "backups", storage / "bus.db", root / "soak_observations.jsonl"
+
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    spec = repo_dir / "SPEC.md"
+    if not spec.exists():
+        spec.write_text("---\ntitle: Soak operator\nstatus: APPROVED\n---\n# Synthetic Soak Project\n", encoding="utf-8")
+
+    lfp, watch_key = _prepare_soak_key(resolved_keys_dir)
+    reg = ProjectRegistry(storage)
+    if not reg.get_project("soak_pilot"):
+        reg.register_project("soak_pilot", repo_dir, project_name="Phase 9 Soak operator")
+
+    drained, dlq = _execute_soak_bus_cycle(reg, bus_db, lfp, repo_dir, watch_key, day_index)
+    r_doc = CliRunner().invoke(
         upis_app,
         ["doctor", "soak_pilot", "--storage", str(storage), "--bus-db", str(bus_db), "--verbose", "--json"],
     )
     doc_payload = json.loads(r_doc.output)
-
     proj_db = Path(reg.get_project("soak_pilot")["intelligence_db_path"])
     bkp = backup_database(proj_db, bkp_dir / f"soak_day_{day_index}.db.bak")
-
     dag = check_dependency_dag()
     total_bytes = sum(p.stat().st_size for p in storage.rglob("*") if p.is_file())
 
     completed = [f"day_{i}_observation" for i in range(day_index + 1)]
     pending = [f"day_{i}_observation" for i in range(day_index + 1, 7)]
-    next_step = pending[0] if pending else "finalize_phase_9_soak"
     save_checkpoint(
         root,
         task_id="UPIS-P9-7DAY-SOAK",
         goal="Complete 7-calendar-day controlled single-host observation",
         phase="Phase 9 Stage 5",
-        current_step=next_step,
+        current_step=pending[0] if pending else "finalize_phase_9_soak",
         completed_steps=completed,
         pending_steps=pending[1:] + (["finalize_phase_9_soak"] if pending else []),
         touched_files=["soak_observations.jsonl"],

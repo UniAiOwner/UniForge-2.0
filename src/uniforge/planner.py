@@ -49,239 +49,151 @@ class SovereignRoadmapPlanner:
         self.gov_dir = self.workspace_root / ".unigov"
         self.db_path = self.gov_dir / "state.db"
 
+    @staticmethod
+    def _phase_1_to_2_tasks() -> List[TaskDefinition]:
+        """Build Phase 1 (Kernel Scheduler) and Phase 2 (Active Inference) tasks."""
+        m1_id, m2_id = "M1-KERNEL-SCHEDULER", "M2-ACTIVE-INFERENCE"
+        return [
+            TaskDefinition(
+                task_id=m1_id, parent_id=None, level="MILESTONE", layer="LAYER_2_SYSTEMS",
+                title="Phase 1: Cognitive Kernel & Synaptic Event Process Scheduler",
+                description="Build the AIOS-grade preemptive process scheduler, unified signal bus, and zero-copy context manager bridging all agent modules.",
+                target_files=["uni_life/core/signal_bus.py", "crates/uniai-kernel/", "uni_cortex/engine/kernel_scheduler.py"],
+                verify_cmd="pytest -v tests/test_kernel_scheduler.py", depends_on=[],
+                invariants=["ZERO_SIGNAL_DROP", "FAIL_CLOSED_DISPATCH", "LAW_000_NO_SHORTCUTS"],
+            ),
+            TaskDefinition(
+                task_id="TASK-KER-001", parent_id=m1_id, level="TASK", layer="LAYER_2_SYSTEMS",
+                title="Preemptive Priority Process Scheduler & Context Swapper",
+                description="Implement AIOS-grade priority queue scheduler with cooperative context-window paging and agent execution time slices.",
+                target_files=["uni_cortex/engine/kernel_scheduler.py", "uni_life/core/signal_bus.py"],
+                verify_cmd="python3 -c 'from uni_cortex.engine.kernel_scheduler import KernelProcessScheduler; print(\"OK\")'",
+                depends_on=[], invariants=["PREEMPTIVE_FAIRNESS_INVARIANT"],
+            ),
+            TaskDefinition(
+                task_id="TASK-KER-002", parent_id=m1_id, level="TASK", layer="LAYER_1_DOMAIN",
+                title="Unified Synaptic Bus Bridge & Protobuf CIR Telemetry",
+                description="Translate runtime signals into binary Protobuf CIRPackets so active inference and causal engines observe verified system states.",
+                target_files=["uni_core/cortex/telemetry_bridge.py", "uni_core/contracts/models.py"],
+                verify_cmd="python3 -c 'from uni_core.cortex.telemetry_bridge import convert_signal_to_cir; print(\"OK\")'",
+                depends_on=["TASK-KER-001"], invariants=["CIR_SCHEMA_PARITY"],
+            ),
+            TaskDefinition(
+                task_id="TASK-KER-003", parent_id=m1_id, level="TASK", layer="LAYER_2_SYSTEMS",
+                title="Kernel & Synaptic Event Bus Verification Suite",
+                description="Empirical integration harness proving sub-millisecond signal dispatch across 57 Green Primes under simulated burst loads.",
+                target_files=["tests/test_kernel_scheduler.py"],
+                verify_cmd="pytest -v tests/test_kernel_scheduler.py",
+                depends_on=["TASK-KER-002"], invariants=["SUB_MS_DISPATCH_LATENCY"],
+            ),
+            TaskDefinition(
+                task_id=m2_id, parent_id=None, level="MILESTONE", layer="LAYER_5_INTELLIGENCE",
+                title="Phase 2: JAX-Native Active Inference & Causal Counterfactual Engine",
+                description="Scale Karl Friston Expected Free Energy (EFE) loops and Judea Pearl do-calculus causal abduction with Z3 SMT formal verification.",
+                target_files=["uni_core/predictive/", "uni_core/reasoning/"],
+                verify_cmd="pytest -v tests/test_active_inference_causal.py",
+                depends_on=[m1_id], invariants=["EFE_MINIMIZATION_BOUND", "CONFIRMED_NOT_TRUTH_INVARIANT"],
+            ),
+            TaskDefinition(
+                task_id="TASK-ACT-001", parent_id=m2_id, level="TASK", layer="LAYER_5_INTELLIGENCE",
+                title="Epistemic Curiosity & Expected Free Energy Policy Evaluator",
+                description="Implement JAX-accelerated Expected Free Energy (EFE) minimization policy loop balancing epistemic information gain vs pragmatic goal execution.",
+                target_files=["uni_core/predictive/efe_evaluator.py", "uni_core/predictive/cognitive_loop.py"],
+                verify_cmd="python3 -c 'from uni_core.predictive.efe_evaluator import EFEEvaluator; print(\"OK\")'",
+                depends_on=["TASK-KER-003"], invariants=["EFE_MATHEMATICAL_CONVERGENCE"],
+            ),
+            TaskDefinition(
+                task_id="TASK-ACT-002", parent_id=m2_id, level="TASK", layer="LAYER_5_INTELLIGENCE",
+                title="Judea Pearl Structural Causal Model & Counterfactual Abduction Engine",
+                description="Implement abductive diagnosis producing immutable competing hypothesis ledgers explaining system anomalies with Z3 formal safety proofs.",
+                target_files=["uni_core/predictive/abductive_engine.py", "uni_core/formal/z3_verifier.py"],
+                verify_cmd="python3 -c 'from uni_core.predictive.abductive_engine import AbductiveEngine; print(\"OK\")'",
+                depends_on=["TASK-ACT-001"], invariants=["Z3_SMT_FORMAL_GATE"],
+            ),
+        ]
+
+    @staticmethod
+    def _phase_3_to_5_tasks() -> List[TaskDefinition]:
+        """Build Phase 3 (Local Reasoning), Phase 4 (TUI), and Phase 5 (Commercial Shield) tasks."""
+        m3_id, m4_id, m5_id = "M3-LOCAL-REASONING", "M4-TACTILE-TUI", "M5-COMMERCIAL-SHIELD"
+        return [
+            TaskDefinition(
+                task_id=m3_id, parent_id=None, level="MILESTONE", layer="LAYER_5_INTELLIGENCE",
+                title="Phase 3: Zero-API Offline SLM Runtime with Grammar Masking",
+                description="Bind local quantized GGUF/ONNX engines with Context-Free Grammar (CFG) logit masking for 100% offline hallucination-free generation.",
+                target_files=["uni_cortex/engine/local_model_runtime.py", "uni_cortex/engine/grammar_decoder.py"],
+                verify_cmd="pytest -v tests/test_local_reasoning.py",
+                depends_on=["M2-ACTIVE-INFERENCE"], invariants=["ZERO_EXTERNAL_NETWORK", "GRAMMAR_INVARIANT_LOCK"],
+            ),
+            TaskDefinition(
+                task_id="TASK-SLM-001", parent_id=m3_id, level="TASK", layer="LAYER_5_INTELLIGENCE",
+                title="Universal Quantized GGUF / ONNX High-Throughput Engine",
+                description="Build low-latency local inference binding for qwen2.5-coder models with zero-copy tensor caching and sub-millisecond dispatch.",
+                target_files=["uni_cortex/engine/local_model_runtime.py"],
+                verify_cmd="python3 -c 'from uni_cortex.engine.local_model_runtime import LocalModelEngine; print(\"OK\")'",
+                depends_on=["TASK-ACT-002"], invariants=["LOCAL_SOVEREIGNTY_AIRGAP"],
+            ),
+            TaskDefinition(
+                task_id="TASK-SLM-002", parent_id=m3_id, level="TASK", layer="LAYER_5_INTELLIGENCE",
+                title="Context-Free Grammar (CFG) Logit Masking for Green Primes",
+                description="Implement token logit masking guaranteeing 100% valid AST JSON schemas and typed contracts from the local model.",
+                target_files=["uni_cortex/engine/grammar_decoder.py"],
+                verify_cmd="python3 -c 'from uni_cortex.engine.grammar_decoder import GrammarConstrainedDecoder; print(\"OK\")'",
+                depends_on=["TASK-SLM-001"], invariants=["ZERO_HALLUCINATED_SYNTAX"],
+            ),
+            TaskDefinition(
+                task_id=m4_id, parent_id=None, level="MILESTONE", layer="LAYER_3_INTERFACE",
+                title="Phase 4: Tactile Sovereign Multimodal TUI Workbench",
+                description="Interactive high-contrast Bringhurst typography console (`main.py console`) featuring multi-pane telemetry and live thought streams.",
+                target_files=["main.py", "uni_ui/console.py", "uni_ui/thought_stream.py"],
+                verify_cmd="python3 main.py --help",
+                depends_on=[m3_id], invariants=["OPTICAL_TYPOGRAPHY_BRINGHURST", "ZERO_DEVANAGARI"],
+            ),
+            TaskDefinition(
+                task_id="TASK-TUI-001", parent_id=m4_id, level="TASK", layer="LAYER_3_INTERFACE",
+                title="Multi-Pane Holographic Terminal Dashboard (Rich/Textual)",
+                description="Build real-time terminal workbench: Live System 2 Thought Stream, 57 Green Primes Telemetry, 5-Tier Memory Graph Recall, and Health Gauges.",
+                target_files=["uni_ui/console.py", "uni_ui/layout.py"],
+                verify_cmd="python3 -c 'from uni_ui.console import SovereignConsoleApp; print(\"OK\")'",
+                depends_on=["TASK-SLM-002"], invariants=["WCAG_HIGH_CONTRAST_MONOCHROME"],
+            ),
+            TaskDefinition(
+                task_id="TASK-TUI-002", parent_id=m4_id, level="TASK", layer="LAYER_3_INTERFACE",
+                title="Interactive Founder Conversational REPL & Command Dispatcher",
+                description="Implement responsive prompt interface allowing Founder Shoeb Ahmad to issue tasks, query memory, and guide autonomous agent runs.",
+                target_files=["uni_ui/repl.py", "main.py"],
+                verify_cmd="python3 -c 'from uni_ui.repl import InteractiveREPL; print(\"OK\")'",
+                depends_on=["TASK-TUI-001"], invariants=["ZERO_DEVANAGARI_ENFORCEMENT"],
+            ),
+            TaskDefinition(
+                task_id=m5_id, parent_id=None, level="MILESTONE", layer="LAYER_4_SECURITY",
+                title="Phase 5: Autonomous Commercial Showroom Shield",
+                description="Equip UniAI-OS with retail ERP capabilities: statutory GST vector PDF, inward distributor OCR, and integer paise ledger.",
+                target_files=["crates/", "uni_cortex/engine/invoice_engine.py", "uni_cortex/primes/33_invoice_ocr_prime/"],
+                verify_cmd="pytest -v tests/test_showroom_shield.py",
+                depends_on=[m4_id], invariants=["INTEGER_PAISE_ACC_001", "GST_RULE_46_COMPLIANCE"],
+            ),
+            TaskDefinition(
+                task_id="TASK-SHW-001", parent_id=m5_id, level="TASK", layer="LAYER_1_DOMAIN",
+                title="Statutory GST Vector PDF & Dynamic UPI QR Generator",
+                description="Pure mathematical PDF bill generator with exact integer paise rounding (Law ACC-001) and ESC/POS direct thermal print bytes.",
+                target_files=["uni_cortex/engine/invoice_pdf_engine.py"],
+                verify_cmd="python3 -c 'from uni_cortex.engine.invoice_pdf_engine import VectorInvoiceGenerator; print(\"OK\")'",
+                depends_on=["TASK-TUI-002"], invariants=["ZERO_FLOAT_MATH"],
+            ),
+            TaskDefinition(
+                task_id="TASK-SHW-002", parent_id=m5_id, level="TASK", layer="LAYER_1_DOMAIN",
+                title="Inward Distributor Wholesale Bill Multi-Format OCR Parser",
+                description="Bind specialized OCR Green Prime to parse wholesale distributor bills (GTIN-14, batch, expiry, tax splits, HSN codes).",
+                target_files=["uni_cortex/engine/distributor_ocr_engine.py"],
+                verify_cmd="python3 -c 'from uni_cortex.engine.distributor_ocr_engine import DistributorOCREngine; print(\"OK\")'",
+                depends_on=["TASK-SHW-001"], invariants=["GS1_GSR_823E_COMPLIANCE"],
+            ),
+        ]
+
     def synthesize_master_plan(self) -> List[TaskDefinition]:
         """Synthesize the World-Class 5-Tier AN-AIOS Master Roadmap."""
-        tasks: List[TaskDefinition] = []
-
-        # =========================================================================
-        # PHASE 1: COGNITIVE KERNEL & SYNAPTIC EVENT SCHEDULER
-        # =========================================================================
-        m1_id = "M1-KERNEL-SCHEDULER"
-        tasks.append(TaskDefinition(
-            task_id=m1_id,
-            parent_id=None,
-            level="MILESTONE",
-            layer="LAYER_2_SYSTEMS",
-            title="Phase 1: Cognitive Kernel & Synaptic Event Process Scheduler",
-            description="Build the AIOS-grade preemptive process scheduler, unified signal bus, and zero-copy context manager bridging all agent modules.",
-            target_files=["uni_life/core/signal_bus.py", "crates/uniai-kernel/", "uni_cortex/engine/kernel_scheduler.py"],
-            verify_cmd="pytest -v tests/test_kernel_scheduler.py",
-            depends_on=[],
-            invariants=["ZERO_SIGNAL_DROP", "FAIL_CLOSED_DISPATCH", "LAW_000_NO_SHORTCUTS"]
-        ))
-
-        tasks.append(TaskDefinition(
-            task_id="TASK-KER-001",
-            parent_id=m1_id,
-            level="TASK",
-            layer="LAYER_2_SYSTEMS",
-            title="Preemptive Priority Process Scheduler & Context Swapper",
-            description="Implement AIOS-grade priority queue scheduler with cooperative context-window paging and agent execution time slices.",
-            target_files=["uni_cortex/engine/kernel_scheduler.py", "uni_life/core/signal_bus.py"],
-            verify_cmd="python3 -c 'from uni_cortex.engine.kernel_scheduler import KernelProcessScheduler; print(\"OK\")'",
-            depends_on=[],
-            invariants=["PREEMPTIVE_FAIRNESS_INVARIANT"]
-        ))
-
-        tasks.append(TaskDefinition(
-            task_id="TASK-KER-002",
-            parent_id=m1_id,
-            level="TASK",
-            layer="LAYER_1_DOMAIN",
-            title="Unified Synaptic Bus Bridge & Protobuf CIR Telemetry",
-            description="Translate runtime signals into binary Protobuf CIRPackets so active inference and causal engines observe verified system states.",
-            target_files=["uni_core/cortex/telemetry_bridge.py", "uni_core/contracts/models.py"],
-            verify_cmd="python3 -c 'from uni_core.cortex.telemetry_bridge import convert_signal_to_cir; print(\"OK\")'",
-            depends_on=["TASK-KER-001"],
-            invariants=["CIR_SCHEMA_PARITY"]
-        ))
-
-        tasks.append(TaskDefinition(
-            task_id="TASK-KER-003",
-            parent_id=m1_id,
-            level="TASK",
-            layer="LAYER_2_SYSTEMS",
-            title="Kernel & Synaptic Event Bus Verification Suite",
-            description="Empirical integration harness proving sub-millisecond signal dispatch across 57 Green Primes under simulated burst loads.",
-            target_files=["tests/test_kernel_scheduler.py"],
-            verify_cmd="pytest -v tests/test_kernel_scheduler.py",
-            depends_on=["TASK-KER-002"],
-            invariants=["SUB_MS_DISPATCH_LATENCY"]
-        ))
-
-        # =========================================================================
-        # PHASE 2: JAX ACTIVE INFERENCE & CAUSAL COUNTERFACTUAL ENGINE
-        # =========================================================================
-        m2_id = "M2-ACTIVE-INFERENCE"
-        tasks.append(TaskDefinition(
-            task_id=m2_id,
-            parent_id=None,
-            level="MILESTONE",
-            layer="LAYER_5_INTELLIGENCE",
-            title="Phase 2: JAX-Native Active Inference & Causal Counterfactual Engine",
-            description="Scale Karl Friston Expected Free Energy (EFE) loops and Judea Pearl do-calculus causal abduction with Z3 SMT formal verification.",
-            target_files=["uni_core/predictive/", "uni_core/reasoning/"],
-            verify_cmd="pytest -v tests/test_active_inference_causal.py",
-            depends_on=[m1_id],
-            invariants=["EFE_MINIMIZATION_BOUND", "CONFIRMED_NOT_TRUTH_INVARIANT"]
-        ))
-
-        tasks.append(TaskDefinition(
-            task_id="TASK-ACT-001",
-            parent_id=m2_id,
-            level="TASK",
-            layer="LAYER_5_INTELLIGENCE",
-            title="Epistemic Curiosity & Expected Free Energy Policy Evaluator",
-            description="Implement JAX-accelerated Expected Free Energy (EFE) minimization policy loop balancing epistemic information gain vs pragmatic goal execution.",
-            target_files=["uni_core/predictive/efe_evaluator.py", "uni_core/predictive/cognitive_loop.py"],
-            verify_cmd="python3 -c 'from uni_core.predictive.efe_evaluator import EFEEvaluator; print(\"OK\")'",
-            depends_on=["TASK-KER-003"],
-            invariants=["EFE_MATHEMATICAL_CONVERGENCE"]
-        ))
-
-        tasks.append(TaskDefinition(
-            task_id="TASK-ACT-002",
-            parent_id=m2_id,
-            level="TASK",
-            layer="LAYER_5_INTELLIGENCE",
-            title="Judea Pearl Structural Causal Model & Counterfactual Abduction Engine",
-            description="Implement abductive diagnosis producing immutable competing hypothesis ledgers explaining system anomalies with Z3 formal safety proofs.",
-            target_files=["uni_core/predictive/abductive_engine.py", "uni_core/formal/z3_verifier.py"],
-            verify_cmd="python3 -c 'from uni_core.predictive.abductive_engine import AbductiveEngine; print(\"OK\")'",
-            depends_on=["TASK-ACT-001"],
-            invariants=["Z3_SMT_FORMAL_GATE"]
-        ))
-
-        # =========================================================================
-        # PHASE 3: OFFLINE LOCAL SLM RUNTIME & GRAMMAR-CONSTRAINED DECODING
-        # =========================================================================
-        m3_id = "M3-LOCAL-REASONING"
-        tasks.append(TaskDefinition(
-            task_id=m3_id,
-            parent_id=None,
-            level="MILESTONE",
-            layer="LAYER_5_INTELLIGENCE",
-            title="Phase 3: Zero-API Offline SLM Runtime with Grammar Masking",
-            description="Bind local quantized GGUF/ONNX engines with Context-Free Grammar (CFG) logit masking for 100% offline hallucination-free generation.",
-            target_files=["uni_cortex/engine/local_model_runtime.py", "uni_cortex/engine/grammar_decoder.py"],
-            verify_cmd="pytest -v tests/test_local_reasoning.py",
-            depends_on=[m2_id],
-            invariants=["ZERO_EXTERNAL_NETWORK", "GRAMMAR_INVARIANT_LOCK"]
-        ))
-
-        tasks.append(TaskDefinition(
-            task_id="TASK-SLM-001",
-            parent_id=m3_id,
-            level="TASK",
-            layer="LAYER_5_INTELLIGENCE",
-            title="Universal Quantized GGUF / ONNX High-Throughput Engine",
-            description="Build low-latency local inference binding for qwen2.5-coder models with zero-copy tensor caching and sub-millisecond dispatch.",
-            target_files=["uni_cortex/engine/local_model_runtime.py"],
-            verify_cmd="python3 -c 'from uni_cortex.engine.local_model_runtime import LocalModelEngine; print(\"OK\")'",
-            depends_on=["TASK-ACT-002"],
-            invariants=["LOCAL_SOVEREIGNTY_AIRGAP"]
-        ))
-
-        tasks.append(TaskDefinition(
-            task_id="TASK-SLM-002",
-            parent_id=m3_id,
-            level="TASK",
-            layer="LAYER_5_INTELLIGENCE",
-            title="Context-Free Grammar (CFG) Logit Masking for Green Primes",
-            description="Implement token logit masking guaranteeing 100% valid AST JSON schemas and typed contracts from the local model.",
-            target_files=["uni_cortex/engine/grammar_decoder.py"],
-            verify_cmd="python3 -c 'from uni_cortex.engine.grammar_decoder import GrammarConstrainedDecoder; print(\"OK\")'",
-            depends_on=["TASK-SLM-001"],
-            invariants=["ZERO_HALLUCINATED_SYNTAX"]
-        ))
-
-        # =========================================================================
-        # PHASE 4: TACTILE SOVEREIGN MULTIMODAL TUI WORKBENCH
-        # =========================================================================
-        m4_id = "M4-TACTILE-TUI"
-        tasks.append(TaskDefinition(
-            task_id=m4_id,
-            parent_id=None,
-            level="MILESTONE",
-            layer="LAYER_3_INTERFACE",
-            title="Phase 4: Tactile Sovereign Multimodal TUI Workbench",
-            description="Interactive high-contrast Bringhurst typography console (`main.py console`) featuring multi-pane telemetry and live thought streams.",
-            target_files=["main.py", "uni_ui/console.py", "uni_ui/thought_stream.py"],
-            verify_cmd="python3 main.py --help",
-            depends_on=[m3_id],
-            invariants=["OPTICAL_TYPOGRAPHY_BRINGHURST", "ZERO_DEVANAGARI"]
-        ))
-
-        tasks.append(TaskDefinition(
-            task_id="TASK-TUI-001",
-            parent_id=m4_id,
-            level="TASK",
-            layer="LAYER_3_INTERFACE",
-            title="Multi-Pane Holographic Terminal Dashboard (Rich/Textual)",
-            description="Build real-time terminal workbench: Live System 2 Thought Stream, 57 Green Primes Telemetry, 5-Tier Memory Graph Recall, and Health Gauges.",
-            target_files=["uni_ui/console.py", "uni_ui/layout.py"],
-            verify_cmd="python3 -c 'from uni_ui.console import SovereignConsoleApp; print(\"OK\")'",
-            depends_on=["TASK-SLM-002"],
-            invariants=["WCAG_HIGH_CONTRAST_MONOCHROME"]
-        ))
-
-        tasks.append(TaskDefinition(
-            task_id="TASK-TUI-002",
-            parent_id=m4_id,
-            level="TASK",
-            layer="LAYER_3_INTERFACE",
-            title="Interactive Founder Conversational REPL & Command Dispatcher",
-            description="Implement responsive prompt interface allowing Founder Shoeb Ahmad to issue tasks, query memory, and guide autonomous agent runs.",
-            target_files=["uni_ui/repl.py", "main.py"],
-            verify_cmd="python3 -c 'from uni_ui.repl import InteractiveREPL; print(\"OK\")'",
-            depends_on=["TASK-TUI-001"],
-            invariants=["ZERO_DEVANAGARI_ENFORCEMENT"]
-        ))
-
-        # =========================================================================
-        # PHASE 5: AUTONOMOUS COMMERCIAL SHOWROOM SHIELD
-        # =========================================================================
-        m5_id = "M5-COMMERCIAL-SHIELD"
-        tasks.append(TaskDefinition(
-            task_id=m5_id,
-            parent_id=None,
-            level="MILESTONE",
-            layer="LAYER_4_SECURITY",
-            title="Phase 5: Autonomous Commercial Showroom Shield",
-            description="Equip UniAI-OS with retail ERP capabilities: statutory GST vector PDF, inward distributor OCR, and integer paise ledger.",
-            target_files=["crates/", "uni_cortex/engine/invoice_engine.py", "uni_cortex/primes/33_invoice_ocr_prime/"],
-            verify_cmd="pytest -v tests/test_showroom_shield.py",
-            depends_on=[m4_id],
-            invariants=["INTEGER_PAISE_ACC_001", "GST_RULE_46_COMPLIANCE"]
-        ))
-
-        tasks.append(TaskDefinition(
-            task_id="TASK-SHW-001",
-            parent_id=m5_id,
-            level="TASK",
-            layer="LAYER_1_DOMAIN",
-            title="Statutory GST Vector PDF & Dynamic UPI QR Generator",
-            description="Pure mathematical PDF bill generator with exact integer paise rounding (Law ACC-001) and ESC/POS direct thermal print bytes.",
-            target_files=["uni_cortex/engine/invoice_pdf_engine.py"],
-            verify_cmd="python3 -c 'from uni_cortex.engine.invoice_pdf_engine import VectorInvoiceGenerator; print(\"OK\")'",
-            depends_on=["TASK-TUI-002"],
-            invariants=["ZERO_FLOAT_MATH"]
-        ))
-
-        tasks.append(TaskDefinition(
-            task_id="TASK-SHW-002",
-            parent_id=m5_id,
-            level="TASK",
-            layer="LAYER_1_DOMAIN",
-            title="Inward Distributor Wholesale Bill Multi-Format OCR Parser",
-            description="Bind specialized OCR Green Prime to parse wholesale distributor bills (GTIN-14, batch, expiry, tax splits, HSN codes).",
-            target_files=["uni_cortex/engine/distributor_ocr_engine.py"],
-            verify_cmd="python3 -c 'from uni_cortex.engine.distributor_ocr_engine import DistributorOCREngine; print(\"OK\")'",
-            depends_on=["TASK-SHW-001"],
-            invariants=["GS1_GSR_823E_COMPLIANCE"]
-        ))
-
-        return tasks
+        return [*self._phase_1_to_2_tasks(), *self._phase_3_to_5_tasks()]
 
     def compile_plan_to_unigov(self, tasks: List[TaskDefinition]) -> Tuple[int, int]:
         """Compile synthesized tasks directly into .unigov/state.db with cycle detection."""
@@ -329,7 +241,7 @@ class SovereignRoadmapPlanner:
         conn.close()
         return inserted_tasks, inserted_deps
 
-    def export_markdown_plan(self, tasks: List[TaskDefinition], out_path: Path):
+    def export_markdown_plan(self, tasks: List[TaskDefinition], out_path: Path) -> None:
         """Export structured roadmap into a beautiful Markdown document."""
         out_path.parent.mkdir(parents=True, exist_ok=True)
         
@@ -386,7 +298,7 @@ class SovereignRoadmapPlanner:
         out_path.write_text("\n".join(md_lines), encoding="utf-8")
         console.print(f"[bold green]✓ Master roadmap markdown exported to {out_path}[/bold green]")
 
-    def render_terminal_tree(self, tasks: List[TaskDefinition]):
+    def render_terminal_tree(self, tasks: List[TaskDefinition]) -> None:
         """Render Rich Tree visualization of the roadmap in terminal."""
         tree = Tree("⬢ [bold cyan]UniAI-OS 5-Tier Frontier Roadmap (AN-AIOS Master Plan)[/bold cyan]")
         

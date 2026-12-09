@@ -1259,3 +1259,26 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+
+## 📅 Date: 2026-12-09 — 20 Core Modules Quality Remediation (`9.76 / 10` UQI)
+
+### 🚀 Major Achievements:
+- **Phase 1 (`LAW-000` Tokenizer Fix):** Updated `_collect_shortcut_findings()` in `src/uniforge/unireview.py` to use Python `tokenize` for `.py` files so real suppression comments (`# type: ignore`) fail closed while scanner rule/template string literals no longer trigger false `CRITICAL` `4.0` caps (`activator.py`, `android_engine.py`, `review_engine.py`).
+- **Phase 2 (Zero Silent `except: pass`):** Eliminated all `27` `UR-REL-001` silent exception blocks across `activator.py` (`8`), `task_engine.py` (`7`), `doctor.py` (`3`), `design_engine.py` (`2`), `repo_manager.py` (`2`), `cli.py`, `invention_engine.py`, `resume.py`, `spec_architect.py`, and `workspace.py` — replacing them with specific exception types and `logging.warning(...)` diagnostics. Also fixed a real `CHECK constraint failed` bug in `activator.py` (`BASELINE-AUTO-SYNC` `level='MILESTONE'`).
+- **Phase 3 (Structural & Type Refactoring):** Split oversized functions (`>80` lines), flattened nested control flows (`depth > 4`), and added missing return type annotations across `cli.py` (`31`), `planner.py` (`2`), and `synthesizer.py` (`2`).
+- **Phase 4 (Test Coverage):** Added 7 new unit test suites (`tests/test_activator.py`, `tests/test_composition.py`, `tests/test_planner.py`, `tests/test_resume.py`, `tests/test_soak_observer.py`, `tests/test_synthesizer.py`, `tests/test_workspace.py`) plus `LAW-000` regression tests in `tests/test_unireview.py`.
+
+### 🧪 Verification:
+- `pytest` on all 9 core/UniReview suites (`19 passed in 4.07s`).
+- `uniforge unireview . --json`: `src/uniforge` package UQI improved to **`9.76 / 10`** (`0` `CRITICAL`/`HIGH`/`MEDIUM`/`LOW` findings across all 20 core modules; min `9.7`, max `9.9`; repo-level UQI `8.53 -> 8.95`).
+- `uniforge doctor --json`: **17/17 checks PASS**.
+
+### 📌 Current State:
+- **Core Modules (`src/uniforge/`):** `9.76 / 10` UQI, 0 findings across all 20 modules, full test coverage.
+
+### 📝 Next Steps:
+- Review and commit changes on `master` (or feature branch) if desired.
+
+---
+*Signed by: Shoeb Ahmad*

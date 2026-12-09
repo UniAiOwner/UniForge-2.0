@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+import io
 from pathlib import Path
+import tokenize
 from typing import Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
@@ -274,14 +276,61 @@ _SUPPRESSION_MARKERS = (
 )
 
 
+def _scan_python_tokens(code_text: str) -> Optional[Tuple[List[Tuple[str, int]], List[Tuple[str, int]]]]:
+    """Tokenize Python source into (comments, non-string code tokens) with line numbers."""
+    comments: List[Tuple[str, int]] = []
+    code_tokens: List[Tuple[str, int]] = []
+    skip_types = {
+        tokenize.STRING,
+        tokenize.COMMENT,
+        tokenize.NL,
+        tokenize.NEWLINE,
+        tokenize.INDENT,
+        tokenize.DEDENT,
+        tokenize.ENCODING,
+        tokenize.ENDMARKER,
+    }
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(code_text).readline):
+            if tok.type == tokenize.COMMENT:
+                comments.append((tok.string, tok.start[0]))
+            elif tok.type not in skip_types and tok.string:
+                code_tokens.append((tok.string, tok.start[0]))
+    except (tokenize.TokenError, IndentationError):
+        return None
+    return comments, code_tokens
+
+
+def _find_python_shortcut_line(
+    marker: str, check_raw: bool, comments: List[Tuple[str, int]], code_tokens: List[Tuple[str, int]]
+) -> Optional[int]:
+    """Return the first line where a suppression marker appears outside Python string literals."""
+    for text, line_no in comments:
+        if marker in text:
+            return line_no
+    if not check_raw:
+        for text, line_no in code_tokens:
+            if marker in text:
+                return line_no
+    return None
+
+
 def _collect_shortcut_findings(
     code_text: str, ext: str, rel_path: str, dims: Dict[str, float], findings: List[UniReviewFinding]
 ) -> bool:
-    stripped = strip_code_comments(code_text, ext=ext)
+    py_tokens = _scan_python_tokens(code_text) if ext == ".py" else None
+    stripped = strip_code_comments(code_text, ext=ext) if py_tokens is None else ""
     found = False
     for marker, check_raw in _SUPPRESSION_MARKERS:
-        haystack = code_text if check_raw else stripped
-        if marker in haystack:
+        match_line: Optional[int] = None
+        if py_tokens is not None:
+            comments, code_tokens = py_tokens
+            match_line = _find_python_shortcut_line(marker, check_raw, comments, code_tokens)
+        else:
+            haystack = code_text if check_raw else stripped
+            if marker in haystack:
+                match_line = 1
+        if match_line is not None:
             found = True
             dims["type_safety_standards"] = _clamp(dims["type_safety_standards"] - 4.0)
             dims["security"] = _clamp(dims["security"] - 2.0)
@@ -291,7 +340,7 @@ def _collect_shortcut_findings(
                     dimension="type_safety_standards",
                     severity="CRITICAL",
                     file_path=rel_path,
-                    line=1,
+                    line=match_line,
                     message=f"Forbidden suppression shortcut '{marker}' detected.",
                     remediation_hint=f"Remove '{marker}' and fix underlying issue.",
                     source="univerify",

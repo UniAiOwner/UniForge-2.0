@@ -2,6 +2,7 @@
 """
 
 import json
+import logging
 import sys
 import typer
 from pathlib import Path
@@ -55,7 +56,7 @@ console = Console()
 
 
 @app.command("help")
-def help_cmd():
+def help_cmd() -> None:
     """Show help and available commands."""
     import subprocess
     subprocess.run([sys.executable, "-m", "uniforge.cli", "--help"])
@@ -66,7 +67,7 @@ def activate_cmd(
     project_path: Optional[str] = typer.Argument(
         ".", help="Target project root directory path (default: current directory)"
     )
-):
+) -> None:
     """1-Phrase Autonomous Activation: Introspects workspace, activates UniGov, UniMemory, UniVerify, and UniWatch."""
     from uniforge.activator import activate_project
     target = Path(project_path)
@@ -99,7 +100,7 @@ def activate_cmd(
 @app.command("doctor")
 def doctor_cmd(
     json_out: bool = typer.Option(False, "--json", help="Emit structured JSON diagnostic report"),
-):
+) -> None:
     """Run full dynamic diagnostic audit across all sovereign pillars, packages, and core engines."""
     from uniforge.doctor import run_full_diagnosis
     passed = run_full_diagnosis(json_output=json_out)
@@ -116,7 +117,7 @@ def auto_build_cmd(
     dry_run: bool = typer.Option(False, "--dry-run", help="Plan and audit without writing scaffold files"),
     from_stage: int = typer.Option(1, "--from-stage", min=1, max=4, help="Resume pipeline from stage 1..4"),
     json_out: bool = typer.Option(False, "--json", help="Emit structured JSON summary"),
-):
+) -> None:
     """Resumable Master Pipeline: Genesis -> SpecArchitect -> TaskEngine -> Verification."""
     import json as _json
     from uniforge.genesis import VisionGenesisArchitect
@@ -194,7 +195,7 @@ def status_cmd(
     project_path: Optional[str] = typer.Argument(
         ".", help="Target project root directory path (default: current directory)"
     )
-):
+) -> None:
     """View sovereign governance and task DAG status for any target workspace."""
     from uniforge.workspace import get_workspace_status
     target = Path(project_path)
@@ -232,7 +233,7 @@ def init_cmd(
     objective: str = typer.Option(
         ..., "--objective", "-o", help="Core mission / objective of the project"
     ),
-):
+) -> None:
     """Initialize a sovereign UniForge / UniGov workspace in the target project."""
     from uniforge.workspace import init_workspace
     target = Path(project_path)
@@ -256,7 +257,7 @@ def test_cmd(
     package: Optional[str] = typer.Option(
         None, "--package", "-p", help="Specific package to test (e.g. unigov, triad, deliberation)"
     )
-):
+) -> None:
     """Run automated verification test suites across UniForge packages."""
     import os
     import subprocess
@@ -295,7 +296,7 @@ def test_cmd(
 
 
 @app.command("version")
-def version_cmd():
+def version_cmd() -> None:
     """Show UniForge suite version and dynamically discovered module manifest."""
     from uniforge import __version__, __suite_name__
     from uniforge.doctor import SUITE_ROOT, discover_core_modules, discover_packages
@@ -322,7 +323,7 @@ def synthesize_cmd(
     repos_config: Optional[str] = typer.Option(
         None, "--repos-config", "-c", help="Optional JSON file mapping repo names to paths"
     ),
-):
+) -> None:
     """Pillar 10: Multi-Repo Cross-AST Forensic Audit, Deduplication & SOTA Quality Synthesis."""
     import json
     from uniforge.synthesizer import MultiRepoSynthesizer
@@ -363,7 +364,7 @@ def plan_cmd(
     markdown_output: Optional[str] = typer.Option(
         None, "--output-markdown", "-o", help="Path to export markdown plan"
     )
-):
+) -> None:
     """Pillar 11: Sovereign Architectural Roadmap & Task DAG Synthesis Engine."""
     target_p = Path(workspace).resolve()
     if topic:
@@ -412,7 +413,7 @@ def genesis_cmd(
     scaffold: bool = typer.Option(False, "--scaffold", "-s", help="Generate runnable starter folder & code skeleton"),
     force: bool = typer.Option(False, "--force", "-f", help="Overwrite existing scaffold files"),
     json_out: Optional[str] = typer.Option(None, "--json-out", help="Optional path to export JSON blueprint"),
-):
+) -> None:
     """Vision-to-Blueprint & Project Skeleton Architect: Categorizes vision, recommends stack, designs architecture/UI, and scaffolds starter code."""
     from uniforge.genesis import VisionGenesisArchitect
 
@@ -450,7 +451,7 @@ def research_cmd(
     topic: Optional[str] = typer.Option(None, "--topic", help="Optional focus topic for the research report."),
     online: bool = typer.Option(False, "--online", help="Query live PyPI/npm registries for latest versions."),
     no_report: bool = typer.Option(False, "--no-report", help="Do not write PLANNING/RESEARCH_LATEST_STANDARDS.md."),
-):
+) -> None:
     """Run UniForge Researcher to check project stack against latest 2026 standards."""
     from unigov.researcher import run_research
 
@@ -464,7 +465,7 @@ def repo_audit_cmd(
     path: Path = typer.Argument(Path("."), help="Git repository path to audit"),
     history: bool = typer.Option(False, "--history", help="Also scan git commit history for past bloat/secrets"),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
-):
+) -> None:
     """Audit tracked/staged files for secret leaks, build bloat, and Windows path hazards."""
     from uniforge.repo_manager import GitHubRepoManager
 
@@ -490,7 +491,7 @@ def repo_audit_cmd(
 def repo_harden_cmd(
     path: Path = typer.Argument(Path("."), help="Git repository path to harden"),
     fix: bool = typer.Option(False, "--fix", help="Untrack (git rm --cached) flagged secret/build files while keeping local copies"),
-):
+) -> None:
     """Harden .gitignore, enable core.longpaths, and optionally untrack leaked files."""
     from uniforge.repo_manager import GitHubRepoManager
 
@@ -507,7 +508,7 @@ def repo_push_cmd(
     remote: str = typer.Option("origin", "--remote", "-r", help="Git remote name"),
     branch: Optional[str] = typer.Option(None, "--branch", "-b", help="Branch name (defaults to current HEAD)"),
     force_unsafe: bool = typer.Option(False, "--force-unsafe", help="Bypass pre-push secret & bloat gate"),
-):
+) -> None:
     """Run pre-push secret/bloat gate and push cleanly to GitHub."""
     from uniforge.repo_manager import GitHubRepoManager
 
@@ -524,7 +525,7 @@ def repo_push_cmd(
 @repo_app.command("install-hooks")
 def repo_install_hooks_cmd(
     path: Path = typer.Argument(Path("."), help="Git repository path"),
-):
+) -> None:
     """Install .git/hooks/pre-push running uniforge repo audit."""
     from uniforge.repo_manager import GitHubRepoManager
 
@@ -537,7 +538,7 @@ def spec_audit_cmd(
     path: Path = typer.Argument(Path("Project Plan"), help="Plan directory or markdown file to audit"),
     min_kb: int = typer.Option(4, "--min-kb", help="Minimum KB required per Principal-grade spec doc"),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
-):
+) -> None:
     """Audit engineering docs for depth, concrete contracts, edge cases, and acceptance criteria."""
     from uniforge.spec_architect import SpecArchitect
 
@@ -589,7 +590,7 @@ def spec_scaffold_cmd(
     domain: str = typer.Option("android_fintech", "--domain", "-d", help="Domain tags (e.g. android_ledger)"),
     vision: str = typer.Option("Offline-first reliable application", "--vision", "-v", help="Core vision summary"),
     out: Path = typer.Option(..., "--out", "-o", help="Output markdown file path"),
-):
+) -> None:
     """Scaffold a SpecArchitect zero-guesswork engineering blueprint template."""
     from uniforge.spec_architect import SpecArchitect
 
@@ -609,7 +610,7 @@ def spec_plan_graph_cmd(
     project: str = typer.Argument(..., help="Project name (e.g. UniLedger)"),
     stack: str = typer.Option("android_compose_room", "--stack", "-s", help="Stack: android_compose_room, python_cli, or nextjs_postgres"),
     out_dir: Path = typer.Option(Path("Project Plan"), "--out-dir", "-o", help="Output directory for file_graph.json & ARCHITECTURE_FILE_GRAPH.md"),
-):
+) -> None:
     """Pre-decide complete module/file structure, wiring diagram, and verify zero cycles/layer violations."""
     from uniforge.spec_architect import SpecArchitect
 
@@ -642,7 +643,7 @@ def spec_plan_graph_cmd(
 def spec_graph_audit_cmd(
     graph_json: Path = typer.Argument(..., help="Path to file_graph.json"),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
-):
+) -> None:
     """Audit a file_graph.json for circular dependencies, layer boundary violations, and dangling refs."""
     from uniforge.spec_architect import FileGraphBlueprint, SpecArchitect
 
@@ -669,7 +670,7 @@ def spec_verify_wiring_cmd(
     repo_root: Path = typer.Option(Path("."), "--repo", "-r", help="Repository root containing source files"),
     strict_ast: bool = typer.Option(False, "--strict-ast", help="Enforce AST import, export, and entrypoint wiring checks"),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
-):
+) -> None:
     """Verify live source files against file_graph.json (missing files & forbidden layer imports)."""
     from uniforge.spec_architect import FileGraphBlueprint, SpecArchitect
 
@@ -702,7 +703,7 @@ def spec_scaffold_graph_cmd(
     graph_json: Path = typer.Argument(..., help="Path to file_graph.json"),
     repo_root: Path = typer.Option(Path("."), "--repo", "-r", help="Target repository root"),
     force: bool = typer.Option(False, "--force", "-f", help="Overwrite existing files"),
-):
+) -> None:
     """Create clean package/docstring stubs for all missing files in file_graph.json."""
     from uniforge.spec_architect import FileGraphBlueprint, SpecArchitect
 
@@ -715,7 +716,7 @@ def spec_scaffold_graph_cmd(
 def task_plan_cmd(
     graph_json: Path = typer.Argument(Path("Project Plan/file_graph.json"), help="Path to file_graph.json"),
     repo_root: Path = typer.Option(Path("."), "--repo", "-r", help="Target repository root"),
-):
+) -> None:
     """Compile file_graph.json waves into executable DAG tasks inside .unigov/state.db."""
     from uniforge.spec_architect import FileGraphBlueprint
     from uniforge.task_engine import TaskEngine
@@ -732,7 +733,7 @@ def task_plan_cmd(
 def task_status_cmd(
     repo_root: Path = typer.Option(Path("."), "--repo", "-r", help="Target repository root"),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
-):
+) -> None:
     """Show task board counts and next READY tasks."""
     from uniforge.task_engine import TaskEngine
 
@@ -752,7 +753,7 @@ def task_status_cmd(
 def task_complete_cmd(
     task_id: str = typer.Argument(..., help="Task ID (e.g. FILE-domain_repo_ledger)"),
     repo_root: Path = typer.Option(Path("."), "--repo", "-r", help="Target repository root"),
-):
+) -> None:
     """Mark a task COMPLETED and unlock downstream dependent tasks."""
     from uniforge.task_engine import TaskEngine
 
@@ -768,7 +769,7 @@ def task_implement_cmd(
     graph_json: Path = typer.Argument(Path("Project Plan/file_graph.json"), help="Path to file_graph.json"),
     repo_root: Path = typer.Option(Path("."), "--repo", "-r", help="Target repository root"),
     all_waves: bool = typer.Option(False, "--all", help="Implement all remaining waves sequentially"),
-):
+) -> None:
     """Implement next READY wave (or all waves) from file_graph.json and update state.db."""
     from uniforge.spec_architect import FileGraphBlueprint
     from uniforge.task_engine import TaskEngine
@@ -843,7 +844,7 @@ def screen_render_cmd(
     engine: str = typer.Option("auto", "--engine", help="Render engine: auto, roborazzi, paparazzi, or ast."),
     no_daemon: bool = typer.Option(False, "--no-daemon", help="Disable Gradle daemon for clean cold runs."),
     json_out: bool = typer.Option(False, "--json", help="Emit structured JSON bundle + audit telemetry."),
-):
+) -> None:
     """Render a Jetpack Compose Screen.kt file into a PNG/JPEG visual mockup or real snapshot."""
     import json as _json
     from unigov.screen_renderer import render_screen_bundle
@@ -871,7 +872,7 @@ def screen_diff_cmd(
     actual_img: Path = typer.Argument(..., help="Actual rendered PNG/JPEG to compare."),
     out: Optional[Path] = typer.Option(None, "--out", "-o", help="Output diff heatmap PNG path."),
     json_out: bool = typer.Option(False, "--json", help="Emit structured JSON diff telemetry."),
-):
+) -> None:
     """Compare a mockup/golden image against a rendered Compose PNG and emit a diff heatmap."""
     import json as _json
     from unigov.screen_renderer import diff_screen_images
@@ -890,7 +891,7 @@ def screen_setup_cmd(
     project_root: Path = typer.Argument(Path("."), help="Path to Android Gradle project root."),
     engine: str = typer.Option("roborazzi", "--engine", help="Screenshot engine to configure: roborazzi or paparazzi."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Preview changes without modifying files."),
-):
+) -> None:
     """Configure Roborazzi or Paparazzi screenshot testing in an Android project."""
     from unigov.screen_renderer import setup_screenshot_engine
 
@@ -905,7 +906,7 @@ def screen_verify_cmd(
     target: Path = typer.Argument(Path("."), help="Android project root or *Screen.kt file."),
     engine: str = typer.Option("auto", "--engine", help="Verification engine: auto, roborazzi, or paparazzi."),
     json_out: bool = typer.Option(False, "--json", help="Emit structured JSON verification output."),
-):
+) -> None:
     """Run Roborazzi or Paparazzi visual regression verification."""
     import json as _json
     from unigov.screen_renderer import verify_screen_snapshots
@@ -929,7 +930,7 @@ def screen_live_cmd(
     out: Optional[Path] = typer.Option(None, "--out", "-o", help="Output interactive HTML5 simulator path."),
     serve: bool = typer.Option(False, "--serve", help="Start hot-reload local preview server."),
     port: int = typer.Option(8765, "--port", help="Port for --serve hot-reload server."),
-):
+) -> None:
     """Generate an interactive HTML5 Phone/Tablet simulator for a Compose Screen.kt."""
     from unigov.screen_renderer import render_interactive_preview, serve_interactive_preview
 
@@ -1355,6 +1356,6 @@ if __name__ == "__main__":
         from uniforge.composition import wire_execution_verification_bridge
 
         wire_execution_verification_bridge()
-    except Exception:
-        pass
+    except (ImportError, RuntimeError, OSError) as exc:
+        logging.getLogger(__name__).warning("Execution verification bridge wiring skipped: %s", exc)
     app()

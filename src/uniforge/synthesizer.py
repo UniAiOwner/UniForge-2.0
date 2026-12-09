@@ -95,43 +95,41 @@ class MultiRepoSynthesizer:
         except Exception as e:
             meta.quality_score = 0.0
 
-    def _parse_python_ast(self, meta: CodeFileMetadata, text: str):
+    def _record_ast_node(self, node: ast.AST, meta: CodeFileMetadata, norm_tokens: List[str]) -> tuple[int, int]:
+        """Record a single AST node into metadata; return (annotated_args, total_args)."""
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            meta.functions.append(node.name)
+            norm_tokens.append(f"F:{node.name}")
+            self.symbol_table[node.name].append((meta.repo_name, meta.rel_path))
+            if isinstance(node, ast.AsyncFunctionDef):
+                meta.is_async = True
+            total_args = len(node.args.args)
+            annotated = sum(1 for arg in node.args.args if arg.annotation)
+            return annotated, total_args
+        if isinstance(node, ast.ClassDef):
+            meta.classes.append(node.name)
+            norm_tokens.append(f"C:{node.name}")
+            self.symbol_table[node.name].append((meta.repo_name, meta.rel_path))
+        elif isinstance(node, ast.Import):
+            meta.imports.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            meta.imports.append(node.module)
+        return 0, 0
+
+    def _parse_python_ast(self, meta: CodeFileMetadata, text: str) -> None:
         try:
             tree = ast.parse(text)
-            norm_tokens = []
+            norm_tokens: List[str] = []
             annotated_count = 0
             total_args = 0
-
             for node in ast.walk(tree):
-                if isinstance(node, ast.FunctionDef) or isinstance(node, ast.AsyncFunctionDef):
-                    meta.functions.append(node.name)
-                    norm_tokens.append(f"F:{node.name}")
-                    self.symbol_table[node.name].append((meta.repo_name, meta.rel_path))
-                    if isinstance(node, ast.AsyncFunctionDef):
-                        meta.is_async = True
-                    for arg in node.args.args:
-                        total_args += 1
-                        if arg.annotation:
-                            annotated_count += 1
-                elif isinstance(node, ast.ClassDef):
-                    meta.classes.append(node.name)
-                    norm_tokens.append(f"C:{node.name}")
-                    self.symbol_table[node.name].append((meta.repo_name, meta.rel_path))
-                elif isinstance(node, ast.Import):
-                    for alias in node.names:
-                        meta.imports.append(alias.name)
-                elif isinstance(node, ast.ImportFrom):
-                    if node.module:
-                        meta.imports.append(node.module)
-
+                ann, tot = self._record_ast_node(node, meta, norm_tokens)
+                annotated_count += ann
+                total_args += tot
             if total_args > 0 and (annotated_count / total_args) >= 0.5:
                 meta.has_types = True
-
-            # Normalized AST Hash ignores whitespace, docstrings, comments
-            ast_repr = "|".join(norm_tokens)
-            meta.ast_hash = hashlib.md5(ast_repr.encode("utf-8")).hexdigest()
+            meta.ast_hash = hashlib.md5("|".join(norm_tokens).encode("utf-8")).hexdigest()
         except SyntaxError:
-            # Fallback to text md5 if syntax error
             meta.ast_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
 
         self._calculate_quality(meta)
@@ -186,7 +184,7 @@ class MultiRepoSynthesizer:
             "repo_breakdown": dict(repo_breakdown)
         }
 
-    def print_report(self, summary: Dict[str, Any]):
+    def print_report(self, summary: Dict[str, Any]) -> None:
         """Render beautiful Rich terminal tables summarizing the audit."""
         console.print("\n")
         table = Table(title="⬢ Sovereign Multi-Repo Forensic Quality & Deduplication Audit", border_style="cyan")
@@ -217,7 +215,7 @@ class MultiRepoSynthesizer:
             )
         )
 
-    def export_matrix(self, out_json_path: str):
+    def export_matrix(self, out_json_path: str) -> None:
         """Export full detailed matrix to JSON."""
         out_data = {
             "summary": self._generate_summary(),

@@ -105,37 +105,37 @@ class AndroidEngine:
     """Headless Android build, compliance, and ADB QA engine for UniForge."""
 
     @staticmethod
+    def _scan_jdk_bases(bases: List[Path], java_exe: str) -> List[Path]:
+        """Collect valid JDK installation directories from candidate base paths."""
+        found: List[Path] = []
+        for base in bases:
+            if base.name == "jbr" and (base / "bin" / java_exe).exists():
+                found.append(base)
+                continue
+            if not base.exists():
+                continue
+            for child in sorted(base.iterdir(), reverse=True):
+                if child.is_dir() and (child / "bin" / java_exe).exists():
+                    found.append(child)
+        return found
+
+    @staticmethod
     def _find_java_home() -> Optional[Path]:
         env_jh = os.environ.get("JAVA_HOME")
-        if env_jh and (Path(env_jh) / "bin" / ("java.exe" if os.name == "nt" else "java")).exists():
-            # Prefer JDK 21 if available on Windows even when JAVA_HOME points to 17
-            pass
-
-        candidates: List[Path] = []
         if os.name == "nt":
-            for base in [
+            bases = [
                 Path(r"C:\Program Files\Eclipse Adoptium"),
                 Path(r"C:\Program Files\Microsoft"),
                 Path(r"C:\Program Files\Java"),
                 Path(r"C:\Program Files\Android\Android Studio\jbr"),
-            ]:
-                if base.name == "jbr" and (base / "bin" / "java.exe").exists():
-                    candidates.append(base)
-                elif base.exists():
-                    for child in sorted(base.iterdir(), reverse=True):
-                        if child.is_dir() and (child / "bin" / "java.exe").exists():
-                            candidates.append(child)
+            ]
+            candidates = AndroidEngine._scan_jdk_bases(bases, "java.exe")
         else:
-            for base in [Path("/usr/lib/jvm")]:
-                if base.exists():
-                    for child in sorted(base.iterdir(), reverse=True):
-                        if child.is_dir() and (child / "bin" / "java").exists():
-                            candidates.append(child)
+            candidates = AndroidEngine._scan_jdk_bases([Path("/usr/lib/jvm")], "java")
 
         if env_jh:
             candidates.append(Path(env_jh))
 
-        # Prefer JDK 21 first, then 17, then any valid JDK
         for ver_prefix in ("21", "17"):
             for cand in candidates:
                 if ver_prefix in cand.name:
@@ -273,6 +273,41 @@ class AndroidEngine:
 
         return errors
 
+    @staticmethod
+    def _scan_kotlin_compliance(abs_root: Path, src_main: Path) -> List[ComplianceViolation]:
+        """Audit Kotlin source files under src/main for Room, Law-000, and ACC-001 rules."""
+        from univerify.invariants import strip_code_comments
+
+        violations: List[ComplianceViolation] = []
+        for kt in src_main.rglob("*.kt"):
+            rel = str(kt.relative_to(abs_root)).replace("\\", "/")
+            code_only = strip_code_comments(kt.read_text(encoding="utf-8", errors="ignore"), ext="kt")
+            if "fallbackToDestructiveMigration" in code_only:
+                violations.append(
+                    ComplianceViolation(
+                        rule_id="AND-002",
+                        file_path=rel,
+                        message="Forbidden fallbackToDestructiveMigration() detected; use explicit Room Migration.",
+                    )
+                )
+            if "@Suppress(" in code_only or "@SuppressLint(" in code_only:
+                violations.append(
+                    ComplianceViolation(
+                        rule_id="LAW-000",
+                        file_path=rel,
+                        message="Forbidden @Suppress / @SuppressLint shortcut detected.",
+                    )
+                )
+            if ("/domain/" in f"/{rel}" or "/data/local/entity/" in f"/{rel}") and re.search(r"\b(?:Double|Float)\b", code_only):
+                violations.append(
+                    ComplianceViolation(
+                        rule_id="ACC-001",
+                        file_path=rel,
+                        message="Floating-point type (Double/Float) forbidden in domain/entity money models; use Long paise.",
+                    )
+                )
+        return violations
+
     def check_compliance(self, repo_root: Path) -> AndroidComplianceReport:
         """Static Android 15/16 & Law-000/ACC-001 compliance audit."""
         abs_root = repo_root.resolve()
@@ -288,70 +323,19 @@ class AndroidEngine:
             if cm:
                 compile_sdk = int(cm.group(1))
                 if compile_sdk < 35:
-                    violations.append(
-                        ComplianceViolation(
-                            rule_id="AND-001",
-                            file_path="app/build.gradle.kts",
-                            message=f"compileSdk={compile_sdk} < 35 (Android 15/16 target required)",
-                        )
-                    )
+                    violations.append(ComplianceViolation(rule_id="AND-001", file_path="app/build.gradle.kts", message=f"compileSdk={compile_sdk} < 35 (Android 15/16 target required)"))
             if tm:
                 target_sdk = int(tm.group(1))
                 if target_sdk < 35:
-                    violations.append(
-                        ComplianceViolation(
-                            rule_id="AND-001",
-                            file_path="app/build.gradle.kts",
-                            message=f"targetSdk={target_sdk} < 35 (Android 15/16 target required)",
-                        )
-                    )
+                    violations.append(ComplianceViolation(rule_id="AND-001", file_path="app/build.gradle.kts", message=f"targetSdk={target_sdk} < 35 (Android 15/16 target required)"))
 
         manifest = abs_root / "app" / "src" / "main" / "AndroidManifest.xml"
-        if manifest.exists():
-            mtxt = manifest.read_text(encoding="utf-8", errors="ignore")
-            if 'android:allowBackup="false"' not in mtxt:
-                violations.append(
-                    ComplianceViolation(
-                        rule_id="AND-005",
-                        severity="WARNING",
-                        file_path="app/src/main/AndroidManifest.xml",
-                        message="Set android:allowBackup=\"false\" for financial/offline-first data security.",
-                    )
-                )
+        if manifest.exists() and 'android:allowBackup="false"' not in manifest.read_text(encoding="utf-8", errors="ignore"):
+            violations.append(ComplianceViolation(rule_id="AND-005", severity="WARNING", file_path="app/src/main/AndroidManifest.xml", message="Set android:allowBackup=\"false\" for financial/offline-first data security."))
 
         src_main = abs_root / "app" / "src" / "main"
         if src_main.exists():
-            for kt in src_main.rglob("*.kt"):
-                rel = str(kt.relative_to(abs_root)).replace("\\", "/")
-                content = kt.read_text(encoding="utf-8", errors="ignore")
-                from univerify.invariants import strip_code_comments
-
-                code_only = strip_code_comments(content, ext="kt")
-                if "fallbackToDestructiveMigration" in code_only:
-                    violations.append(
-                        ComplianceViolation(
-                            rule_id="AND-002",
-                            file_path=rel,
-                            message="Forbidden fallbackToDestructiveMigration() detected; use explicit Room Migration.",
-                        )
-                    )
-                if "@Suppress(" in code_only or "@SuppressLint(" in code_only:
-                    violations.append(
-                        ComplianceViolation(
-                            rule_id="LAW-000",
-                            file_path=rel,
-                            message="Forbidden @Suppress / @SuppressLint shortcut detected.",
-                        )
-                    )
-                if "/domain/" in f"/{rel}" or "/data/local/entity/" in f"/{rel}":
-                    if re.search(r"\b(?:Double|Float)\b", code_only):
-                        violations.append(
-                            ComplianceViolation(
-                                rule_id="ACC-001",
-                                file_path=rel,
-                                message="Floating-point type (Double/Float) forbidden in domain/entity money models; use Long paise.",
-                            )
-                        )
+            violations.extend(self._scan_kotlin_compliance(abs_root, src_main))
 
         hard_errors = [v for v in violations if v.severity == "ERROR"]
         return AndroidComplianceReport(

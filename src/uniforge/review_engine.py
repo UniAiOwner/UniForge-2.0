@@ -71,156 +71,111 @@ class QualityReviewEngine:
             reports.append({"file": str(tf), "passed": rep.passed, "findings": len(rep.findings)})
         return {"passed": passed, "files_audited": len(reports), "reports": reports}
 
+    _SHORTCUT_PATTERNS = [
+        ("@Suppress(", "LAW-000", "Forbidden @Suppress shortcut", 1.5, True, False),
+        ("@SuppressLint(", "LAW-000", "Forbidden @SuppressLint shortcut", 1.5, True, False),
+        ("# type: ignore", "LAW-000", "Forbidden # type: ignore shortcut", 1.0, True, True),
+        ("@ts-ignore", "LAW-000", "Forbidden @ts-ignore shortcut", 1.5, True, True),
+        ("eslint-disable", "LAW-000", "Forbidden eslint-disable shortcut", 1.0, True, True),
+        ("NotImplementedError", "STUB-001", "Unimplemented NotImplementedError stub", 1.5, False, False),
+    ]
+
+    @staticmethod
+    def _scan_python_ast(raw: str, rel: str) -> List[ReviewIssue]:
+        """Check oversized Python functions (>80 lines) and syntax errors."""
+        issues: List[ReviewIssue] = []
+        try:
+            tree = ast.parse(raw)
+        except SyntaxError as exc:
+            return [ReviewIssue(rule_id="SYNTAX-001", penalty=3.0, file_path=rel, line=exc.lineno, message=f"Python syntax error: {exc.msg}", auto_fixable=False)]
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.end_lineno:
+                length = node.end_lineno - node.lineno + 1
+                if length > 80:
+                    issues.append(ReviewIssue(
+                        rule_id="CLEAN-001",
+                        severity="WARNING",
+                        penalty=0.5,
+                        file_path=rel,
+                        line=node.lineno,
+                        message=f"Function '{node.name}' is {length} lines (>80); split into helpers.",
+                        auto_fixable=False,
+                    ))
+        return issues
+
+    def _scan_code_file(self, abs_root: Path, f: Path) -> Tuple[bool, List[ReviewIssue]]:
+        """Scan a single code file for shortcuts, AST length, UI wiring, and stub markers."""
+        rel = str(f.relative_to(abs_root)).replace("\\", "/")
+        is_test = "/test" in f"/{rel.lower()}" or rel.lower().startswith("test")
+        raw = f.read_text(encoding="utf-8", errors="ignore")
+        stripped = strip_code_comments(raw, ext=f.suffix.lower())
+        issues: List[ReviewIssue] = []
+
+        for pat, rid, msg, pen, fixable, match_in_raw in self._SHORTCUT_PATTERNS:
+            haystack = raw if match_in_raw else stripped
+            if pat in haystack:
+                issues.append(ReviewIssue(rule_id=rid, penalty=pen, file_path=rel, message=msg, auto_fixable=fixable))
+
+        if f.suffix.lower() == ".py":
+            issues.extend(self._scan_python_ast(raw, rel))
+
+        if "/presentation/" in f"/{rel}" or rel.endswith(".kt"):
+            if re.search(r"\bon[A-Z][A-Za-z0-9_]*Click\s*=\s*\{\s*\}", stripped):
+                issues.append(ReviewIssue(rule_id="WIRE-001", penalty=1.0, file_path=rel, message="Empty UI click handler (= {}) detected; wire real action or remove dead button.", auto_fixable=False))
+            if re.search(r"\b(?:transactions|parties|items|workspaces)\s*=\s*emptyList\(\)", stripped):
+                issues.append(ReviewIssue(rule_id="WIRE-002", penalty=1.5, file_path=rel, message="Hardcoded emptyList() passed to UI/export call; wire real data flow.", auto_fixable=False))
+
+        if "Bridge point for " in raw or re.search(r"\bTODO\b", raw):
+            issues.append(ReviewIssue(rule_id="STUB-002", severity="WARNING", penalty=0.5, file_path=rel, message="Unfinished bridge/TODO marker detected in production code.", auto_fixable=False))
+
+        return is_test, issues
+
+    def _collect_repo_integrations(self, abs_root: Path) -> List[ReviewIssue]:
+        """Collect Android compliance and GitHubRepoManager hygiene issues."""
+        issues: List[ReviewIssue] = []
+        if (abs_root / "app" / "build.gradle.kts").exists():
+            from uniforge.android_engine import AndroidEngine
+
+            for v in AndroidEngine().check_compliance(abs_root).violations:
+                if v.rule_id == "LAW-000":
+                    continue
+                issues.append(ReviewIssue(
+                    rule_id=v.rule_id,
+                    severity=v.severity,
+                    penalty=1.5 if v.severity == "ERROR" else 0.5,
+                    file_path=v.file_path,
+                    message=v.message,
+                    auto_fixable=False,
+                ))
+        if (abs_root / ".git").exists():
+            from uniforge.repo_manager import GitHubRepoManager
+
+            for iss in GitHubRepoManager(abs_root).audit().issues:
+                if iss.severity == "CRITICAL":
+                    issues.append(ReviewIssue(
+                        rule_id=f"REPO-{iss.category}",
+                        penalty=2.0,
+                        file_path=iss.file_path,
+                        message=iss.message,
+                        auto_fixable=iss.category == "BUILD_BLOAT",
+                    ))
+        return issues
+
     def review_repo(self, repo_root: Path, target_score: float = 9.5) -> QualityReviewReport:
         abs_root = repo_root.resolve()
         code_files = self._iter_code_files(abs_root)
         issues: List[ReviewIssue] = []
-
-        shortcut_patterns = [
-            ("@Suppress(", "LAW-000", "Forbidden @Suppress shortcut", 1.5, True, False),
-            ("@SuppressLint(", "LAW-000", "Forbidden @SuppressLint shortcut", 1.5, True, False),
-            ("# type: ignore", "LAW-000", "Forbidden # type: ignore shortcut", 1.0, True, True),
-            ("@ts-ignore", "LAW-000", "Forbidden @ts-ignore shortcut", 1.5, True, True),
-            ("eslint-disable", "LAW-000", "Forbidden eslint-disable shortcut", 1.0, True, True),
-            ("NotImplementedError", "STUB-001", "Unimplemented NotImplementedError stub", 1.5, False, False),
-        ]
-
         has_tests = False
         for f in code_files:
-            rel = str(f.relative_to(abs_root)).replace("\\", "/")
-            if "/test" in f"/{rel.lower()}" or rel.lower().startswith("test"):
-                has_tests = True
-
-            raw = f.read_text(encoding="utf-8", errors="ignore")
-            stripped = strip_code_comments(raw, ext=f.suffix.lower())
-
-            for pat, rid, msg, pen, fixable, match_in_raw in shortcut_patterns:
-                haystack = raw if match_in_raw else stripped
-                if pat in haystack:
-                    issues.append(
-                        ReviewIssue(
-                            rule_id=rid,
-                            penalty=pen,
-                            file_path=rel,
-                            message=msg,
-                            auto_fixable=fixable,
-                        )
-                    )
-
-            # Check oversized Python functions (>80 lines) for maintainability
-            if f.suffix.lower() == ".py":
-                try:
-                    tree = ast.parse(raw)
-                    for node in ast.walk(tree):
-                        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.end_lineno:
-                            length = node.end_lineno - node.lineno + 1
-                            if length > 80:
-                                issues.append(
-                                    ReviewIssue(
-                                        rule_id="CLEAN-001",
-                                        severity="WARNING",
-                                        penalty=0.5,
-                                        file_path=rel,
-                                        line=node.lineno,
-                                        message=f"Function '{node.name}' is {length} lines (>80); split into helpers.",
-                                        auto_fixable=False,
-                                    )
-                                )
-                except SyntaxError as exc:
-                    issues.append(
-                        ReviewIssue(
-                            rule_id="SYNTAX-001",
-                            penalty=3.0,
-                            file_path=rel,
-                            line=exc.lineno,
-                            message=f"Python syntax error: {exc.msg}",
-                            auto_fixable=False,
-                        )
-                    )
-
-            # Evolved Feature-Completeness & Wiring Rules (learned from real app audits)
-            if "/presentation/" in f"/{rel}" or rel.endswith(".kt"):
-                if re.search(r"\bon[A-Z][A-Za-z0-9_]*Click\s*=\s*\{\s*\}", stripped):
-                    issues.append(
-                        ReviewIssue(
-                            rule_id="WIRE-001",
-                            penalty=1.0,
-                            file_path=rel,
-                            message="Empty UI click handler (= {}) detected; wire real action or remove dead button.",
-                            auto_fixable=False,
-                        )
-                    )
-                if re.search(r"\b(?:transactions|parties|items|workspaces)\s*=\s*emptyList\(\)", stripped):
-                    issues.append(
-                        ReviewIssue(
-                            rule_id="WIRE-002",
-                            penalty=1.5,
-                            file_path=rel,
-                            message="Hardcoded emptyList() passed to UI/export call; wire real data flow.",
-                            auto_fixable=False,
-                        )
-                    )
-            if "Bridge point for " in raw or re.search(r"\bTODO\b", raw):
-                issues.append(
-                    ReviewIssue(
-                        rule_id="STUB-002",
-                        severity="WARNING",
-                        penalty=0.5,
-                        file_path=rel,
-                        message="Unfinished bridge/TODO marker detected in production code.",
-                        auto_fixable=False,
-                    )
-                )
+            is_test, file_issues = self._scan_code_file(abs_root, f)
+            has_tests = has_tests or is_test
+            issues.extend(file_issues)
 
         if code_files and not has_tests:
-            issues.append(
-                ReviewIssue(
-                    rule_id="TEST-001",
-                    penalty=1.5,
-                    file_path="tests/",
-                    message="No automated tests found in repository.",
-                    auto_fixable=True,
-                )
-            )
+            issues.append(ReviewIssue(rule_id="TEST-001", penalty=1.5, file_path="tests/", message="No automated tests found in repository.", auto_fixable=True))
 
-        # Android compliance integration when Android project
-        if (abs_root / "app" / "build.gradle.kts").exists():
-            from uniforge.android_engine import AndroidEngine
-
-            comp = AndroidEngine().check_compliance(abs_root)
-            for v in comp.violations:
-                if v.rule_id == "LAW-000":
-                    continue  # Already counted above
-                issues.append(
-                    ReviewIssue(
-                        rule_id=v.rule_id,
-                        severity=v.severity,
-                        penalty=1.5 if v.severity == "ERROR" else 0.5,
-                        file_path=v.file_path,
-                        message=v.message,
-                        auto_fixable=False,
-                    )
-                )
-
-        # Repo hygiene check if git repo
-        if (abs_root / ".git").exists():
-            from uniforge.repo_manager import GitHubRepoManager
-
-            audit = GitHubRepoManager(abs_root).audit()
-            for iss in audit.issues:
-                if iss.severity == "CRITICAL":
-                    issues.append(
-                        ReviewIssue(
-                            rule_id=f"REPO-{iss.category}",
-                            penalty=2.0,
-                            file_path=iss.file_path,
-                            message=iss.message,
-                            auto_fixable=iss.category == "BUILD_BLOAT",
-                        )
-                    )
-
-        total_penalty = sum(i.penalty for i in issues)
-        score = round(max(1.0, min(10.0, 10.0 - total_penalty)), 2)
+        issues.extend(self._collect_repo_integrations(abs_root))
+        score = round(max(1.0, min(10.0, 10.0 - sum(i.penalty for i in issues))), 2)
         return QualityReviewReport(
             repo_root=str(abs_root),
             score=score,

@@ -6,6 +6,7 @@ and drift detection for any target project.
 
 import sys
 import json
+import logging
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from rich.console import Console
 
 console = Console()
+logger = logging.getLogger(__name__)
 
 from unigov.db import init_workspace_folders, get_db, resolve_gov_dir
 
@@ -72,8 +74,8 @@ echo "✔ Pre-commit Gate Passed: Clean Architecture & 0-Suppress Invariants."
             hook_path.write_text(script, encoding="utf-8")
             hook_path.chmod(0o755)
             hook_installed = True
-        except Exception:
-            pass
+        except OSError as exc:
+            logger.warning("Failed to install pre-commit hook at %s: %s", hook_path, exc)
 
     return {
         "status": "INITIALIZED",

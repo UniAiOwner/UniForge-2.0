@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -13,6 +14,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 
 class ResearchFinding(BaseModel):
@@ -182,8 +185,8 @@ class InventionEngine:
                         ),
                     )
                 )
-        except Exception:
-            pass
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("Local stack context inspection failed for %s: %s", self.root, exc)
 
         if not findings:
             findings = [ResearchFinding(**s) for s in BUILTIN_RESEARCH_SEEDS]
@@ -204,21 +207,10 @@ class InventionEngine:
             return overall, False, f"Overall score {overall} < {min_score} acceptance threshold."
         return overall, True, None
 
-    def propose_inventions(
-        self,
-        problem_domain: str,
-        stack: str = "kotlin_android",
-        findings: Optional[List[ResearchFinding]] = None,
-        min_score: float = 0.70,
-    ) -> List[InventionProposal]:
-        src_findings = findings if findings is not None else self._load_cache()
-        if not src_findings:
-            src_findings = [ResearchFinding(**s) for s in BUILTIN_RESEARCH_SEEDS]
-
-        evidence_urls = [f.url for f in src_findings if f.url][:4]
-        lead_ref = src_findings[0].title
-
-        candidates = [
+    @staticmethod
+    def _build_candidates(problem_domain: str, stack: str, lead_ref: str) -> List[Dict[str, Any]]:
+        """Build candidate invention templates grounded in local research findings."""
+        return [
             {
                 "slug": "offline-z3-constraint-sync",
                 "title": f"Offline-First Verified State & Delta Sync for {problem_domain}",
@@ -253,6 +245,19 @@ class InventionEngine:
             },
         ]
 
+    def propose_inventions(
+        self,
+        problem_domain: str,
+        stack: str = "kotlin_android",
+        findings: Optional[List[ResearchFinding]] = None,
+        min_score: float = 0.70,
+    ) -> List[InventionProposal]:
+        src_findings = findings if findings is not None else self._load_cache()
+        if not src_findings:
+            src_findings = [ResearchFinding(**s) for s in BUILTIN_RESEARCH_SEEDS]
+
+        evidence_urls = [f.url for f in src_findings if f.url][:4]
+        candidates = self._build_candidates(problem_domain, stack, src_findings[0].title)
         proposals: List[InventionProposal] = []
         for idx, c in enumerate(candidates, start=1):
             inv_hash = hashlib.sha256(f"{problem_domain}:{c['slug']}".encode("utf-8")).hexdigest()[:6].upper()
@@ -280,10 +285,7 @@ class InventionEngine:
             )
 
         self.inventions_path.parent.mkdir(parents=True, exist_ok=True)
-        self.inventions_path.write_text(
-            json.dumps([p.model_dump() for p in proposals], indent=2),
-            encoding="utf-8",
-        )
+        self.inventions_path.write_text(json.dumps([p.model_dump() for p in proposals], indent=2), encoding="utf-8")
         return proposals
 
     def export_invention_spec(self, proposal: InventionProposal, out_path: Optional[Path] = None) -> Path:

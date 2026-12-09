@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 SUPPORTED_CHECKPOINT_VERSIONS = frozenset({"1.0"})
 VALID_CHECKPOINT_STATUSES = frozenset({"IN_PROGRESS", "COMPLETED", "PAUSED", "FAILED"})
@@ -89,8 +92,8 @@ def save_checkpoint(
             old = json.loads(cp_file.read_text(encoding="utf-8"))
             if isinstance(old, dict) and old.get("task_id") == task_id and old.get("created_at"):
                 existing_created = str(old["created_at"])
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            logger.warning("Ignoring unreadable existing checkpoint timestamp at %s: %s", cp_file, exc)
 
     touched = list(touched_files or [])
     record: dict[str, Any] = {
@@ -161,38 +164,8 @@ def _git_changed_files(root: Path) -> list[str]:
         return []
 
 
-def analyze_and_resume(project_root: Path | str) -> dict[str, Any]:
-    """
-    Inspect saved checkpoint + live workspace files + git status and build a
-    deterministic Resume Packet pointing to the exact interrupted step.
-    Fails closed (no guessed execution) on corrupted, malformed, or inconsistent state.
-    """
-    root = Path(project_root).resolve()
-    cp_file = _checkpoint_path(root)
-    if not cp_file.is_file():
-        return {
-            "has_active_checkpoint": False,
-            "status": "NO_CHECKPOINT",
-            "ambiguous": False,
-            "project_root": str(root),
-            "resume_from_step": None,
-            "recommended_next_action": "No interrupted task checkpoint found; ready for a new task.",
-        }
-
-    try:
-        raw_text = cp_file.read_text(encoding="utf-8")
-        data = json.loads(raw_text)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        return {
-            "has_active_checkpoint": False,
-            "status": "CORRUPTED_CHECKPOINT",
-            "ambiguous": True,
-            "project_root": str(root),
-            "resume_from_step": None,
-            "error": f"Failed parsing checkpoint JSON: {exc}",
-            "recommended_next_action": "Safe stop: checkpoint is malformed/corrupted; manual inspection required.",
-        }
-
+def _validate_checkpoint_payload(root: Path, data: Any) -> Optional[dict[str, Any]]:
+    """Return an error Resume Packet if checkpoint payload is malformed or inconsistent, else None."""
     if not isinstance(data, dict):
         return {
             "has_active_checkpoint": False,
@@ -239,7 +212,11 @@ def analyze_and_resume(project_root: Path | str) -> dict[str, Any]:
             "error": "Inconsistent step cursor: overlap between completed/current/pending steps.",
             "recommended_next_action": "Safe stop: inconsistent checkpoint cursor.",
         }
+    return None
 
+
+def _detect_workspace_drift(root: Path, data: dict[str, Any]) -> dict[str, Any]:
+    """Compare recorded file hashes against live workspace files and git status."""
     touched = list(data.get("touched_files", []))
     touched_status = {rel: (root / rel).exists() for rel in touched}
     recorded_hashes = data.get("file_hashes", {}) if isinstance(data.get("file_hashes"), dict) else {}
@@ -252,8 +229,22 @@ def analyze_and_resume(project_root: Path | str) -> dict[str, Any]:
             deleted_files.append(rel)
         elif old_digest is not None and new_digest is not None and old_digest != new_digest:
             modified_files.append(rel)
-    stale_workspace = bool(modified_files or deleted_files)
-    git_dirty = _git_changed_files(root)
+    return {
+        "touched_files_status": touched_status,
+        "stale_workspace": bool(modified_files or deleted_files),
+        "modified_files": modified_files,
+        "deleted_files": deleted_files,
+        "git_dirty_files": _git_changed_files(root),
+    }
+
+
+def _build_resume_packet(root: Path, data: dict[str, Any], drift: dict[str, Any]) -> dict[str, Any]:
+    """Build final Resume Packet from validated checkpoint payload and workspace drift."""
+    task_id = str(data.get("task_id", "")).strip()
+    status = str(data.get("status", "")).strip()
+    completed = data.get("completed_steps", [])
+    pending = data.get("pending_steps", [])
+    current_step = str(data.get("current_step") or "").strip()
 
     if status == "COMPLETED":
         return {
@@ -265,13 +256,9 @@ def analyze_and_resume(project_root: Path | str) -> dict[str, Any]:
             "phase": data.get("phase"),
             "completed_steps": completed,
             "resume_from_step": None,
-            "touched_files_status": touched_status,
-            "stale_workspace": stale_workspace,
-            "modified_files": modified_files,
-            "deleted_files": deleted_files,
-            "git_dirty_files": git_dirty,
             "last_verification": data.get("last_verification", {}),
             "recommended_next_action": f"Task '{task_id}' already COMPLETED.",
+            **drift,
         }
 
     resume_step = current_step or (str(pending[0]) if pending else None)
@@ -297,18 +284,53 @@ def analyze_and_resume(project_root: Path | str) -> dict[str, Any]:
         "completed_steps": completed,
         "resume_from_step": resume_step,
         "pending_steps": pending,
-        "touched_files_status": touched_status,
-        "stale_workspace": stale_workspace,
-        "modified_files": modified_files,
-        "deleted_files": deleted_files,
-        "git_dirty_files": git_dirty,
         "last_verification": data.get("last_verification", {}),
         "interruption_reason": data.get("interruption_reason", ""),
         "updated_at": data.get("updated_at", ""),
         "recommended_next_action": (
             f"Resume task '{task_id}' directly at step '{resume_step}' "
             f"(skip {len(completed)} already-completed steps"
-            + ("; WARNING: stale workspace changes detected" if stale_workspace else "")
+            + ("; WARNING: stale workspace changes detected" if drift["stale_workspace"] else "")
             + ")."
         ),
+        **drift,
     }
+
+
+def analyze_and_resume(project_root: Path | str) -> dict[str, Any]:
+    """
+    Inspect saved checkpoint + live workspace files + git status and build a
+    deterministic Resume Packet pointing to the exact interrupted step.
+    Fails closed (no guessed execution) on corrupted, malformed, or inconsistent state.
+    """
+    root = Path(project_root).resolve()
+    cp_file = _checkpoint_path(root)
+    if not cp_file.is_file():
+        return {
+            "has_active_checkpoint": False,
+            "status": "NO_CHECKPOINT",
+            "ambiguous": False,
+            "project_root": str(root),
+            "resume_from_step": None,
+            "recommended_next_action": "No interrupted task checkpoint found; ready for a new task.",
+        }
+
+    try:
+        data = json.loads(cp_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return {
+            "has_active_checkpoint": False,
+            "status": "CORRUPTED_CHECKPOINT",
+            "ambiguous": True,
+            "project_root": str(root),
+            "resume_from_step": None,
+            "error": f"Failed parsing checkpoint JSON: {exc}",
+            "recommended_next_action": "Safe stop: checkpoint is malformed/corrupted; manual inspection required.",
+        }
+
+    err = _validate_checkpoint_payload(root, data)
+    if err is not None:
+        return err
+
+    drift = _detect_workspace_drift(root, data)
+    return _build_resume_packet(root, data, drift)
