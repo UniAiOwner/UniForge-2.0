@@ -201,3 +201,17 @@ Core UniMemory must work when all ML frameworks are absent. Do not force incompa
 **Proceed with GIF-P0 and GIF-P1 planning. Hold model-runtime integration until graph correctness, project scope and projection semantics are certified.**
 
 The UniForge intelligence architecture owns the contracts and governance; external repositories contribute replaceable specialist capabilities.
+
+
+## 12. Implementation status
+
+The first graph-foundation implementation slice is committed on \`feat/um-gif-01-repo-fit-readme\`:
+
+- Schema migration v11 introduces \`semantic_predicate_policies\`.
+- Unknown predicates default to \`MULTI\`; only explicitly \`FUNCTIONAL\` predicates retire previous current values.
+- The historical \`version\` predicate is seeded as \`FUNCTIONAL\` to preserve its established behavior.
+- \`get_typed_local_neighborhood()\` returns complete directed \`SemanticFact\` records, not lossy edge tuples.
+- \`resolve_entities()\` accepts valid-time and transaction-time filters for historical graph traversal.
+- Regression tests cover multi-valued facts, functional replacement, invalid policy rejection, directed/provenance preservation and historical seed resolution.
+
+**Gate status:** Implemented code is not equivalent to a passed gate. Await full CI, inspect test results and review all existing predicate call sites before closing GIF-P1.
