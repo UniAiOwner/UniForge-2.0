@@ -257,7 +257,7 @@ def test_project_sharing_withdrawal_requires_a_separate_unigov_decision(tmp_path
     env = _trusted_operator(tmp_path)
     registry = ProjectRegistry(tmp_path / "storage")
     registry.register_project("consenting-project", tmp_path / "project-root")
-    layer = registry.get_global_intelligence(min_contributors=1)
+    layer = registry.get_global_intelligence(min_contributors=3)
 
     consent = request_project_sharing_authorization(
         env["db_path"], layer, project_id="consenting-project"
