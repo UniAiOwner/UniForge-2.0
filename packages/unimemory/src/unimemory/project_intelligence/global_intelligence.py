@@ -844,9 +844,16 @@ class GlobalIntelligenceLayer:
         )
 
     def _contributor_digest(self, project_id: str) -> str:
-        with self._connect() as conn:
-            salt_row = conn.execute("SELECT value FROM global_layer_meta WHERE key = 'digest_salt'").fetchone()
-            salt = str(salt_row["value"]) if salt_row else "fallback"
+        try:
+            with self._connect() as conn:
+                salt_row = conn.execute(
+                    "SELECT value FROM global_layer_meta WHERE key = 'digest_salt'"
+                ).fetchone()
+                salt = str(salt_row["value"]) if salt_row else "fallback"
+        except sqlite3.Error:
+            # Legacy/read-only databases without the metadata table are never trusted
+            # for consent; the fallback digest will not match a verified policy row.
+            salt = "fallback"
         return hashlib.sha256(f"{salt}|{project_id}".encode("utf-8")).hexdigest()[:24]
 
     def _validate_human_actor(self, actor_id: str, actor_type: str) -> str:
