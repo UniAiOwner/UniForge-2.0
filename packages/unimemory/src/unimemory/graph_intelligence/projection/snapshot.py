@@ -50,6 +50,8 @@ class GraphSnapshotStore:
     def publish(self, projection: GraphProjection) -> Path:
         """Atomically publish a validated snapshot; repeat publishes are idempotent."""
         target = self._path_for(projection.manifest.snapshot_id)
+        if target.is_symlink():
+            raise PermissionError("refusing to publish over a symlinked graph snapshot")
         if target.exists():
             existing = self.load(projection.manifest.snapshot_id)
             if self._logical_signature(existing) != self._logical_signature(projection):
@@ -92,6 +94,8 @@ class GraphSnapshotStore:
 
     def load(self, snapshot_id: str) -> GraphProjection:
         path = self._path_for(snapshot_id)
+        if path.is_symlink():
+            raise PermissionError("refusing to read a symlinked graph snapshot")
         if not path.is_file():
             raise FileNotFoundError(f"graph snapshot not found: {snapshot_id}")
         return GraphProjection.model_validate_json(path.read_text(encoding="utf-8"))
