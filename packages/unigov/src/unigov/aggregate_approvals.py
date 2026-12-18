@@ -160,6 +160,8 @@ def request_project_sharing_authorization(
     project_id: str,
     retention_policy: str = "REVOKE_UNPUBLISHED_AND_DECREMENT",
 ) -> dict[str, Any]:
+    if global_layer.read_only:
+        raise PermissionError("UniGov aggregate approval requests require a writable GlobalIntelligenceLayer")
     """Create a human approval request for project-level GlobalIntelligence sharing consent."""
     scope = global_layer.project_sharing_scope(
         project_id, decision="AUTHORIZE", retention_policy=retention_policy
@@ -200,6 +202,8 @@ def request_project_sharing_withdrawal(
     *,
     project_id: str,
 ) -> dict[str, Any]:
+    if global_layer.read_only:
+        raise PermissionError("UniGov aggregate approval requests require a writable GlobalIntelligenceLayer")
     """Create a separately authenticated request to withdraw project sharing consent."""
     scope = global_layer.project_sharing_scope(
         project_id,
@@ -240,6 +244,8 @@ def request_global_contribution_approval(
     *,
     contribution_id: str,
 ) -> dict[str, Any]:
+    if global_layer.read_only:
+        raise PermissionError("UniGov aggregate approval requests require a writable GlobalIntelligenceLayer")
     """Create a human approval request bound to immutable contribution content and lifecycle."""
     scope = global_layer.contribution_approval_scope(contribution_id)
     operation_id = global_layer.aggregate_approval_operation_id(
