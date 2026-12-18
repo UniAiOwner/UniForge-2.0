@@ -724,3 +724,13 @@ The P2.4 source-admission gap is now addressed in the implementation layer:
 - This includes the updated Phase 6/7 GlobalIntelligence tests, UniGov-backed project consent, contribution approval, aggregate approval and authenticated revocation contracts.
 - Root monorepo job in the same run was still in progress at the last check; it must be assessed independently.
 - The package result is not a full repository pass and does not close the UPIS `KnowledgeProposalManager` integration gap.
+
+
+### 12.13 P2.4 root integration CI result
+
+Run `50384257920` (head `01f3455f3ef86d4100c3ae4a26198cb1baf54cc2`):
+- UniMemory package: critical Ruff PASS; **151 passed in 5.71s**.
+- Monorepo root: **471 passed, 8 failed, 6 skipped** in 51.16s.
+- The new UM-GIF trusted-approval integration tests passed; none appear in the failure list.
+- The eight root failures were in Dialogue/MCP, UniExec sandbox, UniBus/UniWatch timeout, self-learning hygiene and UI Designer build-gate areas. They remain unresolved and are not claimed as fixed.
+- P2.4 remains partial due to UPIS `KnowledgeProposalManager` lifecycle linkage, cross-database transactional outbox/reconciliation and legacy actor-label record migration/re-approval.
