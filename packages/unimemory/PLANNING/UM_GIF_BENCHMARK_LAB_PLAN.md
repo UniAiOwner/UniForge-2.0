@@ -10,11 +10,21 @@
 
 ## 1. Purpose
 
+The plan also preserves the deterministic evaluation direction recorded on master in commit [d3a4336](https://github.com/UniAiOwner/UniForge-2.0/commit/d3a4336265fc184ebf5fbe41afea2f283e63acbe): no specialist model is promoted without a task-specific held-out advantage over deterministic baselines and without satisfying latency, memory, privacy and governance gates.
+
 Establish a reproducible evaluation harness that measures whether graph-aware retrieval and specialist graph methods improve UniMemory over its existing deterministic foundations.
 
 The Benchmark Lab is an evaluation system, not a production retrieval path. It must not write to authoritative memory, change consent, or promote predicted facts.
 
 ## 2. Evaluation principles
+
+### Non-goals
+- No NeoGFM, PyKEEN, TGN, GraphPFN or PyG dependency in core UniMemory.
+- No graph model on the interactive retrieval path.
+- No model-generated authoritative writes or UPIS approvals.
+- No production quality claims from synthetic-only benchmarks.
+- No benchmark result bypasses evidence, consent or governance checks.
+
 
 1. **Task-specific comparison:** never rank unrelated tasks using one blended score.
 2. **Deterministic baselines first:** FTS5/BM25 and existing PPR remain mandatory comparators.
@@ -103,6 +113,17 @@ Required fields:
 Raw source text should not be copied into result artifacts unless a dataset's approved policy explicitly permits it.
 
 ## 6. Metric definitions
+
+### Operational and safety scorecard additions
+- Peak RSS and serialized snapshot size.
+- Index/build time and incremental update cost.
+- Candidate count, graph expansion count, timeout and truncation rate.
+- Unauthorized cross-project exposure count: must be zero.
+- Revoked-consent leakage count: must be zero.
+- Invalid temporal fact inclusion count: must be zero.
+- Evidence-less prediction promotion count: must be zero.
+- Nondeterministic output rate for deterministic baselines: must be zero.
+
 
 - **Recall@K:** fraction of relevant targets present in the top K.
 - **Precision@K:** fraction of top K candidates that are relevant.
@@ -221,11 +242,19 @@ The runner is read-only. It receives immutable snapshot and dataset references a
 
 ## 9. Adoption gates
 
+### Explicit decision vocabulary
+Every experiment concludes with one evidence-backed decision:
+- **Adopt:** candidate is materially better and operationally suitable.
+- **Restrict:** useful only for a bounded task, data class or deployment tier.
+- **Rework:** promising but fails one or more correctable gates.
+- **Reject:** no meaningful advantage or unacceptable risk/cost.
+
+
 A model or algorithm may be recommended for production only when:
 1. The task and target deployment tier are explicitly declared.
 2. Baseline and candidate use identical frozen data and candidate sets.
 3. Quality improvement is repeatable and statistically meaningful.
-4. P95 latency, peak RAM, disk and operational complexity fit the tier.
+4. P95 latency, peak RAM, disk and operational complexity fit the tier. Interactive retrieval target is below 100 ms p95 on the declared reference environment; slower work must be explicitly asynchronous.
 5. Calibration is evaluated if confidence is exposed.
 6. Evidence traceability and scope isolation pass.
 7. Core UniMemory still works without the optional engine.
@@ -303,3 +332,16 @@ The runner now requires a `GraphSnapshotStore` and validates the loaded snapshot
 `BenchmarkArtifactStore` writes result envelopes to a separate directory using a same-directory temporary file, file fsync, atomic rename and directory fsync. Artifact identity is the SHA-256 digest of the validated result record. Reload validates the envelope schema, artifact ID, Pydantic contract and content digest. Symlinked result artifacts are rejected.
 
 The runner remains a synchronous, in-process harness for synthetic single-project fixtures. Do not load untrusted model code or permit production datasets until process isolation, hard timeouts, resource limits and dataset consent/retention controls are implemented.
+
+
+## 15. Reconciliation with the master-branch design baseline
+
+The feature-branch execution plan incorporates the design baseline added on master by commit `d3a4336265fc184ebf5fbe41afea2f283e63acbe`. Its additional acceptance details are retained here:
+- 100 ms p95 target for interactive retrieval on a declared reference environment; slower tasks are asynchronous.
+- Explicit Adopt / Restrict / Rework / Reject experiment outcomes.
+- Zero unauthorized cross-project exposure, revoked-consent leakage, invalid temporal inclusion and evidence-less prediction promotion.
+- Peak RSS, serialized snapshot size, build/update cost, candidate/expansion counts and timeout/truncation reporting.
+- Freeze dataset and split manifests, run deterministic baselines first, repeat runs, perform slice/error analysis, run adversarial governance checks, then publish a machine-readable bundle.
+- P3 sequence remains: baseline FTS5/BM25 and PPR; graph heuristics; typed/directed/temporal PPR; multilingual tokenizer/FTS variants; held-out evaluation and ADR input.
+
+This document supersedes the original 159-line design baseline for execution status while preserving its acceptance constraints.
