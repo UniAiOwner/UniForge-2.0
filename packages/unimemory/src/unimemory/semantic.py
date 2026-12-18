@@ -41,22 +41,40 @@ class NeighborhoodQueryResult:
     valid_at: str | None
     tx_at: str | None
     database_identity: str
+    project_scope: str | None
 
 
 class SemanticGraphManager:
 
-    def __init__(self, db_conn: sqlite3.Connection | None = None, cache_capacity: int = 128):
+    def __init__(
+        self,
+        db_conn: sqlite3.Connection | None = None,
+        cache_capacity: int = 128,
+        *,
+        project_scope: str | None = None,
+        expected_database_path: Path | str | None = None,
+    ):
         self._conn = db_conn
         self._cache_capacity = cache_capacity
+        self.project_scope = project_scope
+        self._expected_database_path = (
+            Path(expected_database_path).resolve() if expected_database_path is not None else None
+        )
         self._neighborhood_cache: OrderedDict[
             tuple[str, int, int, tuple[str, ...], int, int],
             tuple[tuple[str, str, float], ...],
         ] = OrderedDict()
 
     def _get_conn(self) -> sqlite3.Connection:
-        if self._conn is not None:
-            return self._conn
-        return get_db_connection()
+        conn = self._conn if self._conn is not None else get_db_connection()
+        if self._expected_database_path is not None:
+            row = conn.execute("PRAGMA database_list").fetchone()
+            actual_path = str(row[2]) if row and row[2] else ""
+            if not actual_path or Path(actual_path).resolve() != self._expected_database_path:
+                raise PermissionError(
+                    f"SemanticGraphManager scope '{self.project_scope}' is bound to a different database"
+                )
+        return conn
 
     def invalidate_cache(self) -> None:
         self._neighborhood_cache.clear()
@@ -603,6 +621,7 @@ class SemanticGraphManager:
             valid_at=valid_at,
             tx_at=tx_at,
             database_identity=database_identity,
+            project_scope=self.project_scope,
         )
 
     def get_typed_local_neighborhood(
