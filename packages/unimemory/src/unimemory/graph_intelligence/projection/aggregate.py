@@ -33,10 +33,10 @@ from unimemory.project_intelligence.global_intelligence import (
 class ApprovedAggregateProjectionBuilder:
     """Build a disposable aggregate projection after independent UPIS approval checks.
 
-    Approval is verified directly against the GlobalIntelligence aggregate approval
-    ledger, the shared governance store for cross-project approvals. The approval is
-    bound to the current aggregate content/consent revision; no caller-supplied callback
-    or boolean can bypass the ledger.
+    Approval is verified against both the GlobalIntelligence aggregate ledger and the
+    UniGov trusted human-approval database. The approval is bound to the current aggregate
+    content/consent revision and credential provenance; no actor string, callback or boolean
+    can bypass the persisted UniGov decision.
     """
 
     @classmethod
@@ -47,6 +47,7 @@ class ApprovedAggregateProjectionBuilder:
         *,
         aggregate_id: str,
         approval_reference: str,
+        governance_db_path: Path | str,
         max_nodes: int = 10_000,
     ) -> GraphProjection:
         if not isinstance(global_layer, GlobalIntelligenceLayer) or not global_layer.read_only:
@@ -57,6 +58,8 @@ class ApprovedAggregateProjectionBuilder:
             raise ValueError("GlobalIntelligenceLayer and ProjectRegistry must share the same global database")
         if not aggregate_id.strip() or not approval_reference.strip():
             raise ValueError("aggregate_id and approval_reference are required")
+        if not Path(governance_db_path).is_file() or Path(governance_db_path).is_symlink():
+            raise GlobalGovernanceError("trusted UniGov governance database is missing or unsafe")
         if max_nodes < 1:
             raise ValueError("max_nodes must be positive")
 
@@ -178,6 +181,7 @@ class ApprovedAggregateProjectionBuilder:
             aggregate_id=aggregate_id,
             approval_reference=approval_reference,
             source_revision=source_revision,
+            governance_db_path=governance_db_path,
         ):
             raise GlobalGovernanceError(
                 "UPIS aggregate approval is missing, revoked, stale, or bound to different content"
