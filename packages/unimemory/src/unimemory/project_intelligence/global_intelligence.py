@@ -347,10 +347,6 @@ class GlobalIntelligenceLayer:
             ORDER BY project_id ASC
             """
         ).fetchall()
-        salt_row = conn.execute(
-            "SELECT value FROM global_layer_meta WHERE key = 'digest_salt'"
-        ).fetchone()
-        salt = str(salt_row["value"]) if salt_row else "fallback"
         active_digests = sorted(str(row["contributor_digest"]) for row in policies)
         payload = {
             "patterns": [dict(row) for row in patterns],
