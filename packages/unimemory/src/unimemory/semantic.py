@@ -55,15 +55,37 @@ class SemanticGraphManager:
             )
         self.invalidate_cache()
 
-    def resolve_entities(self, seeds: list[str]) -> list[str]:
+    def resolve_entities(
+        self,
+        seeds: list[str],
+        *,
+        valid_at: str | None = None,
+        tx_at: str | None = None,
+    ) -> list[str]:
+        """Resolve exact/alias entities using current or requested temporal state.
+
+        Without temporal arguments, only current facts are considered. When a
+        time axis is supplied, the matching interval is used instead, allowing
+        historical graph queries to resolve entities that are no longer current.
         """
-        Resolves query seed strings via exact case-insensitive match against
-        entity_aliases and active subject/object entities in semantic_triplets.
-        Never uses substring matching and never falls back to unknown entities.
-        """
-        cleaned = [s.strip() for s in seeds if s and s.strip()]
+        cleaned = [seed.strip() for seed in seeds if seed and seed.strip()]
         if not cleaned:
             return []
+
+        time_clauses: list[str] = []
+        time_params: list[str] = []
+        if valid_at is not None:
+            time_clauses.append("valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)")
+            time_params.extend([valid_at, valid_at])
+        if tx_at is not None:
+            time_clauses.append(
+                "COALESCE(tx_from, valid_from) <= ? AND (tx_to IS NULL OR tx_to > ?)"
+            )
+            time_params.extend([tx_at, tx_at])
+        if not time_clauses:
+            time_clauses.append("is_current = 1")
+        time_filter = " AND ".join(time_clauses)
+
         conn = self._get_conn()
         resolved: list[str] = []
         seen: set[str] = set()
@@ -77,42 +99,43 @@ class SemanticGraphManager:
             target = alias_row["canonical_entity"] if alias_row else raw
 
             exact_rows = conn.execute(
-                """
+                f"""
                 SELECT DISTINCT subject AS entity FROM semantic_triplets
-                WHERE is_current = 1 AND LOWER(subject) = LOWER(?)
+                WHERE {time_filter} AND LOWER(subject) = LOWER(?)
                 UNION
                 SELECT DISTINCT object AS entity FROM semantic_triplets
-                WHERE is_current = 1 AND LOWER(object) = LOWER(?)
+                WHERE {time_filter} AND LOWER(object) = LOWER(?)
                 """,
-                (target, target),
+                [*time_params, target, *time_params, target],
             ).fetchall()
             found_exact = False
-            for r in exact_rows:
+            for row in exact_rows:
                 found_exact = True
-                ent = str(r["entity"])
-                if ent not in seen:
-                    seen.add(ent)
-                    resolved.append(ent)
+                entity = str(row["entity"])
+                if entity not in seen:
+                    seen.add(entity)
+                    resolved.append(entity)
 
-            # Fallback: whole-token boundary match (e.g., "Shoeb" -> "Shoeb Ahmad"), never partial substring ("Uni" -> "UniForge")
+            # Whole-token boundary fallback avoids partial matches such as
+            # "Uni" matching "UniForge".
             if not found_exact and len(target) >= 3:
                 token_pattern = re.compile(rf"\b{re.escape(target.lower())}\b")
                 like_rows = conn.execute(
-                    """
+                    f"""
                     SELECT DISTINCT subject AS entity FROM semantic_triplets
-                    WHERE is_current = 1 AND LOWER(subject) LIKE ?
+                    WHERE {time_filter} AND LOWER(subject) LIKE ?
                     UNION
                     SELECT DISTINCT object AS entity FROM semantic_triplets
-                    WHERE is_current = 1 AND LOWER(object) LIKE ?
+                    WHERE {time_filter} AND LOWER(object) LIKE ?
                     LIMIT 50
                     """,
-                    (f"%{target.lower()}%", f"%{target.lower()}%"),
+                    [*time_params, f"%{target.lower()}%", *time_params, f"%{target.lower()}%"],
                 ).fetchall()
-                for r in like_rows:
-                    ent = str(r["entity"])
-                    if token_pattern.search(ent.lower()) and ent not in seen:
-                        seen.add(ent)
-                        resolved.append(ent)
+                for row in like_rows:
+                    entity = str(row["entity"])
+                    if token_pattern.search(entity.lower()) and entity not in seen:
+                        seen.add(entity)
+                        resolved.append(entity)
 
         return resolved
 
@@ -439,7 +462,7 @@ class SemanticGraphManager:
         if max_edges < 1:
             raise ValueError("max_edges must be at least 1")
 
-        resolved = self.resolve_entities(seed_entities)
+        resolved = self.resolve_entities(seed_entities, valid_at=valid_at, tx_at=tx_at)
         if not resolved:
             return []
 
