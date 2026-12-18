@@ -723,76 +723,95 @@ class ChangeImpactEngine:
         def _find_all_cycles(adj: dict[str, list[str]]) -> list[list[str]]:
             """Return one deterministic cycle witness per cyclic SCC in O(V + E).
 
-            Enumerating every simple cycle is exponential on dense graphs and is
-            unnecessary for compatibility classification. Strongly connected
-            components preserve the safety signal while bounding the analysis.
+            Iterative Kosaraju traversal avoids Python recursion limits. Enumerating
+            every simple cycle is exponential on dense graphs and is unnecessary
+            for compatibility classification; one witness per cyclic SCC retains
+            the incompatibility signal with bounded work.
             """
             nodes = sorted(set(adj) | {v for targets in adj.values() for v in targets})
             graph = {node: sorted(set(adj.get(node, []))) for node in nodes}
-            index = 0
-            indices: dict[str, int] = {}
-            lowlinks: dict[str, int] = {}
-            stack: list[str] = []
-            on_stack: set[str] = set()
+            reverse: dict[str, list[str]] = {node: [] for node in nodes}
+            for source, targets in graph.items():
+                for target in targets:
+                    reverse[target].append(source)
+            for targets in reverse.values():
+                targets.sort()
+
+            visited: set[str] = set()
+            finish_order: list[str] = []
+            for root in nodes:
+                if root in visited:
+                    continue
+                visited.add(root)
+                stack: list[tuple[str, int]] = [(root, 0)]
+                while stack:
+                    node, offset = stack[-1]
+                    neighbors = graph.get(node, [])
+                    if offset < len(neighbors):
+                        nxt = neighbors[offset]
+                        stack[-1] = (node, offset + 1)
+                        if nxt not in visited:
+                            visited.add(nxt)
+                            stack.append((nxt, 0))
+                    else:
+                        finish_order.append(node)
+                        stack.pop()
+
             components: list[list[str]] = []
-
-            def _strong_connect(node: str) -> None:
-                nonlocal index
-                indices[node] = index
-                lowlinks[node] = index
-                index += 1
-                stack.append(node)
-                on_stack.add(node)
-
-                for nxt in graph.get(node, []):
-                    if nxt not in indices:
-                        _strong_connect(nxt)
-                        lowlinks[node] = min(lowlinks[node], lowlinks[nxt])
-                    elif nxt in on_stack:
-                        lowlinks[node] = min(lowlinks[node], indices[nxt])
-
-                if lowlinks[node] == indices[node]:
-                    component: list[str] = []
-                    while stack:
-                        member = stack.pop()
-                        on_stack.remove(member)
-                        component.append(member)
-                        if member == node:
-                            break
-                    components.append(sorted(component))
-
-            for node in nodes:
-                if node not in indices:
-                    _strong_connect(node)
+            assigned: set[str] = set()
+            for root in reversed(finish_order):
+                if root in assigned:
+                    continue
+                component: list[str] = []
+                pending = [root]
+                assigned.add(root)
+                while pending:
+                    node = pending.pop()
+                    component.append(node)
+                    for nxt in reverse.get(node, []):
+                        if nxt not in assigned:
+                            assigned.add(nxt)
+                            pending.append(nxt)
+                components.append(sorted(component))
 
             witnesses: list[list[str]] = []
             for component in components:
                 members = set(component)
-                if len(component) == 1 and component[0] not in graph.get(component[0], []):
+                if len(component) == 1:
+                    only = component[0]
+                    if only in graph.get(only, []):
+                        witnesses.append([only, only])
                     continue
 
-                path: list[str] = []
-                positions: dict[str, int] = {}
+                state: dict[str, int] = {}
+                parent: dict[str, str] = {}
                 witness: list[str] | None = None
-
-                def _find_witness(node: str) -> bool:
-                    nonlocal witness
-                    positions[node] = len(path)
-                    path.append(node)
-                    for nxt in graph.get(node, []):
-                        if nxt not in members:
+                for root in component:
+                    if state.get(root, 0):
+                        continue
+                    state[root] = 1
+                    walk: list[tuple[str, Any]] = [(root, iter(n for n in graph.get(root, []) if n in members))]
+                    while walk and witness is None:
+                        node, neighbors = walk[-1]
+                        try:
+                            nxt = next(neighbors)
+                        except StopIteration:
+                            state[node] = 2
+                            walk.pop()
                             continue
-                        if nxt in positions:
-                            witness = [*path[positions[nxt]:], nxt]
-                            return True
-                        if _find_witness(nxt):
-                            return True
-                    path.pop()
-                    positions.pop(node, None)
-                    return False
 
-                for node in component:
-                    if _find_witness(node):
+                        nxt_state = state.get(nxt, 0)
+                        if nxt_state == 0:
+                            parent[nxt] = node
+                            state[nxt] = 1
+                            walk.append((nxt, iter(n for n in graph.get(nxt, []) if n in members)))
+                        elif nxt_state == 1:
+                            chain = [node]
+                            while chain[-1] != nxt:
+                                chain.append(parent[chain[-1]])
+                            chain.reverse()
+                            witness = [*chain, nxt]
+                    if witness is not None:
                         break
                 if witness:
                     witnesses.append(witness)
