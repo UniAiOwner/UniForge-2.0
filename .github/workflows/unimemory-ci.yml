@@ -1,0 +1,46 @@
+name: UniMemory Package CI
+
+on:
+  push:
+    branches:
+      - master
+      - main
+      - "feat/**"
+    paths:
+      - "packages/unimemory/**"
+      - ".github/workflows/unimemory-ci.yml"
+  pull_request:
+    branches:
+      - master
+      - main
+    paths:
+      - "packages/unimemory/**"
+      - ".github/workflows/unimemory-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unimemory-tests:
+    runs-on: ubuntu-latest
+    env:
+      NO_COLOR: "1"
+      TERM: dumb
+      UNICORTEX_BRAIN_MEMORY_DB: /tmp/ci_unimemory_brain.db
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install UniMemory and test tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e packages/unimemory pytest ruff
+
+      - name: Ruff package gate
+        run: python -m ruff check packages/unimemory
+
+      - name: UniMemory test suite
+        run: python -m pytest packages/unimemory/tests -q
