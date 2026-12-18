@@ -700,7 +700,7 @@ The P1 audit is published at `UM_GIF_P1_SCOPE_RETRIEVAL_AUDIT.md`.
 
 **Remaining P1 blockers:** the retrieval API still treats the supplied SQLite connection as its scope authority rather than requiring an explicit registry-backed scope contract; bounded typed-neighborhood retrieval does not expose a completeness/truncation status; temporal PPR remains unsupported and must not be implied. Do not mark P1 complete.
 
-**Verification:** commit `e041b0a09cfbed2e66ef6b06b25a802793c94be8` passed package critical Ruff and **150 UniMemory tests** on run `50379156581`. Subsequent cache fingerprint and reopened-connection test commits require a fresh exact-head CI run.
+**Verification:** commit `0eb811891bdfe381cddfdd8798b5fe7a67ada78d` passed package critical Ruff and **151 UniMemory tests in 5.88s** on run `50384241776`, including main/WAL fingerprint and reopened-connection coverage. The monorepo root job was still running at the last check; P1 is not complete because explicit scope-bound retrieval and completeness-aware truncation remain open.
 
 
 ### 12.11 P2.4 upstream source-consent integration — implementation checkpoint
