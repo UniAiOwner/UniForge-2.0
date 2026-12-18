@@ -94,6 +94,13 @@ jobs:
       - name: Ruff UniMemory critical syntax and undefined-name gate
         run: python -m ruff check --select E9,F63,F7,F82 packages/unimemory
 
+      - name: Ruff changed UniMemory implementation and regression tests
+        run: |
+          python -m ruff check \
+            packages/unimemory/src/unimemory/db.py \
+            packages/unimemory/src/unimemory/semantic.py \
+            packages/unimemory/tests/test_phase2_retrieval_bitemporal.py
+
       - name: Run UniMemory test suite
         run: python -m pytest packages/unimemory/tests -q
 
