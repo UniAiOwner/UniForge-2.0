@@ -2,7 +2,7 @@
 
 **Plan ID:** UM-GIF-BL-01  
 **Version:** 1.0.0  
-**Status:** BL-M0 contracts, BL-M1 metric library and BL-M2 synthetic-only deterministic runner implemented. Package CI passed 138 tests on implementation commit `6b1071e`; subsequent docs-only checkpoint pending CI. Dataset ingestion and aggregate evaluation remain gated.  
+**Status:** BL-M0 contracts, BL-M1 metric library and BL-M2 synthetic-only deterministic runner, snapshot validation and atomic result store implemented. Package CI passed 147 tests on commit `98fc51c`. Dataset ingestion and aggregate evaluation remain gated.  
 **Parent:** `packages/unimemory` / UM-GIF-01  
 **Working branch:** `feat/um-gif-01-repo-fit-readme`
 
@@ -174,11 +174,13 @@ The runner is read-only. It receives immutable snapshot and dataset references a
 - [x] Deterministic candidate ordering and macro metric calculation.
 - [x] Per-query failure isolation and safe warning redaction.
 - [x] Latency p50/p95/p99 recording.
-- [ ] Read-only snapshot loader integration.
-- [ ] Atomic result artifact writer and reload/digest validation.
+- [x] Read-only snapshot loader integration with digest, scope and COMPLETE-status validation.
+- [x] Atomic result artifact writer and reload/digest validation.
+- [x] Symlink rejection for snapshot and result artifacts.
+- [x] Adversarial split, sample-count, duplicate-output, missing-snapshot and digest-mismatch tests.
 - [ ] Hard timeout, worker isolation and memory limits.
 
-**Current evidence:** 138 UniMemory tests passed and package critical Ruff passed on commit `6b1071e`. Repeated synthetic runs reproduce identical rankings and metrics; latency values are measurements and are not expected to be identical.
+**Current evidence:** 147 UniMemory tests passed and package critical Ruff passed on commit `98fc51c` (run `50372886810`). Repeated synthetic runs reproduce identical rankings and quality metrics; latency values are measurements and are not expected to be identical.
 
 **Exit:** repeated run over frozen inputs yields identical rankings and quality metrics; result artifacts are atomically published and validated; source access remains read-only; worker timeout/isolation requirements are met before optional/untrusted engines are allowed.
 
@@ -292,3 +294,12 @@ Current tests use synthetic data under a single declared PROJECT scope. No real 
 The initial runner is deliberately a synchronous in-process baseline harness, not a sandbox. Its adapter protocol receives only the opaque snapshot ID and typed scope; it does not receive a SQLite connection or source DB path. It currently enforces `synthetic_only=True` and `ScopeKind.PROJECT`, so it cannot execute global or approved-aggregate datasets.
 
 Before broadening the runner beyond synthetic fixtures, complete snapshot-store integration, atomic result artifacts, query-level adversarial tests, hard timeouts and isolated worker execution. A model adapter must not be loaded into the core UniMemory process merely because it implements the protocol.
+
+
+### 14. BL-M2 verified artifact lifecycle
+
+The runner now requires a `GraphSnapshotStore` and validates the loaded snapshot ID, content digest, scope and COMPLETE status before invoking an adapter. Missing or altered snapshots fail closed.
+
+`BenchmarkArtifactStore` writes result envelopes to a separate directory using a same-directory temporary file, file fsync, atomic rename and directory fsync. Artifact identity is the SHA-256 digest of the validated result record. Reload validates the envelope schema, artifact ID, Pydantic contract and content digest. Symlinked result artifacts are rejected.
+
+The runner remains a synchronous, in-process harness for synthetic single-project fixtures. Do not load untrusted model code or permit production datasets until process isolation, hard timeouts, resource limits and dataset consent/retention controls are implemented.
