@@ -3,7 +3,7 @@
 **Status:** Source audit reconciled with semantic/performance fixes and P2.1 contract implementation  
 **Working branch:** `feat/um-gif-01-repo-fit-readme`  
 **Baseline audited:** `master` @ `c604e47786ec382a3bbe70e00bd069484b791920`  
-**Verified implementation checkpoint:** `ad36f81d0bc651fad0c6a45de8e47c70a009ed21`  
+**Verified implementation checkpoint:** `3287c054dccbfe502df494a6c8e86931752eea7c`  
 **Decision:** Integrate Uni-GIF as an optional, read-only intelligence layer over existing UniMemory/UM-PIE/UPIS foundations. Do not create a parallel memory substrate.
 
 ## 1. Executive decision
@@ -111,9 +111,9 @@ Do not move existing modules in the first release. Begin with contracts and read
 
 ## 7. CI evidence and current status
 
-Latest workflow run: [50365678874](https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50365678874)
+Latest workflow run: [50366037376](https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50366037376)
 
-**UniMemory package job:** PASS — 102 passed in 3.93s. This includes graph contract validation, snapshot digest integrity, physical project DB isolation, temporal projection, read-only source and bounded output tests. Critical Ruff and changed-file Ruff gates also passed.
+**UniMemory package job:** PASS — 105 passed in 4.64s. This includes graph contract validation, snapshot digest integrity, physical project DB isolation, temporal projection, read-only source, bounded output, atomic snapshot publish/load, corruption detection and scope-confined retention tests. Critical Ruff and changed-file Ruff gates also passed.
 
 **Monorepo job:** FAILED — 466 passed, 9 failed, 6 skipped. Failures are in UniExec sandbox/timeouts, UniSkill symlink handling and SQLite concurrent initialization, UI Designer build-gate expectation, dialogue orchestration and MCP bridge integration. These are outside UniMemory and are tracked separately.
 
@@ -148,6 +148,7 @@ Critical Ruff gate and full Ruff on changed files passed in this run.
 | P2.1 graph contracts | Implemented; CI verification pending | Contract tests and Ruff | 
 | P2.2 GLOBAL/PROJECT read-only projection builder | PASS | 102/102 tests, run 50365678874 |
 | P2.2 raw aggregate graph union rejection | PASS | Builder fails closed; contract tests |
+| P2.3 atomic snapshot store | PASS | 105/105 tests, run 50366037376 |
 | P2.2 sanitized GlobalIntelligence aggregate adapter | Not started; gated | Active-consent + threshold-approved source validation |
 | Engine registry/model adapters | Not started; blocked by P2/P3 | Approved experiments |
 
