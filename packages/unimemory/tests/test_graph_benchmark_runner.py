@@ -211,3 +211,54 @@ def test_query_requires_non_empty_relevant_ground_truth() -> None:
             query_text="synthetic",
             relevance_by_candidate={"m1": 0},
         )
+
+
+
+def test_runner_marks_all_duplicate_candidate_queries_as_failed() -> None:
+    dataset, split, manifest, queries = _fixtures()
+
+    @dataclass
+    class DuplicateAdapter:
+        engine_id: str = "fake-retriever"
+        engine_version: str = "1.0"
+
+        def retrieve(self, query_text, *, snapshot_id, scope, top_k, seed):
+            return (
+                CandidateScore(candidate_id="duplicate", score=0.9),
+                CandidateScore(candidate_id="duplicate", score=0.8),
+            )
+
+    result = BenchmarkRunner().run(
+        dataset=dataset,
+        split=split,
+        manifest=manifest,
+        queries=queries,
+        adapter=DuplicateAdapter(),
+    )
+    assert result.status == BenchmarkRunStatus.FAILED
+    assert result.completed_query_count == 0
+    assert result.failed_query_count == 2
+    assert len(result.warnings) == 2
+
+
+def test_runner_rejects_split_digest_and_sample_count_tampering() -> None:
+    dataset, split, manifest, queries = _fixtures()
+    bad_digest_dataset = dataset.model_copy(update={"split_manifest_digest": _digest("e")})
+    with pytest.raises(ValueError, match="split manifest digest"):
+        BenchmarkRunner().run(
+            dataset=bad_digest_dataset,
+            split=split,
+            manifest=manifest,
+            queries=queries,
+            adapter=FakeAdapter(),
+        )
+
+    bad_count_dataset = dataset.model_copy(update={"sample_count": 99})
+    with pytest.raises(ValueError, match="sample_count"):
+        BenchmarkRunner().run(
+            dataset=bad_count_dataset,
+            split=split,
+            manifest=manifest,
+            queries=queries,
+            adapter=FakeAdapter(),
+        )
