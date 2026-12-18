@@ -76,6 +76,7 @@ def test_projection_respects_bitemporal_point_in_time_filters(tmp_path: Path) ->
             """,
             ("2025-06-01T00:00:00Z", "2025-07-01T00:00:00Z", old.fact_id),
         )
+        engine.conn.commit()
         engine.semantic.add_fact(
             "Architecture",
             "USES_ENGINE",
