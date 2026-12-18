@@ -1972,3 +1972,71 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-19 — Antigravity App Optimization (MCP App UI & Plugin)
+
+### 🚀 Major Achievements:
+- Fixed stale `PYTHONPATH` in `~/.gemini/config/mcp_config.json` for `unigov-sovereign-mcp` to point to `UniForge/src` and `UniForge/packages/*/src`.
+- Implemented `src/uniforge/mcp_server.py` and `uniforge mcp-serve` CLI command exposing 11 tools (`uniforge_dashboard`, `uniforge_activate`, `uniforge_doctor`, `uniforge_unireview`, `uniforge_resume`, `uniforge_web_audit`, `uniforge_design_audit`, plus 4 `visibility: ["app"]` action/drill-down tools).
+- Built SEP-1865 MCP App UI (`ui://uniforge/dashboard`, `text/html;profile=mcp-app`) in `src/uniforge/mcp_app_assets/dashboard.ts` bundled into self-contained `dashboard.html` using `@modelcontextprotocol/ext-apps` SDK with `aux_pane` and `global` entrypoints and `< 1 MiB` trajectory cap pagination.
+- Packaged native Antigravity plugin at `~/.gemini/config/plugins/uniforge/` (`plugin.json`, `mcp_config.json`, `rules/uniforge-app-ui.md`).
+- Fixed YAML frontmatter across 16 skills in `~/.agents/skills/` (`212/212` valid YAML).
+
+### 🧪 Verification:
+- `pytest tests/test_uniforge_mcp_app.py -q`: `3 passed in 1.50s` (JSON-RPC handshake, `_meta.ui` entrypoints, `visibility: ["app"]`, `ui://uniforge/dashboard` HTML, `{}` empty-args contract).
+- `/home/uniai/.gemini/antigravity/bin/uniforge mcp-serve` stdio handshake: `11` tools & `ui://uniforge/dashboard` resource verified.
+- `uniforge doctor --json`: `20/20` diagnostic pillars passed.
+- `uniforge unireview src/uniforge/mcp_server.py --json`: `0` findings (`8.0/10` per-file cap without `--test-cmd`).
+
+### 📌 Current State:
+- UniForge is optimized for both Antigravity CLI and Antigravity App (MCP App side pane + global sidebar + plugin).
+
+### 📝 Next Steps:
+- Open `UniForge` from Antigravity App's side pane (`+` menu) or sidebar to visually verify live iframe rendering and host theme alignment.
+
+---
+*Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-19 — Continuous Auto-Start & Active-Workspace Daemon
+
+### 🚀 Major Achievements:
+- Added Antigravity lifecycle hooks in `~/.gemini/config/plugins/uniforge/hooks.json` (`SessionStart` -> `scripts/session_boot.py`, `PostToolUse` -> `scripts/post_edit_guard.py`) to auto-bind `~/.uniforge/active_workspace`, auto-activate, and run resume check on session load across CLI & App.
+- Updated `src/uniforge/mcp_server.py` (`_resolve_ws`) to fall back to `~/.uniforge/active_workspace` when launched with `{}` from the App sidebar/`+` menu.
+- Implemented `src/uniforge/daemon.py` (`uniforge watch-active`) and updated `~/.config/systemd/user/unigov-watcher.service` (`Restart=always`) so continuous governance follows whichever project is currently active.
+
+### 🧪 Verification:
+- `systemctl --user is-active unigov-watcher.service`: `active (running)` (`uniforge watch-active --interval 30`).
+- `session_boot.py` & `post_edit_guard.py` stdin/stdout smoke test: `{}` returned, `~/.uniforge/active_workspace` updated.
+- `pytest tests/test_uniforge_mcp_app.py -q`: `3 passed in 1.49s`.
+- `uniforge unireview src/uniforge/daemon.py --json`: `0` findings (`8.0/10` per-file cap without `--test-cmd`).
+- `uniforge doctor --json`: `20/20` passed.
+
+---
+*Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-19 — Advanced Control Panel (Live Task Queue & Task Lifecycle Actions)
+
+### 🚀 Major Achievements:
+- Upgraded `src/uniforge/mcp_server.py` (`14` tools total) with live `active_tasks` (`IN_PROGRESS`, `READY`, `PENDING`, `BLOCKED`) and `recent_completed` queries from `.unigov/state.db`, plus `app_start_task`, `app_verify_task`, and `app_start_next_task` (`visibility: ["app"]`).
+- Fixed `_doctor_summary()` in `src/uniforge/mcp_server.py` to resolve `suite_root` dynamically so MCP `uniforge_doctor` reports `20/20` cleanly regardless of process `cwd`.
+- Upgraded `src/uniforge/mcp_app_assets/dashboard.ts` -> `dashboard.html` (`236,578` bytes) with a 5-column DAG bar, Live Task Queue (`Start`, `Verify`, `Work in Chat` via `app.sendMessage`), `Start Next Ready` action, and Recent Completed history.
+
+### 🧪 Verification:
+- `pytest tests/test_uniforge_mcp_app.py -q`: `3 passed in 1.44s`.
+- `uniforge unireview src/uniforge/mcp_server.py --json`: `0` findings (`8.0/10` per-file cap without `--test-cmd`).
+
+---
+*Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-19 — UniForge Dashboard v2.2 (Auto-Refresh, Plan Ingest, Checkpoint/Drift & FileView)
+
+### 🚀 Major Achievements:
+- Added `git_status` and `checkpoint` (`analyze_and_resume`) telemetry to `uniforge_dashboard`, plus `app_ingest_plan` (`unigov ingest --auto-approve`) and `only_issues`/`query` filtering in `app_get_unireview_details` (`15` total MCP tools).
+- Upgraded `dashboard.ts` -> `dashboard.html` (`593,632` bytes) with `Live 8s` auto-refresh toggle, Checkpoint & Drift card, In-UI Plan Ingest bar, UniReview `Issues only` + path filter, and click-to-open file in Antigravity side pane (`com.google.antigravity/toggle-aux-pane`).
+
+### 🧪 Verification:
+- `pytest tests/test_uniforge_mcp_app.py -q`: `3 passed in 1.44s`.
+- `uniforge unireview src/uniforge/mcp_server.py --json`: `0` findings (`8.0/10` per-file cap without `--test-cmd`).
+
+---
+*Signed by: Shoeb Ahmad*

@@ -1143,5 +1143,23 @@ def acf_status_cmd(
     console.print_json(data=list_uniacf_objectives(project))
 
 
+@app.command(name="mcp-serve")
+def mcp_serve_cmd() -> None:
+    """Start the UniForge stdio MCP & SEP-1865 MCP App server for Antigravity App."""
+    from uniforge.mcp_server import run_mcp_server
+
+    run_mcp_server()
+
+
+@app.command(name="watch-active")
+def watch_active_cmd(
+    interval: int = typer.Option(30, "--interval", help="Watcher scan interval in seconds"),
+) -> None:
+    """Run continuous governance watcher following ~/.uniforge/active_workspace."""
+    from uniforge.daemon import run_active_watcher
+
+    run_active_watcher(interval=interval)
+
+
 if __name__ == "__main__":
     app()
