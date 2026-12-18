@@ -66,6 +66,8 @@ class CandidateScore(ContractModel):
 
     @model_validator(mode="after")
     def validate_score(self) -> "CandidateScore":
+        if not self.candidate_id.strip():
+            raise ValueError("candidate ID must be non-empty")
         if not math.isfinite(self.score):
             raise ValueError("candidate score must be finite")
         return self
