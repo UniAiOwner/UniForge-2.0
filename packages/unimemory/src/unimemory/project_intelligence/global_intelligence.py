@@ -578,6 +578,12 @@ class GlobalIntelligenceLayer:
             ).fetchone()
         if not row:
             return False
+        required_columns = {
+            "governance_approval_request_id", "governance_operation_id",
+            "credential_sha256", "key_id", "actor_id",
+        }
+        if not required_columns.issubset(row.keys()):
+            return False
         if (
             str(row["aggregate_id"]) != aggregate_id
             or str(row["source_revision"]) != source_revision
