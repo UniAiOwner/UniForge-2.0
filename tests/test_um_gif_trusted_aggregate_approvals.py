@@ -27,6 +27,8 @@ from unigov.aggregate_approvals import (
     finalize_global_contribution_approval,
     request_project_sharing_authorization,
     request_global_contribution_approval,
+    finalize_project_sharing_withdrawal,
+    request_project_sharing_withdrawal,
 )
 from unimemory.graph_intelligence.projection.builder import GraphProjectionBuilder
 from unimemory.project_intelligence.global_intelligence import GlobalGovernanceError
@@ -248,3 +250,33 @@ def test_aggregate_revocation_requires_separate_unigov_approval(tmp_path: Path) 
             approval_reference=approval_reference,
             governance_db_path=env["db_path"],
         )
+
+
+
+def test_project_sharing_withdrawal_requires_a_separate_unigov_decision(tmp_path: Path) -> None:
+    env = _trusted_operator(tmp_path)
+    registry = ProjectRegistry(tmp_path / "storage")
+    registry.register_project("consenting-project", tmp_path / "project-root")
+    layer = registry.get_global_intelligence(min_contributors=1)
+
+    consent = request_project_sharing_authorization(
+        env["db_path"], layer, project_id="consenting-project"
+    )
+    _mint_and_record(env, consent)
+    finalize_project_sharing_authorization(
+        env["db_path"], layer,
+        project_id="consenting-project",
+        approval_request_id=consent["approval_request_id"],
+    )
+    assert layer.get_sharing_policy("consenting-project").authorized is True
+
+    withdrawal = request_project_sharing_withdrawal(
+        env["db_path"], layer, project_id="consenting-project"
+    )
+    _mint_and_record(env, withdrawal)
+    finalize_project_sharing_withdrawal(
+        env["db_path"], layer,
+        project_id="consenting-project",
+        approval_request_id=withdrawal["approval_request_id"],
+    )
+    assert layer.get_sharing_policy("consenting-project").authorized is False
