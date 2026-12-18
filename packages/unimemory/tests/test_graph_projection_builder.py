@@ -119,5 +119,4 @@ def test_raw_approved_aggregate_graph_union_is_not_supported() -> None:
             None,
             aggregate_id="untrusted",
             approval_reference="unverified",
-            approval_verifier=lambda aggregate_id, reference: True,
         )
