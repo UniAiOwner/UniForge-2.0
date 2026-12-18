@@ -162,7 +162,8 @@ def test_aggregate_approval_requires_human_actor_and_current_revision(tmp_path: 
     layer = writer.get_global_intelligence(min_contributors=3)
     revision = layer.get_aggregate_source_revision()
     governance_db = tmp_path / "unigov-state.db"
-    _create_governance_db(governance_db)
+    if not governance_db.exists():
+        _create_governance_db(governance_db)
 
     with pytest.raises(TypeError):
         layer.approve_aggregate_projection(
@@ -191,7 +192,8 @@ def test_aggregate_projection_requires_authoritative_approval_and_honors_revocat
     reader = ProjectRegistry(writer.storage_root, read_only=True)
     layer = reader.get_global_intelligence(min_contributors=3)
     governance_db = tmp_path / "unigov-state.db"
-    _create_governance_db(governance_db)
+    if not governance_db.exists():
+        _create_governance_db(governance_db)
 
     with pytest.raises(GlobalGovernanceError, match="missing, revoked, stale"):
         GraphProjectionBuilder.build_approved_aggregate(
