@@ -226,6 +226,7 @@ def test_semantic_predicate_policy_rejects_unknown_cardinality(tmp_path: Path):
     finally:
         conn.close()
 
+
 def test_typed_graph_neighborhood_preserves_direction_and_provenance(tmp_path: Path):
     conn = init_db(tmp_path / "typed_neighborhood.db")
     try:
