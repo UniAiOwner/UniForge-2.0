@@ -784,6 +784,7 @@ class GlobalIntelligenceLayer:
             and str(row["credential_sha256"]) == provenance["credential_sha256"]
             and str(row["key_id"]) == provenance["key_id"]
             and str(row["actor_id"]) == provenance["actor_id"]
+            and self._verify_active_source_provenance(governance_db_path)
         )
 
     def _contributor_digest(self, project_id: str) -> str:
@@ -1381,32 +1382,60 @@ class GlobalIntelligenceLayer:
             ).fetchone()
         return self._row_to_contrib(updated)
 
-    def query_global_patterns(self, *, category: str | None = None, query: str = "") -> list[GlobalPatternRecord]:
-        """Return ONLY privacy-safe, approved patterns meeting min_contributors threshold (never exposes contributor identities)."""
+    def query_global_patterns(
+        self,
+        *,
+        category: str | None = None,
+        query: str = "",
+        governance_db_path: Path | str | None = None,
+    ) -> list[GlobalPatternRecord]:
+        """Return patterns only when every active source consent and contribution has live UniGov provenance."""
+        if governance_db_path is None or not self._verify_active_source_provenance(governance_db_path):
+            return []
         with self._connect() as conn:
-            sql = "SELECT * FROM global_architectural_patterns WHERE status IN ('APPROVED','INDEXED') AND contributor_count >= ?"
-            params: list[Any] = [self.min_contributors]
+            sql = """
+                SELECT p.*,
+                       count(DISTINCT c.contributor_digest) AS verified_contributor_count
+                FROM global_architectural_patterns AS p
+                JOIN global_intelligence_contributions AS c
+                  ON c.pattern_key = p.pattern_key
+                JOIN global_sharing_policies AS s
+                  ON s.contributor_digest = c.contributor_digest
+                WHERE p.status IN ('APPROVED','INDEXED')
+                  AND c.lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                  AND c.governance_approval_request_id != ''
+                  AND c.credential_sha256 != ''
+                  AND s.authorized = 1 AND s.withdrawn_at = ''
+                  AND s.governance_approval_request_id != ''
+                  AND s.credential_sha256 != ''
+            """
+            params: list[Any] = []
             if category:
-                sql += " AND category = ?"
+                sql += " AND p.category = ?"
                 params.append(category.strip().upper())
-            sql += " ORDER BY contributor_count DESC, title ASC"
+            sql += """
+                GROUP BY p.pattern_key
+                HAVING count(DISTINCT c.contributor_digest) >= ?
+                ORDER BY verified_contributor_count DESC, p.title ASC
+            """
+            params.append(self.min_contributors)
             rows = conn.execute(sql, tuple(params)).fetchall()
 
         q_low = query.strip().lower()
         results: list[GlobalPatternRecord] = []
-        for r in rows:
-            if q_low and q_low not in str(r["title"]).lower() and q_low not in str(r["description"]).lower():
+        for row in rows:
+            if q_low and q_low not in str(row["title"]).lower() and q_low not in str(row["description"]).lower():
                 continue
             results.append(
                 GlobalPatternRecord(
-                    pattern_key=str(r["pattern_key"]),
-                    category=str(r["category"]),
-                    title=str(r["title"]),
-                    description=str(r["description"]),
-                    contributor_count=int(r["contributor_count"]),
-                    min_required_contributors=int(r["min_required_contributors"]),
-                    status=str(r["status"]),
-                    updated_at=str(r["updated_at"]),
+                    pattern_key=str(row["pattern_key"]),
+                    category=str(row["category"]),
+                    title=str(row["title"]),
+                    description=str(row["description"]),
+                    contributor_count=int(row["verified_contributor_count"]),
+                    min_required_contributors=int(row["min_required_contributors"]),
+                    status=str(row["status"]),
+                    updated_at=str(row["updated_at"]),
                 )
             )
         return results
