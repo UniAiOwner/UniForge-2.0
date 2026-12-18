@@ -617,7 +617,7 @@ The CI workflow has been adjusted to preserve the package-wide critical Ruff gat
 - No aggregate approval is treated as trusted until signature verification and key-to-principal authorization are enforced.
 - No automatic promotion of prediction candidates.
 - No Android/Poco F1 performance claims without device measurements.
-- No merge, PR, or master update without explicit user authorization.
+- No merge into master, PR, or master update without explicit user authorization. A master-to-feature synchronization may be performed to reconcile upstream changes; it must not mutate master.
 
 
 ### 12.6 Benchmark implementation checkpoint — 2026-12-19
@@ -653,3 +653,13 @@ The first executable Benchmark Lab slice is now implemented under `src/unimemory
 - [ ] Enforced CPU/memory limits for optional model workers.
 
 **Current state:** BL-M0 through BL-M2 core is implemented and the exact current package CI run passes 147 tests. BL-M2 is not certified for untrusted or resource-intensive model adapters until the remaining isolation/resource controls are implemented.
+
+
+### 12.8 Upstream design-baseline synchronization
+
+- Master advanced to `d3a4336265fc184ebf5fbe41afea2f283e63acbe` with the commit `docs(unimemory): define deterministic graph benchmark lab`.
+- Its additional benchmark acceptance criteria were reconciled into `UM_GIF_BENCHMARK_LAB_PLAN.md`.
+- The master commit was merged **into this feature branch only** using merge commit `c6838ae1429e2481003a03e218da70d43abbb8f9`.
+- Compare status after synchronization: feature branch is 124 commits ahead and 0 behind master.
+- Master ref remains `d3a4336265fc184ebf5fbe41afea2f283e63acbe`; no commit was pushed to master.
+- CI for the merge commit is running; package status must be checked before treating the synchronized head as verified.
