@@ -44,9 +44,14 @@ class BenchmarkQuery(ContractModel):
 
     @model_validator(mode="after")
     def validate_relevance(self) -> "BenchmarkQuery":
+        if not self.query_id.strip() or not self.query_text.strip():
+            raise ValueError("query ID and query text must be non-empty")
         if any(not key.strip() for key in self.relevance_by_candidate):
             raise ValueError("relevance candidate IDs must be non-empty")
-        if any(isinstance(value, bool) or not 0 <= value <= 3 for value in self.relevance_by_candidate.values()):
+        if any(
+            not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 3
+            for value in self.relevance_by_candidate.values()
+        ):
             raise ValueError("relevance grades must be integers between 0 and 3")
         if not any(value > 0 for value in self.relevance_by_candidate.values()):
             raise ValueError("each benchmark query must have at least one relevant candidate")
