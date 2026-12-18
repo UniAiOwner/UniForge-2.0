@@ -160,8 +160,15 @@ def test_runner_rejects_non_synthetic_and_aggregate_scope_datasets() -> None:
         aggregate_id="aggregate-1",
         approval_reference="approval-1",
     )
-    with pytest.raises(ValidationError):
-        dataset.model_copy(update={"scope": aggregate_scope})
+    aggregate_dataset = dataset.model_copy(update={"scope": aggregate_scope})
+    with pytest.raises(PermissionError, match="one explicit PROJECT scope"):
+        BenchmarkRunner().run(
+            dataset=aggregate_dataset,
+            split=split,
+            manifest=manifest,
+            queries=queries,
+            adapter=FakeAdapter(),
+        )
 
 
 def test_runner_rejects_manifest_or_test_split_mismatch_before_execution() -> None:
