@@ -4,7 +4,7 @@
 **Working branch:** `feat/um-gif-01-repo-fit-readme`  
 **Parent:** UniForge 2.0 / `packages/unimemory`  
 **Baseline audited:** `master` @ `c604e47786ec382a3bbe70e00bd069484b791920`  
-**Current implementation checkpoint:** `7e4fb1538a940e25feee29e458f837b455f2f7cc` (CI run 50354512234)
+**Latest verified checkpoint:** `aecfa1d05121759af54b482afcb35a3595b8ca97` (UniMemory CI run 50360546464; P2.1 contract commits follow)
 
 ---
 
@@ -21,7 +21,7 @@ GIF is not a new memory database, not a second ingestion pipeline, and not a mod
 - Uni-GIF owns disposable graph projections, engine orchestration, prediction candidates and benchmark evidence.
 - UniVerify/UniGov and existing approval controls govern downstream use.
 
-**Current decision:** continue P0/P1 hardening. Do not integrate NeoGFM/PyKEEN or other model runtimes into the core package until graph correctness, project isolation, projection reproducibility and benchmark controls pass.
+**Current decision:** UniMemory semantic regression, benchmark and lint gates are green. P2.1 versioned contracts are being established; do not build/publish projections or integrate model runtimes until scope-isolation and source-read-only gates pass.
 
 ## 1. Mission outcomes
 
@@ -207,10 +207,14 @@ Exit gate:
 - Performance budgets are met on declared fixtures, or a separately approved, evidence-backed budget is recorded.
 - Migration tested against fresh DB and representative v10 DB.
 
-**Status:** first slice implemented (schema v11, policy API, typed neighborhood, temporal resolution and tests). **Not complete:** latest package CI failed 2 tests; see §11.
+**Status:** semantic compatibility and performance slices are implemented. CI run 50360546464 passed all 90 UniMemory tests and both Ruff gates. Full P1 remains OPEN only for scope-aware retrieval/cache boundary and adversarial isolation proof; see §11.
 
 ### P2 — Read-only graph projection and snapshot lifecycle
 **Objective:** materialize a deterministic, disposable graph view.
+
+**P2.1 status:** initial versioned contracts, explicit GLOBAL/PROJECT/APPROVED_AGGREGATE scope shapes, temporal selectors, provenance-bearing nodes/edges, deterministic identity and content-digest helpers are implemented on the feature branch. Contract tests are now in CI.
+
+**P2.2 gate:** projection builder remains blocked until scope-isolation tests prove that a project snapshot cannot read another project's facts and approved aggregates cannot be formed without explicit approval.
 
 Deliverables:
 - Versioned projection schema and validation.
@@ -396,10 +400,10 @@ The previously discussed Poco F1 8GB RAM target is a constrained deployment targ
 
 | ID | Risk / defect | Severity | Mitigation / closure evidence |
 |---|---|---|---|
-| GIF-R01 | Legacy functional predicate behavior changed by MULTI default | High | Inventory call sites; explicitly seed legacy functional predicates; compatibility tests |
+| GIF-R01 | Legacy functional predicate behavior changed by MULTI default | High | Resolved for `uses_memory_architecture` by v12 migration and passing compatibility suite; continue call-site inventory |
 | GIF-R02 | Typed traversal lacks complete project policy until scope contract lands | Critical | P1.4 scope-aware traversal and adversarial tests before P2 |
 | GIF-R03 | Existing PPR is undirected/lossy | High | Keep it as baseline only; typed projection path |
-| GIF-R04 | Architecture simulation performance regression | High | Profile and optimize; preserve performance test assertion |
+| GIF-R04 | Architecture simulation performance regression | High | SCC cycle analysis optimized; synthetic benchmark now passes in UniMemory CI; retain performance regression gate |
 | GIF-R05 | BM25/PPR/model score scales incomparable | High | Keep separate dimensions; calibrate only on labelled holdout |
 | GIF-R06 | ASCII-centric tokenizer excludes Hindi/Devanagari | Medium | Separate multilingual retrieval benchmark |
 | GIF-R07 | Optional ML frameworks destabilize core environment | High | Isolated workers and pinned manifests |
@@ -420,7 +424,14 @@ The previously discussed Poco F1 8GB RAM target is a constrained deployment targ
 - Regression tests added for cardinality, direction, provenance and historical resolution.
 - Package README, repository-fit audit and master plan updated on feature branch.
 
-### CI run 50354512234 — 18 Dec 2026
+### Latest CI run 50360546464 — 18 Dec 2026
+**UniMemory package job:** PASS — 90 passed in 4.84s. Critical Ruff, changed-file Ruff and complete package test suite all passed. This includes the legacy semantic cardinality regression and synthetic graph performance benchmark.
+
+**Monorepo job:** FAILED — 466 passed, 9 failed, 6 skipped. Failures are in UniExec sandbox/timeouts, UniSkill broken-symlink detection, UniSkill SQLite concurrent initialization, UI Designer build-gate expectation, dialogue orchestration and MCP bridge integration. These are outside the UniMemory package and remain separately tracked.
+
+Exact run: https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50360546464
+
+### Historical CI run 50354512234 — 18 Dec 2026
 **UniMemory package job:** FAILED — 88 passed, 2 failed.
 1. `test_semantic_graph_and_bitemporal_evolution`: legacy `uses_memory_architecture` predicate expected replacement/retirement; explicit policy classification is missing.
 2. `test_p5_synthetic_graph_performance_benchmarks`: `simulate_architecture_change` took 54,591 ms against a 2,000 ms assertion.
@@ -437,8 +448,9 @@ The previously discussed Poco F1 8GB RAM target is a constrained deployment targ
 3. Profile `simulate_architecture_change` using the synthetic benchmark; identify repeated scans, query shape and graph traversal complexity.
 4. Optimize the algorithm/query plan and add a focused regression/performance test; do not relax the existing 2-second target without measured justification and explicit approval.
 5. Run focused failing tests locally/CI, then full UniMemory package suite.
-6. Add project-scope contract and adversarial isolation tests before building the projection layer.
-7. Reconcile README/audit/plan status only after CI evidence is current.
+6. Complete P1 scope-aware traversal/cache isolation review and adversarial tests.
+7. Verify P2.1 contract CI; then implement P2.2 read-only projection builder with source DB immutability tests.
+8. Keep unrelated monorepo failures in a separate UniForge stabilization workstream.
 
 ## 12. Decision log
 
@@ -470,4 +482,4 @@ The previously discussed Poco F1 8GB RAM target is a constrained deployment targ
 - [UniMemory 2.0 DAG Spec — historical](../UNIMEMORY_2_0_DAG_SPEC.md)
 - [UniMemory 2.0 Master Blueprint — historical/reconciled](../UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
 
-**Current release gate:** P1 remains OPEN. P2 projection work is blocked until P1 semantic correctness, scope policy and package tests are green.
+**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts are implemented and under CI verification; P2.2 projection builder and all model runtimes remain blocked until adversarial scope-isolation and read-only source tests pass.
