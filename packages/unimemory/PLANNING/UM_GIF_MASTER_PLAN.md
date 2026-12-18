@@ -476,7 +476,7 @@ Implementation commits:
 - Approval scope binding and adapter wiring: `0c98a10dfb7466042fb424e20844d3877095aa76`
 - Consent-scoped revision refinement: `66de2d3271e679cdf8177ea94e7a6f37b95ec210`
 
-**Verification:** GitHub Actions run `50368675739` was observed running the UniMemory package and monorepo jobs. No passing result is recorded here yet. Do not mark P2.4 complete until the package CI gate passes and the real UPIS verifier is integrated and tested.
+**Verification:** GitHub Actions run `50368866531` — UniMemory package job PASS. Critical Ruff and changed-file Ruff gates passed; full UniMemory suite: **109 passed in 4.27s**. The first run (`50368675739`) exposed one stale no-argument API test; that test was updated to assert fail-closed behavior under the new contract. The monorepo job was still running at this checkpoint. Do not mark P2.4 complete until the real UPIS approval-store verifier is integrated and tested.
 
 ## 12. Decision log
 
@@ -508,4 +508,4 @@ Implementation commits:
 - [UniMemory 2.0 DAG Spec — historical](../UNIMEMORY_2_0_DAG_SPEC.md)
 - [UniMemory 2.0 Master Blueprint — historical/reconciled](../UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
 
-**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts, P2.2 GLOBAL/PROJECT read-only builder and P2.3 atomic snapshot store pass 105/105 UniMemory tests. P2.4 aggregate adapter implementation is present but not complete: CI verification and authoritative UPIS approval-store integration remain open. Model runtimes remain blocked.
+**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts, P2.2 GLOBAL/PROJECT read-only builder and P2.3 atomic snapshot store pass 105/105 UniMemory tests. P2.4 aggregate adapter implementation and package CI are green (109/109); authoritative UPIS approval-store integration remains open, so P2.4 is not complete. Model runtimes remain blocked.
