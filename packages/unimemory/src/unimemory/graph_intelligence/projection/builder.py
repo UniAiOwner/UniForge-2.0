@@ -82,10 +82,26 @@ class GraphProjectionBuilder:
         )
 
     @classmethod
-    def build_approved_aggregate(cls, *_args: Any, **_kwargs: Any) -> GraphProjection:
-        raise NotImplementedError(
-            "Raw project graph aggregation is prohibited. An aggregate adapter must read only "
-            "sanitized, threshold-approved GlobalIntelligence records and validate active consent."
+    def build_approved_aggregate(
+        cls,
+        global_layer: Any,
+        registry: Any,
+        *,
+        aggregate_id: str,
+        approval_reference: str,
+        approval_verifier: Any,
+        max_nodes: int = 10_000,
+    ) -> GraphProjection:
+        """Build only from sanitized GlobalIntelligence aggregates with live consent and UPIS approval."""
+        from unimemory.graph_intelligence.projection.aggregate import ApprovedAggregateProjectionBuilder
+
+        return ApprovedAggregateProjectionBuilder.build(
+            global_layer,
+            registry,
+            aggregate_id=aggregate_id,
+            approval_reference=approval_reference,
+            approval_verifier=approval_verifier,
+            max_nodes=max_nodes,
         )
 
     @classmethod
