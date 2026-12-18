@@ -95,5 +95,5 @@ Alias mappings are stored in the same database, and explicit alias updates clear
 
 ## 7. CI checkpoint
 
-On commit `e041b0a09cfbed2e66ef6b06b25a802793c94be8`, the UniMemory package critical Ruff gate passed and pytest reported **150 passed in 3.28s** (run `50379156581`). The monorepo root job was still running at the time this audit was authored. Cache fingerprint refinements and reopened-connection tests were committed after that checkpoint and require a fresh run on the current head.
+On commit `0eb811891bdfe381cddfdd8798b5fe7a67ada78d`, the UniMemory package critical Ruff gate passed and pytest reported **151 passed in 5.88s** (run `50384241776`). This includes the database/WAL fingerprint and reopened-connection cache tests. The monorepo root job was still running at the time this audit was refreshed; it must be assessed separately.
 
