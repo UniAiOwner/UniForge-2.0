@@ -206,3 +206,26 @@ def test_aggregate_projection_rejects_writable_sources_and_scope_mismatch(tmp_pa
             aggregate_id="architecture-patterns",
             approval_reference="gapp-not-issued",
         )
+
+
+def test_aggregate_approval_event_history_is_append_only(tmp_path: Path) -> None:
+    writer = _approved_registry(tmp_path)
+    approval_reference = _issue_approval(writer)
+    writer.get_global_intelligence(min_contributors=3).revoke_aggregate_projection_approval(
+        approval_reference=approval_reference,
+        actor_id="governor-1",
+        actor_type="governor",
+        rationale="Lifecycle audit test",
+    )
+
+    with sqlite3.connect(writer.global_db_path) as conn:
+        events = conn.execute(
+            "SELECT event_type FROM global_aggregate_approval_events WHERE approval_reference = ? ORDER BY created_at",
+            (approval_reference,),
+        ).fetchall()
+        assert [row[0] for row in events] == ["APPROVED", "REVOKED"]
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            conn.execute(
+                "DELETE FROM global_aggregate_approval_events WHERE approval_reference = ?",
+                (approval_reference,),
+            )
