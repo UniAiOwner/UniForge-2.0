@@ -1,5 +1,5 @@
 # UM-GIF-01 — UniMemory Graph Intelligence Fabric
-**Master Plan Version:** 1.1.0  
+**Master Plan Version:** 1.2.0  
 **Status:** APPROVED — architecture and staged implementation; model runtime remains gated  
 **Working branch:** `feat/um-gif-01-repo-fit-readme`  
 **Parent:** UniForge 2.0 / `packages/unimemory`  
@@ -534,3 +534,86 @@ Implementation commits:
 - [UniMemory 2.0 Master Blueprint — historical/reconciled](../UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
 
 **Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts, P2.2 GLOBAL/PROJECT read-only builder and P2.3 atomic snapshot store pass 105/105 UniMemory tests. P2.4 aggregate adapter and aggregate approval-ledger implementation are present; the current approval-ledger CI run is pending. Cryptographic principal authentication/signatures remain open. Model runtimes remain blocked.
+
+
+---
+
+## 12. Canonical execution addendum — v1.2.0 (2026-12-19)
+
+This section supersedes any earlier phase-status wording in this document where the two differ. It records the current implementation branch state and the next gated execution sequence.
+
+### 12.1 Verified repository state
+
+- Working branch: `feat/um-gif-01-repo-fit-readme`.
+- Latest inspected head before this addendum: `d12eb015257e3059eaad57eb1c9abc2df08625f9`.
+- The branch remains isolated; no merge or pull request is authorized.
+- P2.1 contracts, P2.2 read-only projection builder, and P2.3 snapshot store are implemented.
+- P2.4 aggregate approval ledger code exists, including revision binding, revocation, and append-only SQLite event rows. This is an implementation slice, not a trusted-principal security certification.
+- The aggregate approval actor identity is currently caller-supplied. Actor type strings are not cryptographic authentication, and approval ledger events are not cryptographically signed. The current ledger is not yet integrated into the actual UPIS proposal decision lifecycle.
+- Consequently, APPROVED_AGGREGATE projections remain restricted to sanitized, threshold-approved GlobalIntelligence records and are not an authorization boundary for sensitive cross-project operations.
+- The benchmark plan is a design artifact only until the P2.4 and dataset-governance prerequisites pass.
+
+### 12.2 Current CI evidence and correction
+
+The latest observed workflow run at the time of this addendum was run `50370130366`, head `d12eb015257e3059eaad57eb1c9abc2df08625f9`. Its UniMemory package job failed at the newly broadened style-only Ruff sweep: 75 diagnostics across pre-existing UniMemory/UPIS source and tests, including import ordering and formatting. The critical Ruff syntax/undefined-name gate passed. The package pytest step was skipped because the style step failed, so this run provides no test result for that head.
+
+The CI workflow has been adjusted to preserve the package-wide critical Ruff gate while removing the legacy style-only sweep as a blocker. This does not waive correctness checks; the full UniMemory pytest suite remains mandatory. Style normalization of the wider legacy package is a separate, scoped maintenance task and must not be silently mixed into GIF feature changes.
+
+### 12.3 Revised phase state
+
+| Phase | Status | Completion evidence / blocker |
+|---|---|---|
+| P0 repository fit | COMPLETE WITH BASELINE CAVEATS | Branch inventory and audit docs exist; monorepo failures remain separately tracked. |
+| P1 semantic and scope hardening | PARTIAL / OPEN | Predicate policy and semantic temporal slices exist; scope-aware retrieval/cache boundary and adversarial proof remain open. |
+| P2.1 graph contracts | IMPLEMENTED | Contract and validation regression tests exist. |
+| P2.2 read-only projection builder | IMPLEMENTED | GLOBAL and PROJECT read-only builders, temporal filters, deterministic identity, bounded output. |
+| P2.3 snapshot lifecycle | IMPLEMENTED | Atomic publish, digest validation, idempotence, scope-confined retention. |
+| P2.4 aggregate governance | PARTIAL / SECURITY BLOCKED | Approval/revocation ledger implemented; trusted principal binding, cryptographic signatures and real UPIS lifecycle integration remain open. |
+| P3 benchmark lab | PLAN FIRST | Plan is maintained separately; no benchmark result may be claimed before reproducible execution. |
+| P4+ specialist models | NOT STARTED / GATED | No ML runtime or model adoption before baseline evidence. |
+
+### 12.4 Next execution sequence and acceptance gates
+
+**P2.4-A — Trusted approval design audit**
+1. Map the existing UPIS proposal FSM, approval decision methods, event envelope, key-provider and verification paths.
+2. Identify a trusted principal assertion that binds a verified signing key to a human/governor/founder identity and permitted role.
+3. Reject caller-supplied actor labels as proof of identity.
+4. Specify how approval payloads bind aggregate ID, exact source/consent revision digest, decision, principal, key ID, timestamp and nonce/idempotency key.
+5. Document replay, key rotation, revocation, stale-consent and transaction-race handling.
+
+**Exit gate:** a security design review demonstrates key-to-principal binding and verifies signatures before any aggregate approval is accepted. If the existing system cannot provide this, keep aggregate authorization disabled and record the missing trusted identity provider as a blocker.
+
+**P2.4-B — UPIS lifecycle integration**
+1. Stage aggregate approval as a governed UPIS proposal rather than a parallel caller-authorized decision.
+2. Reuse the existing proposal lifecycle and its atomic decision/integration boundary.
+3. Persist a cryptographically verifiable event envelope for each approval/revocation.
+4. Ensure aggregate projection verification checks the UPIS decision, signature, current key status, aggregate identity and current source/consent revision.
+5. Preserve append-only audit history and fail closed on missing schema, signature, key, principal mapping or stale revision.
+
+**Exit gate:** tests prove unauthorized actor rejection, forged/missing signature rejection, replay rejection, key revocation/rotation behavior, stale revision invalidation, append-only history, and zero source-store mutation.
+
+**P2.4-C — Verification**
+- Run all UniMemory tests and package-wide critical Ruff checks on the exact commit.
+- Verify the monorepo job independently; do not conflate unrelated monorepo failures with package status.
+- Mark P2.4 complete only after all security tests and CI pass.
+
+**P3.0 — Benchmark Lab foundations**
+1. Define task contracts and benchmark manifest schema.
+2. Define immutable dataset split manifests and leakage controls.
+3. Implement deterministic baseline adapters before optional model adapters.
+4. Implement metric computation and machine-readable result records.
+5. Add reproducibility tests, small synthetic fixtures and privacy/scope invariants.
+6. Execute FTS5/BM25 and existing PPR baselines first; then graph heuristics, impact discovery, temporal and multilingual tracks.
+7. Publish results with dataset digest, source commit, environment, seeds, metric definitions and resource measurements.
+
+**Exit gate:** repeated runs over the same frozen fixture and manifest reproduce identical candidate rankings and metric values (within explicitly declared floating-point tolerance). No specialist model is adopted without a statistically meaningful and operationally relevant improvement over the task-appropriate baseline.
+
+### 12.5 Non-negotiable safety invariants
+
+- No raw cross-project graph union.
+- No model or benchmark worker writes to authoritative memory.
+- No caller-supplied actor ID/type is accepted as identity proof.
+- No aggregate approval is treated as trusted until signature verification and key-to-principal authorization are enforced.
+- No automatic promotion of prediction candidates.
+- No Android/Poco F1 performance claims without device measurements.
+- No merge, PR, or master update without explicit user authorization.
