@@ -191,7 +191,7 @@ class ProjectRegistry:
 
     @contextmanager
     def open_project_semantic_manager(self, project_id: str) -> Iterator[Any]:
-        """Yield a SemanticGraphManager cryptographically-untrusted but path-bound to one registered project DB."""
+        """Yield a SemanticGraphManager pinned to one registered project database path."""
         pid = validate_project_id(project_id)
         record = self.get_project(pid)
         if not record:
