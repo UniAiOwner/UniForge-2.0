@@ -116,6 +116,51 @@ class SemanticGraphManager:
 
         return resolved
 
+    def set_predicate_policy(
+        self,
+        predicate: str,
+        cardinality: str,
+        description: str = "",
+    ) -> None:
+        """Persist whether a predicate has one or multiple current objects.
+
+        Unknown predicates default to MULTI. FUNCTIONAL must be an explicit,
+        reviewed decision because it retires older current objects.
+        """
+        clean_predicate = predicate.strip()
+        clean_cardinality = cardinality.strip().upper()
+        if not clean_predicate:
+            raise ValueError("predicate must not be empty")
+        if clean_cardinality not in {"FUNCTIONAL", "MULTI"}:
+            raise ValueError("cardinality must be FUNCTIONAL or MULTI")
+
+        conn = self._get_conn()
+        with db_transaction(conn):
+            conn.execute(
+                """
+                INSERT INTO semantic_predicate_policies
+                    (predicate, cardinality, description, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(predicate) DO UPDATE SET
+                    cardinality = excluded.cardinality,
+                    description = excluded.description,
+                    updated_at = excluded.updated_at
+                """,
+                (clean_predicate, clean_cardinality, description.strip(), datetime.now(UTC).isoformat()),
+            )
+        self.invalidate_cache()
+
+    def get_predicate_policy(self, predicate: str) -> str:
+        """Return FUNCTIONAL or MULTI; unknown predicates are safely MULTI."""
+        row = self._get_conn().execute(
+            """
+            SELECT cardinality FROM semantic_predicate_policies
+            WHERE predicate = ? COLLATE NOCASE
+            """,
+            (predicate.strip(),),
+        ).fetchone()
+        return str(row["cardinality"]) if row else "MULTI"
+
     def add_fact(
         self,
         subject: str,
@@ -129,9 +174,11 @@ class SemanticGraphManager:
         authority: str = "agent",
     ) -> SemanticFact:
         """
-        Adds a bitemporal semantic fact. If an active fact with identical
-        (subject, predicate) has a different target_object, it is retired
-        (is_current=0, valid_to=now, tx_to=now) and removed from active FTS5.
+        Adds a bitemporal semantic fact.
+
+        Only explicitly FUNCTIONAL predicates retire a previous current object.
+        Unknown predicates default to MULTI to prevent accidental relationship
+        loss. Retired facts are removed from active FTS5 but remain historical.
         """
         conn = self._get_conn()
         now_str = datetime.now(UTC).isoformat()
@@ -143,13 +190,24 @@ class SemanticGraphManager:
             fact_id = f"fact_{hashlib.sha256(raw.encode()).hexdigest()[:12]}"
 
         with db_transaction(conn):
-            retired_rows = conn.execute(
+            policy_row = conn.execute(
                 """
-                SELECT fact_id FROM semantic_triplets
-                WHERE subject = ? AND predicate = ? AND object != ? AND is_current = 1
+                SELECT cardinality FROM semantic_predicate_policies
+                WHERE predicate = ? COLLATE NOCASE
                 """,
-                (subject, predicate, target_object),
-            ).fetchall()
+                (predicate.strip(),),
+            ).fetchone()
+            cardinality = str(policy_row["cardinality"]) if policy_row else "MULTI"
+            retired_rows = []
+            if cardinality == "FUNCTIONAL":
+                retired_rows = conn.execute(
+                    """
+                    SELECT fact_id FROM semantic_triplets
+                    WHERE subject = ? AND predicate = ? COLLATE NOCASE
+                      AND object != ? AND is_current = 1
+                    """,
+                    (subject, predicate, target_object),
+                ).fetchall()
 
             if retired_rows:
                 conn.execute(
@@ -158,7 +216,8 @@ class SemanticGraphManager:
                     SET is_current = 0,
                         valid_to = COALESCE(valid_to, ?),
                         tx_to = COALESCE(tx_to, ?)
-                    WHERE subject = ? AND predicate = ? AND object != ? AND is_current = 1
+                    WHERE subject = ? AND predicate = ? COLLATE NOCASE
+                      AND object != ? AND is_current = 1
                     """,
                     (now_str, now_str, subject, predicate, target_object),
                 )
