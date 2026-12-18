@@ -72,3 +72,28 @@ jobs:
           done
           echo "=== Testing unibus (strict warning gate) ==="
           (cd "packages/unibus" && python -m pytest -q -W error::pytest.PytestUnraisableExceptionWarning -W error::ResourceWarning)
+
+  unimemory-package:
+    runs-on: ubuntu-latest
+    env:
+      NO_COLOR: "1"
+      TERM: dumb
+      UNICORTEX_BRAIN_MEMORY_DB: /tmp/ci_unimemory_brain.db
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install UniMemory and test tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e packages/unimemory pytest ruff
+
+      - name: Ruff UniMemory package gate
+        run: python -m ruff check packages/unimemory
+
+      - name: Run UniMemory test suite
+        run: python -m pytest packages/unimemory/tests -q
+
