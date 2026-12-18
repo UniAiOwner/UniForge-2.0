@@ -355,7 +355,7 @@ class GlobalIntelligenceLayer:
         approval_reference: str,
         source_revision: str,
     ) -> bool:
-        """Verify active UPIS aggregate approval against current content and consent."""
+        """Verify active GlobalIntelligence aggregate approval against current content and consent."""
         if not self.read_only:
             raise GlobalGovernanceError("Aggregate projection verification requires a read-only GlobalIntelligenceLayer")
         if not aggregate_id.strip() or not approval_reference.strip() or not source_revision.strip():
