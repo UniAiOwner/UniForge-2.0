@@ -791,14 +791,17 @@ class GlobalIntelligenceLayer:
             raise GlobalGovernanceError("Aggregate projection verification requires a read-only GlobalIntelligenceLayer")
         if not aggregate_id.strip() or not approval_reference.strip() or not source_revision.strip():
             return False
-        with self._connect() as conn:
-            current_revision = self._aggregate_source_revision_from_connection(conn)
-            if current_revision != source_revision:
-                return False
-            row = conn.execute(
-                "SELECT * FROM global_aggregate_approvals WHERE approval_reference = ?",
-                (approval_reference,),
-            ).fetchone()
+        try:
+            with self._connect() as conn:
+                current_revision = self._aggregate_source_revision_from_connection(conn)
+                if current_revision != source_revision:
+                    return False
+                row = conn.execute(
+                    "SELECT * FROM global_aggregate_approvals WHERE approval_reference = ?",
+                    (approval_reference,),
+                ).fetchone()
+        except sqlite3.Error:
+            return False
         if not row:
             return False
         required_columns = {
