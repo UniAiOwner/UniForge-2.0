@@ -88,7 +88,7 @@ Recommended flow:
 
 **Evidence:** `UnifiedRetriever.retrieve()` receives `project_scope` for working memory and FTS filtering, but calls `compute_hipporag_pagerank(start_entities=...)` without scope. Semantic graph traversal itself has no project-scope parameter.
 
-**Risk:** Project-scoped recall may receive associative facts from the global semantic graph. This requires an explicit isolation review before multi-project ML projection.
+**Risk:** Where multiple project contexts share one core database, a project-scoped recall request may still traverse the shared semantic graph because PPR receives no scope. This is not proof of leakage across ProjectRegistry's physically isolated per-project databases; it is a scope-contract gap in the shared-core retrieval path that must be tested and made explicit before projection.
 
 **Required action:** Add a scope contract and tests. Decide whether global facts are visible under a project policy, and enforce it consistently in seed resolution, neighborhood traversal, cache keys and FTS.
 
