@@ -201,7 +201,6 @@ class ApprovedAggregateProjectionBuilder:
             json.dumps(
                 {
                     "approval_reference": approval_reference,
-                    "active_consent_digests": sorted(active_digests),
                     "patterns": revision_rows,
                 },
                 sort_keys=True,
