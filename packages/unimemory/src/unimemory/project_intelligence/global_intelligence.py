@@ -244,6 +244,42 @@ class GlobalIntelligenceLayer:
                 if column not in contribution_columns:
                     conn.execute(f"ALTER TABLE global_intelligence_contributions ADD COLUMN {column} {column_type}")
 
+            # Fail closed for historical actor-label-only source consent and contribution approvals.
+            conn.execute(
+                """
+                UPDATE global_sharing_policies
+                SET authorized = 0,
+                    withdrawn_at = CASE WHEN withdrawn_at = '' THEN 'LEGACY_UNVERIFIED' ELSE withdrawn_at END
+                WHERE authorized = 1 AND (
+                    governance_approval_request_id = '' OR governance_operation_id = ''
+                    OR credential_sha256 = '' OR key_id = '' OR contributor_digest = ''
+                )
+                """
+            )
+            conn.execute(
+                """
+                UPDATE global_intelligence_contributions
+                SET lifecycle_status = 'WITHDRAWN', updated_at = ?
+                WHERE lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED') AND (
+                    governance_approval_request_id = '' OR governance_operation_id = ''
+                    OR credential_sha256 = '' OR key_id = ''
+                )
+                """,
+                (datetime.now(UTC).isoformat(),),
+            )
+            conn.execute(
+                """
+                UPDATE global_architectural_patterns
+                SET status = 'WITHDRAWN', contributor_count = 0, updated_at = ?
+                WHERE status IN ('APPROVED','INDEXED')
+                  AND pattern_key IN (
+                      SELECT pattern_key FROM global_intelligence_contributions
+                      WHERE lifecycle_status = 'WITHDRAWN'
+                  )
+                """,
+                (datetime.now(UTC).isoformat(),),
+            )
+
             approval_columns = {
                 row["name"] for row in conn.execute("PRAGMA table_info(global_aggregate_approvals)").fetchall()
             }
@@ -1276,6 +1312,8 @@ class GlobalIntelligenceLayer:
         """
         if self.read_only:
             raise GlobalGovernanceError("Cannot approve contributions from a read-only GlobalIntelligenceLayer")
+        if not self._verify_active_source_provenance(governance_db_path):
+            raise GlobalGovernanceError("Existing source consent or contribution provenance is not valid")
         scope = self.contribution_approval_scope(contribution_id)
         operation_id = self.aggregate_approval_operation_id(
             scope, operation_type="GLOBAL_CONTRIBUTION_APPROVAL"
