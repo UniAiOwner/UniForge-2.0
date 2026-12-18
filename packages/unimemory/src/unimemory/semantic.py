@@ -417,6 +417,90 @@ class SemanticGraphManager:
             self._neighborhood_cache.popitem(last=False)
         return collected_edges
 
+    def get_typed_local_neighborhood(
+        self,
+        seed_entities: list[str],
+        *,
+        max_hops: int = 2,
+        max_edges: int = 500,
+        valid_at: str | None = None,
+        tx_at: str | None = None,
+    ) -> list[SemanticFact]:
+        """Return a bounded incident-edge neighborhood without erasing semantics.
+
+        Discovery expands across both incoming and outgoing edges, but each
+        returned SemanticFact preserves its original subject -> predicate ->
+        object direction, confidence, provenance, authority and bitemporal
+        fields. This is the projection-safe alternative to the legacy PPR
+        tuple representation.
+        """
+        if max_hops < 1:
+            raise ValueError("max_hops must be at least 1")
+        if max_edges < 1:
+            raise ValueError("max_edges must be at least 1")
+
+        resolved = self.resolve_entities(seed_entities)
+        if not resolved:
+            return []
+
+        conn = self._get_conn()
+        frontier = set(resolved)
+        visited: set[str] = set()
+        facts_by_id: dict[str, SemanticFact] = {}
+
+        for _ in range(max_hops):
+            batch = sorted(frontier - visited)
+            if not batch or len(facts_by_id) >= max_edges:
+                break
+            visited.update(batch)
+
+            placeholders = ",".join("?" for _ in batch)
+            clauses = [
+                "is_current = 1",
+                f"(subject IN ({placeholders}) OR object IN ({placeholders}))",
+            ]
+            params: list[Any] = [*batch, *batch]
+
+            if valid_at is not None:
+                clauses.append("valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)")
+                params.extend([valid_at, valid_at])
+            if tx_at is not None:
+                clauses.append(
+                    "COALESCE(tx_from, valid_from) <= ? "
+                    "AND (tx_to IS NULL OR tx_to > ?)"
+                )
+                params.extend([tx_at, tx_at])
+
+            remaining = max_edges - len(facts_by_id)
+            params.append(remaining)
+            rows = conn.execute(
+                f"""
+                SELECT fact_id, subject, predicate, object, confidence,
+                       valid_from, valid_to, is_current, tx_from, tx_to,
+                       provenance, authority
+                FROM semantic_triplets
+                WHERE {' AND '.join(clauses)}
+                ORDER BY confidence DESC, fact_id ASC
+                LIMIT ?
+                """,
+                params,
+            ).fetchall()
+
+            next_frontier: set[str] = set()
+            for row in rows:
+                fact = self._row_to_fact(row)
+                facts_by_id[fact.fact_id] = fact
+                if fact.subject not in visited:
+                    next_frontier.add(fact.subject)
+                if fact.object not in visited:
+                    next_frontier.add(fact.object)
+            frontier = next_frontier
+
+        return sorted(
+            facts_by_id.values(),
+            key=lambda fact: (-fact.confidence, fact.fact_id),
+        )
+
     def compute_hipporag_pagerank(
         self,
         start_entities: list[str],
