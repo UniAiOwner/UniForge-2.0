@@ -301,3 +301,43 @@ def test_typed_graph_neighborhood_respects_valid_time_window(tmp_path: Path):
     finally:
         conn.close()
 
+
+def test_temporal_entity_resolution_can_find_retired_historical_nodes(tmp_path: Path):
+    conn = init_db(tmp_path / "temporal_entity_resolution.db")
+    try:
+        sem = SemanticGraphManager(conn)
+        sem.add_fact(
+            "UniMemory",
+            "version",
+            "legacy-node",
+            valid_from="2026-01-01T00:00:00+00:00",
+            tx_from="2026-01-01T00:00:00+00:00",
+        )
+        sem.add_fact(
+            "UniMemory",
+            "version",
+            "current-node",
+            valid_from="2026-02-01T00:00:00+00:00",
+            tx_from="2026-02-01T00:00:00+00:00",
+        )
+
+        assert sem.resolve_entities(["legacy-node"]) == []
+        historical = sem.resolve_entities(
+            ["legacy-node"],
+            valid_at="2026-01-15T00:00:00+00:00",
+            tx_at="2026-01-15T00:00:00+00:00",
+        )
+        assert historical == ["legacy-node"]
+
+        historical_edges = sem.get_typed_local_neighborhood(
+            ["legacy-node"],
+            max_hops=1,
+            max_edges=5,
+            valid_at="2026-01-15T00:00:00+00:00",
+            tx_at="2026-01-15T00:00:00+00:00",
+        )
+        assert len(historical_edges) == 1
+        assert historical_edges[0].object == "legacy-node"
+    finally:
+        conn.close()
+
