@@ -15,6 +15,7 @@ from unimemory.graph_intelligence.contracts import (
     projection_content_digest,
     stable_edge_id,
     stable_node_id,
+    stable_snapshot_id,
 )
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "projection_content_digest",
     "stable_edge_id",
     "stable_node_id",
+    "stable_snapshot_id",
 ]
