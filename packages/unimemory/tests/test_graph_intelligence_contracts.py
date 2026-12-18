@@ -34,12 +34,11 @@ def _evidence() -> EvidenceReference:
 
 def test_scope_contract_rejects_implicit_cross_project_union() -> None:
     with pytest.raises(ValidationError):
-        ProjectionScope(kind=ScopeKind.PROJECT, project_id="alpha", project_ids=("beta",))
+        ProjectionScope(kind=ScopeKind.PROJECT, project_id="alpha", aggregate_id="raw-union")
     with pytest.raises(ValidationError):
         ProjectionScope(
             kind=ScopeKind.APPROVED_AGGREGATE,
             aggregate_id="agg-1",
-            project_ids=("alpha", "beta"),
         )
 
 
@@ -47,10 +46,16 @@ def test_scope_contract_requires_explicit_aggregate_approval() -> None:
     scope = ProjectionScope(
         kind=ScopeKind.APPROVED_AGGREGATE,
         aggregate_id="agg-1",
-        project_ids=("alpha", "beta"),
-        approval_reference="upis-approval-17",
+        approval_reference="global-pattern-approval-17",
     )
     assert scope.kind == ScopeKind.APPROVED_AGGREGATE
+    with pytest.raises(ValidationError):
+        ProjectionScope(
+            kind=ScopeKind.APPROVED_AGGREGATE,
+            aggregate_id="agg-raw-projects",
+            approval_reference="approval-17",
+            project_id="alpha",
+        )
 
 
 def test_stable_ids_are_scoped_and_display_name_independent() -> None:
