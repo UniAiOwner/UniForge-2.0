@@ -69,11 +69,14 @@ Alias mappings are stored in the same database, and explicit alias updates clear
   - Cache key now includes database/WAL identity and revision signals.
   - Cached results stored as immutable tuples.
   - Return values copied to prevent caller mutation.
+  - Added `NeighborhoodQueryResult` and `get_typed_local_neighborhood_result` with explicit completeness/truncation metadata.
 - `packages/unimemory/tests/test_semantic_neighborhood_cache_isolation.py`
   - Two database identities with identical seed names remain isolated.
   - External writer commit invalidates cached neighborhood.
   - Mutating a returned list does not poison cached state.
   - Reopened default connections detect database/WAL revision changes.
+- `packages/unimemory/tests/test_semantic_neighborhood_result.py`
+  - Edge/hop truncation, complete/empty result and compatibility wrapper behavior.
 
 ## 5. Required P1 execution sequence
 
