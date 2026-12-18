@@ -62,13 +62,15 @@ Legacy string-only approval is explicitly rejected by the UniGov decision API.
 
 `EventSecurityProcessor` verifies event integrity, signatures, key lifecycle, replay/idempotency and project scope. Its module signing identity is not automatically equivalent to a trusted human principal or role. Human governance decisions must continue to use the UniGov principal/credential chain.
 
-### F-07 — Global sharing consent and contribution approval actor-label bypass (IMPLEMENTATION UPDATED)
+### F-07 — Global sharing consent and contribution approval actor-label bypass (IMPLEMENTED; CI PENDING)
 
-The original APIs `authorize_project_sharing(... actor_id, actor_type ...)` and `approve_and_aggregate(... actor_id, actor_type ...)` relied on caller-supplied labels. The feature branch has now replaced those authorization signatures with UniGov-backed approval request references. Both operations bind exact scope/content digests and verify the persisted UniGov decision before changing source eligibility.
+The original APIs `authorize_project_sharing(... actor_id, actor_type ...)` and `approve_and_aggregate(... actor_id, actor_type ...)` relied on caller-supplied labels. They now require UniGov-backed approval request references. The consent grant, consent withdrawal and contribution approval bind exact policy/content digests and verify the persisted UniGov decision before changing source eligibility.
 
-Project-sharing withdrawal also requires a separate UniGov human approval. The remaining risk is CI verification and full UPIS proposal lifecycle linkage, not the old actor-string API.
+The live source-verification path rechecks every active consent and approved contribution against the UniGov database, including operation/scope, credential digest, key ID, consumed nonce, expiry and revocation state. Aggregate projection verification and global pattern queries fail closed if any active source approval is missing, stale, revoked or mismatched.
 
-**Security qualification:** existing GlobalIntelligence source fixtures and legacy database records may still contain actor-label provenance; do not treat historical rows as cryptographically authenticated unless migrated/re-approved through UniGov.
+Legacy actor-label-only active consent rows are disabled during writable schema migration; legacy approved contributions are withdrawn and affected aggregate patterns retired. Read-only access to legacy schemas fails closed.
+
+**Remaining qualification:** migration is fail-closed and may temporarily reduce global pattern availability until sources are re-consented/re-approved through UniGov. The exact-head package/root CI must pass before this change is certified.
 
 
 ## 3. Required target architecture
@@ -155,7 +157,7 @@ The first implementation slice now reuses the existing UniGov trusted credential
 - The old actor-string-only approval/revocation signatures no longer satisfy the API contract.
 - Root monorepo integration tests exercise real Ed25519 principal assertion, issuer credential, nonce consumption, sharing consent, contribution approval, aggregate approval, projection build, provenance tampering, authenticated consent withdrawal and aggregate revocation.
 
-**Not yet complete:** the root integration suite and package suite must pass on the exact branch head; UPIS `KnowledgeProposalManager` linkage is still pending; historical actor-label consent/contribution rows are not retroactively authenticated; same-UID host compromise remains outside software-only key custody guarantees.
+**Not yet complete:** the exact-head package/root CI must pass; UPIS `KnowledgeProposalManager` lifecycle linkage and cross-database transactional outbox/reconciliation remain pending; same-UID host compromise remains outside software-only key custody guarantees.
 
 ### 8.1 Source-consent authorization implementation update
 
@@ -167,3 +169,14 @@ The source admission path is now wired to UniGov:
 - Writes re-check the same scope inside the GlobalIntelligence DB connection to reject stale approval requests and TOCTOU changes.
 
 The integration suite now provisions real test-only Ed25519 credentials for consent, contribution approval, aggregate approval and separate revocation, rather than using actor labels in its end-to-end fixture. The UniMemory package Ruff gate passed and pytest reported **151 passed in 5.71s** on run `50384257920`. The root monorepo job completed with **471 passed, 8 failed, 6 skipped**; the new UM-GIF trusted-approval integration tests were not among the failures. The eight failures were in Dialogue/MCP, UniExec sandbox, UniBus/UniWatch timeout, self-learning hygiene and UI Designer build-gate tests. The overall monorepo job remains red, so do not claim a full repository pass.
+
+### 8.2 Legacy source migration and live provenance enforcement
+
+- New schema columns persist consent/contribution UniGov request ID, operation ID, credential SHA-256 and key ID.
+- Project-sharing policy also stores the salted contributor digest used to bind consent to the contributing project.
+- Aggregate source revision now includes those provenance fields, so changing source approval references changes the approved revision.
+- `get_sharing_policy` treats legacy rows without provenance as unauthorized.
+- `submit_candidate` cannot use a legacy consent row.
+- Contribution approval requires a currently active consent row and a UniGov approval bound to the contribution content/sanitization digest and pre-approval lifecycle state.
+- Global pattern queries and approved aggregate projections revalidate every active source consent and contribution against live UniGov records; revoked/expired keys and altered content fail closed.
+- Writable schema migration disables legacy actor-label consent, withdraws legacy approved contributions and retires affected patterns. Read-only old-schema paths fail closed.
