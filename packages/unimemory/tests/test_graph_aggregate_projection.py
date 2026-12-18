@@ -162,6 +162,8 @@ def test_aggregate_projection_requires_authoritative_approval_and_honors_revocat
     writer = _approved_registry(tmp_path)
     reader = ProjectRegistry(writer.storage_root, read_only=True)
     layer = reader.get_global_intelligence(min_contributors=3)
+    governance_db = tmp_path / "unigov-state.db"
+    _create_governance_db(governance_db)
 
     with pytest.raises(GlobalGovernanceError, match="missing, revoked, stale"):
         GraphProjectionBuilder.build_approved_aggregate(
@@ -169,7 +171,7 @@ def test_aggregate_projection_requires_authoritative_approval_and_honors_revocat
             reader,
             aggregate_id="architecture-patterns",
             approval_reference="gapp-not-issued",
-            governance_db_path=tmp_path / "unigov-state.db",
+            governance_db_path=governance_db,
         )
 
     approval_reference, governance_db = _issue_approval(writer, tmp_path)
