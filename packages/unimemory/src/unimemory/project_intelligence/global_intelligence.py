@@ -762,6 +762,7 @@ class GlobalIntelligenceLayer:
             scope=scope,
         )
         now = datetime.now(UTC).isoformat()
+        contributor_digest = self._contributor_digest(pid)
         with self._connect() as conn:
             if scope != self._sharing_scope_from_connection(
                 conn, pid, decision="AUTHORIZE", retention_policy=retention_policy
@@ -788,7 +789,7 @@ class GlobalIntelligenceLayer:
                 """,
                 (
                     pid, provenance["actor_id"], now, retention_policy,
-                    self._contributor_digest(pid), approval_request_id, operation_id,
+                    contributor_digest, approval_request_id, operation_id,
                     provenance["credential_sha256"], provenance["key_id"],
                 ),
             )
@@ -914,6 +915,7 @@ class GlobalIntelligenceLayer:
         pid = validate_project_id(project_id)
         if self.read_only and not self.global_db_path.is_file():
             return GlobalSharingPolicy(project_id=pid, authorized=False)
+        expected_digest = self._contributor_digest(pid)
         with self._connect() as conn:
             has_tbl = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='global_sharing_policies'"
@@ -926,13 +928,27 @@ class GlobalIntelligenceLayer:
             ).fetchone()
             if not row:
                 return GlobalSharingPolicy(project_id=pid, authorized=False)
+            request_id = str(row["governance_approval_request_id"] or "")
+            operation_id = str(row["governance_operation_id"] or "")
+            credential_sha256 = str(row["credential_sha256"] or "").lower()
+            key_id = str(row["key_id"] or "")
+            governance_verified = bool(
+                request_id
+                and operation_id
+                and key_id
+                and str(row["contributor_digest"] or "") == expected_digest
+                and len(credential_sha256) == 64
+                and all(ch in "0123456789abcdef" for ch in credential_sha256)
+            )
             return GlobalSharingPolicy(
                 project_id=str(row["project_id"]),
-                authorized=bool(row["authorized"]) and not str(row["withdrawn_at"]),
+                authorized=bool(row["authorized"]) and not str(row["withdrawn_at"]) and governance_verified,
                 authorized_by=str(row["authorized_by"]),
                 authorized_at=str(row["authorized_at"]),
                 withdrawn_at=str(row["withdrawn_at"]),
                 retention_policy=str(row["retention_policy"]),
+                governance_verified=governance_verified,
+                governance_approval_request_id=request_id,
             )
 
     def _forbidden_project_tokens(self, project_id: str) -> set[str]:
