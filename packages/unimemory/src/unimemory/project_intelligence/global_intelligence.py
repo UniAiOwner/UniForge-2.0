@@ -448,6 +448,146 @@ class GlobalIntelligenceLayer:
         except sqlite3.Error as exc:
             raise GlobalGovernanceError(f"Cannot verify UniGov approval record: {exc}") from exc
 
+    def _load_unigov_approval_scope(
+        self, governance_db_path: Path | str, approval_request_id: str
+    ) -> tuple[sqlite3.Row, dict[str, Any]]:
+        path = Path(governance_db_path).expanduser()
+        if path.is_symlink() or not path.is_file():
+            raise GlobalGovernanceError("UniGov approval database is missing or unsafe")
+        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        try:
+            row = conn.execute(
+                "SELECT * FROM governance_human_approvals WHERE approval_request_id = ?",
+                (approval_request_id,),
+            ).fetchone()
+        except sqlite3.Error as exc:
+            raise GlobalGovernanceError("UniGov approval schema is unavailable") from exc
+        finally:
+            conn.close()
+        if row is None:
+            raise GlobalGovernanceError("UniGov approval request not found")
+        try:
+            scope = json.loads(str(row["scope_json"]))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise GlobalGovernanceError("UniGov approval scope is invalid") from exc
+        if not isinstance(scope, dict):
+            raise GlobalGovernanceError("UniGov approval scope must be an object")
+        return row, scope
+
+    @staticmethod
+    def _contribution_content_digest_from_row(row: sqlite3.Row) -> str:
+        content = {
+            "contribution_id": str(row["contribution_id"]),
+            "contributor_digest": str(row["contributor_digest"]),
+            "pattern_key": str(row["pattern_key"]),
+            "category": str(row["category"]),
+            "title": str(row["title"]),
+            "description": str(row["description"]),
+            "sanitization_passed": bool(row["sanitization_passed"]),
+        }
+        return hashlib.sha256(
+            json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+
+    def _verify_active_source_provenance(self, governance_db_path: Path | str) -> bool:
+        """Verify every currently admitted consent and indexed contribution against live UniGov state."""
+        try:
+            with self._connect() as conn:
+                policies = conn.execute(
+                    "SELECT * FROM global_sharing_policies WHERE authorized = 1 AND withdrawn_at = ''"
+                ).fetchall()
+                contributions = conn.execute(
+                    """
+                    SELECT * FROM global_intelligence_contributions
+                    WHERE lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                    """
+                ).fetchall()
+
+            for policy in policies:
+                request_id = str(policy["governance_approval_request_id"] or "")
+                operation_id = str(policy["governance_operation_id"] or "")
+                if not request_id or not operation_id:
+                    return False
+                row, scope = self._load_unigov_approval_scope(governance_db_path, request_id)
+                if (
+                    str(row["operation_type"]) != "GLOBAL_PROJECT_SHARING_AUTHORIZE"
+                    or scope.get("project_id") != str(policy["project_id"])
+                    or scope.get("decision") != "AUTHORIZE"
+                    or scope.get("retention_policy") != str(policy["retention_policy"])
+                    or scope.get("current_policy_digest") is None
+                    or str(policy["contributor_digest"]) != self._contributor_digest(str(policy["project_id"]))
+                ):
+                    return False
+                expected_operation_id = self.aggregate_approval_operation_id(
+                    scope, operation_type="GLOBAL_PROJECT_SHARING_AUTHORIZE"
+                )
+                if operation_id != expected_operation_id:
+                    return False
+                provenance = self._verify_unigov_approval_record(
+                    governance_db_path,
+                    approval_request_id=request_id,
+                    operation_id=operation_id,
+                    operation_type="GLOBAL_PROJECT_SHARING_AUTHORIZE",
+                    scope=scope,
+                )
+                if (
+                    provenance["actor_id"] != str(policy["authorized_by"])
+                    or provenance["credential_sha256"] != str(policy["credential_sha256"])
+                    or provenance["key_id"] != str(policy["key_id"])
+                ):
+                    return False
+
+            for contribution in contributions:
+                request_id = str(contribution["governance_approval_request_id"] or "")
+                operation_id = str(contribution["governance_operation_id"] or "")
+                if not request_id or not operation_id:
+                    return False
+                row, scope = self._load_unigov_approval_scope(governance_db_path, request_id)
+                if (
+                    str(row["operation_type"]) != "GLOBAL_CONTRIBUTION_APPROVAL"
+                    or scope.get("contribution_id") != str(contribution["contribution_id"])
+                    or scope.get("contributor_digest") != str(contribution["contributor_digest"])
+                    or scope.get("pattern_key") != str(contribution["pattern_key"])
+                    or scope.get("decision") != "APPROVE"
+                    or scope.get("lifecycle_status") != "VALIDATED"
+                    or scope.get("content_digest") != self._contribution_content_digest_from_row(contribution)
+                ):
+                    return False
+                expected_operation_id = self.aggregate_approval_operation_id(
+                    scope, operation_type="GLOBAL_CONTRIBUTION_APPROVAL"
+                )
+                if operation_id != expected_operation_id:
+                    return False
+                provenance = self._verify_unigov_approval_record(
+                    governance_db_path,
+                    approval_request_id=request_id,
+                    operation_id=operation_id,
+                    operation_type="GLOBAL_CONTRIBUTION_APPROVAL",
+                    scope=scope,
+                )
+                if (
+                    provenance["actor_id"] != str(contribution["approved_by"])
+                    or provenance["credential_sha256"] != str(contribution["credential_sha256"])
+                    or provenance["key_id"] != str(contribution["key_id"])
+                ):
+                    return False
+                with self._connect() as conn:
+                    active_policy = conn.execute(
+                        """
+                        SELECT 1 FROM global_sharing_policies
+                        WHERE contributor_digest = ? AND authorized = 1 AND withdrawn_at = ''
+                          AND governance_approval_request_id != ''
+                        LIMIT 1
+                        """,
+                        (str(contribution["contributor_digest"]),),
+                    ).fetchone()
+                if active_policy is None:
+                    return False
+            return True
+        except (GlobalGovernanceError, sqlite3.Error, OSError, ValueError, KeyError):
+            return False
+
     def approve_aggregate_projection(
         self,
         *,
