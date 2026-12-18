@@ -23,6 +23,10 @@ from unigov.aggregate_approvals import (
     finalize_global_aggregate_projection_revocation,
     request_global_aggregate_projection_approval,
     request_global_aggregate_projection_revocation,
+    finalize_project_sharing_authorization,
+    finalize_global_contribution_approval,
+    request_project_sharing_authorization,
+    request_global_contribution_approval,
 )
 from unimemory.graph_intelligence.projection.builder import GraphProjectionBuilder
 from unimemory.project_intelligence.global_intelligence import GlobalGovernanceError
@@ -121,16 +125,20 @@ def _mint_and_record(env, request: dict, *, approved: bool = True) -> None:
     )
 
 
-def _approved_global_registry(tmp_path: Path) -> ProjectRegistry:
+def _approved_global_registry(tmp_path: Path, env) -> ProjectRegistry:
     registry = ProjectRegistry(tmp_path / "storage")
     layer = registry.get_global_intelligence(min_contributors=3)
     for index in range(3):
         project_id = f"consenting-project-{index}"
         registry.register_project(project_id, tmp_path / f"project-root-{index}")
-        layer.authorize_project_sharing(
+        consent_request = request_project_sharing_authorization(
+            env["db_path"], layer, project_id=project_id
+        )
+        _mint_and_record(env, consent_request)
+        finalize_project_sharing_authorization(
+            env["db_path"], layer,
             project_id=project_id,
-            actor_id="test-founder",
-            actor_type="founder",
+            approval_request_id=consent_request["approval_request_id"],
         )
         contribution = layer.submit_candidate(
             project_id=project_id,
@@ -139,17 +147,21 @@ def _approved_global_registry(tmp_path: Path) -> ProjectRegistry:
             description="A typed service boundary keeps component responsibilities explicit.",
             pattern_key="typed-boundary",
         )
-        layer.approve_and_aggregate(
+        contribution_request = request_global_contribution_approval(
+            env["db_path"], layer, contribution_id=contribution.contribution_id
+        )
+        _mint_and_record(env, contribution_request)
+        finalize_global_contribution_approval(
+            env["db_path"], layer,
             contribution_id=contribution.contribution_id,
-            actor_id="test-founder",
-            actor_type="founder",
+            approval_request_id=contribution_request["approval_request_id"],
         )
     return registry
 
 
 def test_aggregate_projection_requires_real_unigov_credential(tmp_path: Path) -> None:
     env = _trusted_operator(tmp_path)
-    writer = _approved_global_registry(tmp_path)
+    writer = _approved_global_registry(tmp_path, env)
     layer = writer.get_global_intelligence(min_contributors=3)
 
     request = request_global_aggregate_projection_approval(
@@ -176,7 +188,7 @@ def test_aggregate_projection_rejects_tampered_unigov_decision_provenance(tmp_pa
     import sqlite3
 
     env = _trusted_operator(tmp_path)
-    writer = _approved_global_registry(tmp_path)
+    writer = _approved_global_registry(tmp_path, env)
     layer = writer.get_global_intelligence(min_contributors=3)
     request = request_global_aggregate_projection_approval(
         env["db_path"], layer, aggregate_id="typed-boundary-aggregate"
@@ -206,7 +218,7 @@ def test_aggregate_projection_rejects_tampered_unigov_decision_provenance(tmp_pa
 
 def test_aggregate_revocation_requires_separate_unigov_approval(tmp_path: Path) -> None:
     env = _trusted_operator(tmp_path)
-    writer = _approved_global_registry(tmp_path)
+    writer = _approved_global_registry(tmp_path, env)
     layer = writer.get_global_intelligence(min_contributors=3)
     request = request_global_aggregate_projection_approval(
         env["db_path"], layer, aggregate_id="typed-boundary-aggregate"
