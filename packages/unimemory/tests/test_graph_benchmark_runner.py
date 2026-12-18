@@ -17,15 +17,52 @@ from unimemory.graph_intelligence.benchmarks.runner import (
     BenchmarkRunner,
     CandidateScore,
 )
-from unimemory.graph_intelligence.contracts import ProjectionScope, ScopeKind
+from unimemory.graph_intelligence.contracts import (
+    GraphNode,
+    GraphProjection,
+    GraphSnapshotManifest,
+    ProjectionScope,
+    ScopeKind,
+    TemporalSelector,
+    projection_content_digest,
+    stable_node_id,
+    stable_snapshot_id,
+)
+from unimemory.graph_intelligence.projection.snapshot import GraphSnapshotStore
 
 
 def _digest(char: str) -> str:
     return char * 64
 
 
-def _fixtures():
+def _fixtures(tmp_path):
     scope = ProjectionScope(kind=ScopeKind.PROJECT, project_id="synthetic-project")
+    node = GraphNode(
+        node_id=stable_node_id(scope, "MEMORY", "synthetic-node"),
+        scope=scope,
+        canonical_key="synthetic-node",
+        display_name="Synthetic memory node",
+    )
+    nodes = (node,)
+    edges = ()
+    snapshot_digest = projection_content_digest(nodes, edges)
+    temporal = TemporalSelector()
+    snapshot_id = stable_snapshot_id(scope, temporal, "synthetic-source-revision", snapshot_digest)
+    projection = GraphProjection(
+        manifest=GraphSnapshotManifest(
+            snapshot_id=snapshot_id,
+            source_revision="synthetic-source-revision",
+            scope=scope,
+            temporal=temporal,
+            node_count=len(nodes),
+            edge_count=len(edges),
+            content_digest=snapshot_digest,
+        ),
+        nodes=nodes,
+        edges=edges,
+    )
+    snapshot_store = GraphSnapshotStore(tmp_path / "snapshots")
+    snapshot_store.publish(projection)
     split = BenchmarkSplitManifest(
         split_id="split-v1",
         dataset_id="synthetic-retrieval",
@@ -39,8 +76,8 @@ def _fixtures():
         dataset_id="synthetic-retrieval",
         dataset_version="1.0.0",
         task_id="memory-retrieval",
-        snapshot_id="gif-synthetic-1",
-        snapshot_digest=_digest("a"),
+        snapshot_id=snapshot_id,
+        snapshot_digest=snapshot_digest,
         dataset_digest=_digest("b"),
         split_manifest_digest=benchmark_digest(split),
         scope=scope,
@@ -80,7 +117,7 @@ def _fixtures():
             relevance_by_candidate={"m3": 1, "m4": 0},
         ),
     )
-    return dataset, split, manifest, queries
+    return dataset, split, manifest, queries, snapshot_store
 
 
 @dataclass
@@ -90,7 +127,7 @@ class FakeAdapter:
     fail_query: str | None = None
 
     def retrieve(self, query_text, *, snapshot_id, scope, top_k, seed):
-        assert snapshot_id == "gif-synthetic-1"
+        assert snapshot_id.startswith("gif_")
         assert scope.project_id == "synthetic-project"
         assert seed == 13
         if self.fail_query and query_text == self.fail_query:
@@ -100,13 +137,14 @@ class FakeAdapter:
         return (CandidateScore(candidate_id="m4", score=0.1), CandidateScore(candidate_id="m3", score=0.8))
 
 
-def test_runner_produces_deterministic_rankings_and_macro_metrics() -> None:
-    dataset, split, manifest, queries = _fixtures()
+def test_runner_produces_deterministic_rankings_and_macro_metrics(tmp_path) -> None:
+    dataset, split, manifest, queries, snapshot_store = _fixtures(tmp_path)
     runner = BenchmarkRunner()
     result = runner.run(
         dataset=dataset,
         split=split,
         manifest=manifest,
+        snapshot_store=snapshot_store,
         queries=queries,
         adapter=FakeAdapter(),
         top_k=2,
@@ -121,21 +159,22 @@ def test_runner_produces_deterministic_rankings_and_macro_metrics() -> None:
     assert result.metrics["hits@2"] == pytest.approx(1.0)
 
 
-def test_runner_is_repeatable_for_same_frozen_inputs() -> None:
-    dataset, split, manifest, queries = _fixtures()
+def test_runner_is_repeatable_for_same_frozen_inputs(tmp_path) -> None:
+    dataset, split, manifest, queries, snapshot_store = _fixtures(tmp_path)
     runner = BenchmarkRunner()
-    first = runner.run(dataset=dataset, split=split, manifest=manifest, queries=queries, adapter=FakeAdapter())
-    second = runner.run(dataset=dataset, split=split, manifest=manifest, queries=queries, adapter=FakeAdapter())
+    first = runner.run(dataset=dataset, split=split, manifest=manifest, snapshot_store=snapshot_store, queries=queries, adapter=FakeAdapter())
+    second = runner.run(dataset=dataset, split=split, manifest=manifest, snapshot_store=snapshot_store, queries=queries, adapter=FakeAdapter())
     assert first.metrics == second.metrics
     assert first.query_results == second.query_results
 
 
-def test_runner_records_query_failures_without_leaking_exception_text() -> None:
-    dataset, split, manifest, queries = _fixtures()
+def test_runner_records_query_failures_without_leaking_exception_text(tmp_path) -> None:
+    dataset, split, manifest, queries, snapshot_store = _fixtures(tmp_path)
     result = BenchmarkRunner().run(
         dataset=dataset,
         split=split,
         manifest=manifest,
+        snapshot_store=snapshot_store,
         queries=queries,
         adapter=FakeAdapter(fail_query="synthetic alpha"),
     )
@@ -145,13 +184,14 @@ def test_runner_records_query_failures_without_leaking_exception_text() -> None:
     assert "private source content" not in " ".join(result.warnings)
 
 
-def test_runner_rejects_non_synthetic_and_aggregate_scope_datasets() -> None:
-    dataset, split, manifest, queries = _fixtures()
+def test_runner_rejects_non_synthetic_and_aggregate_scope_datasets(tmp_path) -> None:
+    dataset, split, manifest, queries, snapshot_store = _fixtures(tmp_path)
     with pytest.raises(PermissionError, match="synthetic-only"):
         BenchmarkRunner().run(
             dataset=dataset.model_copy(update={"synthetic_only": False}),
             split=split,
             manifest=manifest,
+            snapshot_store=snapshot_store,
             queries=queries,
             adapter=FakeAdapter(),
         )
@@ -166,19 +206,21 @@ def test_runner_rejects_non_synthetic_and_aggregate_scope_datasets() -> None:
             dataset=aggregate_dataset,
             split=split,
             manifest=manifest,
+            snapshot_store=snapshot_store,
             queries=queries,
             adapter=FakeAdapter(),
         )
 
 
-def test_runner_rejects_manifest_or_test_split_mismatch_before_execution() -> None:
-    dataset, split, manifest, queries = _fixtures()
+def test_runner_rejects_manifest_or_test_split_mismatch_before_execution(tmp_path) -> None:
+    dataset, split, manifest, queries, snapshot_store = _fixtures(tmp_path)
     bad_manifest = manifest.model_copy(update={"snapshot_id": "other-snapshot"})
     with pytest.raises(ValueError, match="snapshot identity"):
         BenchmarkRunner().run(
             dataset=dataset,
             split=split,
             manifest=bad_manifest,
+            snapshot_store=snapshot_store,
             queries=queries,
             adapter=FakeAdapter(),
         )
@@ -192,13 +234,14 @@ def test_runner_rejects_manifest_or_test_split_mismatch_before_execution() -> No
         )
 
 
-def test_runner_rejects_adapter_identity_mismatch() -> None:
-    dataset, split, manifest, queries = _fixtures()
+def test_runner_rejects_adapter_identity_mismatch(tmp_path) -> None:
+    dataset, split, manifest, queries, snapshot_store = _fixtures(tmp_path)
     with pytest.raises(ValueError, match="engine identity"):
         BenchmarkRunner().run(
             dataset=dataset,
             split=split,
             manifest=manifest,
+            snapshot_store=snapshot_store,
             queries=queries,
             adapter=FakeAdapter(engine_version="2.0"),
         )
@@ -214,8 +257,8 @@ def test_query_requires_non_empty_relevant_ground_truth() -> None:
 
 
 
-def test_runner_marks_all_duplicate_candidate_queries_as_failed() -> None:
-    dataset, split, manifest, queries = _fixtures()
+def test_runner_marks_all_duplicate_candidate_queries_as_failed(tmp_path) -> None:
+    dataset, split, manifest, queries, snapshot_store = _fixtures(tmp_path)
 
     @dataclass
     class DuplicateAdapter:
@@ -232,6 +275,7 @@ def test_runner_marks_all_duplicate_candidate_queries_as_failed() -> None:
         dataset=dataset,
         split=split,
         manifest=manifest,
+        snapshot_store=snapshot_store,
         queries=queries,
         adapter=DuplicateAdapter(),
     )
@@ -241,14 +285,15 @@ def test_runner_marks_all_duplicate_candidate_queries_as_failed() -> None:
     assert len(result.warnings) == 2
 
 
-def test_runner_rejects_split_digest_and_sample_count_tampering() -> None:
-    dataset, split, manifest, queries = _fixtures()
+def test_runner_rejects_split_digest_and_sample_count_tampering(tmp_path) -> None:
+    dataset, split, manifest, queries, snapshot_store = _fixtures(tmp_path)
     bad_digest_dataset = dataset.model_copy(update={"split_manifest_digest": _digest("e")})
     with pytest.raises(ValueError, match="split manifest digest"):
         BenchmarkRunner().run(
             dataset=bad_digest_dataset,
             split=split,
             manifest=manifest,
+            snapshot_store=snapshot_store,
             queries=queries,
             adapter=FakeAdapter(),
         )
@@ -259,6 +304,7 @@ def test_runner_rejects_split_digest_and_sample_count_tampering() -> None:
             dataset=bad_count_dataset,
             split=split,
             manifest=manifest,
+            snapshot_store=snapshot_store,
             queries=queries,
             adapter=FakeAdapter(),
         )
