@@ -1,9 +1,9 @@
 # UM-GIF-01 — UniMemory Repository Fit Audit
 
-**Status:** Source audit reconciled with first implementation slice and CI evidence  
+**Status:** Source audit reconciled with semantic/performance fixes and P2.1 contract implementation  
 **Working branch:** `feat/um-gif-01-repo-fit-readme`  
 **Baseline audited:** `master` @ `c604e47786ec382a3bbe70e00bd069484b791920`  
-**Implementation checkpoint:** `7e4fb1538a940e25feee29e458f837b455f2f7cc`  
+**Verified semantic/performance checkpoint:** `aecfa1d05121759af54b482afcb35a3595b8ca97`  
 **Decision:** Integrate Uni-GIF as an optional, read-only intelligence layer over existing UniMemory/UM-PIE/UPIS foundations. Do not create a parallel memory substrate.
 
 ## 1. Executive decision
@@ -12,7 +12,7 @@ Uni-GIF fits UniMemory, but it must be placed after authoritative knowledge capt
 
 Core UniMemory remains authoritative. UM-PIE remains responsible for source ingestion, deterministic extraction and reconciliation. UPIS remains responsible for source versions, proposals, approvals, signed event envelopes and governed integration. Uni-GIF will own read-only graph projections, specialist-engine orchestration, prediction candidates and benchmark evidence.
 
-**Current gate:** GIF-P1 is OPEN. Model-runtime integration and graph projection work remain gated until semantic correctness, scope policy and package tests are green.
+**Current gate:** UniMemory semantic, performance and package CI gates are green (90/90). P1 scope-isolation proof remains open. P2.1 contracts are implemented; P2.2 projection builder and model runtime remain gated.
 
 ## 2. Verified repository baseline
 
@@ -53,7 +53,7 @@ Original finding: `add_fact()` retired every current fact with the same subject 
 
 Implementation slice: schema v11 adds `semantic_predicate_policies`; policy API supports FUNCTIONAL and MULTI. Unknown predicates default to MULTI to prevent accidental loss. Existing `version` is seeded FUNCTIONAL.
 
-**Remaining issue:** CI surfaced a compatibility expectation for `uses_memory_architecture`: existing behavior expects a new value to retire the previous one. This predicate must be reviewed and explicitly classified if its domain contract is functional. All other call sites require inventory before P1 closure.
+**Resolved:** migration v12 explicitly classifies `uses_memory_architecture` as FUNCTIONAL. The legacy regression test passes in the latest 90-test package run. Continue the broader predicate call-site inventory as a hardening task.
 
 ### F-02 — Generic PPR projection discards edge semantics
 PPR currently uses an undirected/tuple representation and cannot serve as a general typed graph contract.
@@ -63,7 +63,7 @@ Implementation slice adds `get_typed_local_neighborhood()`, returning directed S
 ### F-03 — PPR/project scope policy
 Core `semantic_triplets` do not carry project_scope; facts are global within a database instance. ProjectRegistry creates physically isolated per-project intelligence databases. This is not evidence of cross-project database leakage. However, project-scoped retrieval and unscoped semantic PPR need an explicit product policy.
 
-**Remaining issue:** scope must be carried through seed resolution, edge expansion, cache identity, snapshot identity and result evidence. This is a P1 blocker before P2.
+**Remaining issue:** typed semantic traversal is bound to a database connection and ProjectRegistry provisions physically isolated per-project databases, but there is not yet adversarial proof that all projection entry points preserve this boundary. P1 scope proof remains required before P2.2 builder.
 
 ### F-04 — Core graph and UM-PIE project graph have different isolation models
 No implicit union of global core facts, project knowledge and multiple project databases. Projection source must be explicitly global, single-project or an approved aggregate.
@@ -81,7 +81,7 @@ Older DAG/blueprint artifacts describe earlier baselines. They are marked histor
 Uni-GIF must consume existing validated state and emit evidence-linked prediction candidates. It must not duplicate ingestion, approval or signed-event security.
 
 ### F-09 — Existing graph simulation performance
-Latest UniMemory package CI failed the synthetic graph benchmark: `simulate_architecture_change` measured 54,591 ms against a 2,000 ms assertion. This is an existing performance gate surfaced by the package run; it must be profiled and fixed without weakening the test threshold.
+Resolved in the latest package run: the SCC cycle-analysis path was replaced with deterministic, iterative strongly-connected-component detection. The synthetic graph benchmark now passes within the unchanged 2,000 ms assertion; full package run reports 90 passed.
 
 ## 5. Target architecture and non-negotiable boundaries
 
@@ -111,7 +111,13 @@ Do not move existing modules in the first release. Begin with contracts and read
 
 ## 7. CI evidence and current status
 
-Workflow run: [50354512234](https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50354512234)
+Latest workflow run: [50360546464](https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50360546464)
+
+**UniMemory package job:** PASS — 90 passed in 4.84s. Critical Ruff and changed-file Ruff gates also passed.
+
+**Monorepo job:** FAILED — 466 passed, 9 failed, 6 skipped. Failures are in UniExec sandbox/timeouts, UniSkill symlink handling and SQLite concurrent initialization, UI Designer build-gate expectation, dialogue orchestration and MCP bridge integration. These are outside UniMemory and are tracked separately.
+
+### Historical workflow run: [50354512234](https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50354512234)
 
 **UniMemory package job:** FAILED — 88 passed, 2 failed.
 - `test_semantic_graph_and_bitemporal_evolution`: legacy `uses_memory_architecture` cardinality expectation not explicitly represented in the new policy table.
@@ -126,15 +132,20 @@ Critical Ruff gate and full Ruff on changed files passed in this run.
 | Work item | Status | Closure evidence |
 |---|---|---|
 | Schema v11 predicate policy registry | Implemented | `db.py` |
+| Schema v12 legacy functional predicate compatibility | Implemented; CI green | `db.py`; run 50360546464 |
 | Unknown predicates default MULTI | Implemented | `semantic.py` |
 | Explicit FUNCTIONAL policy with history retirement | Implemented | `semantic.py` |
 | Typed/directed neighborhood retrieval | Implemented | `semantic.py` |
 | Bitemporal entity resolution | Implemented | `semantic.py` |
-| Cardinality and typed traversal tests | Added; suite not green | Latest CI |
-| Legacy predicate call-site inventory | Open | Call-site audit + tests |
-| Scope-aware graph traversal contract | Open | P1 adversarial isolation tests |
-| Simulation performance regression | Open | Profile + optimized benchmark |
-| Read-only projection | Not started; blocked by P1 | P1 exit gate |
+| Cardinality and typed traversal tests | PASS | 90/90 UniMemory tests, run 50360546464 |
+| Synthetic graph simulation performance | PASS | Unchanged 2-second assertion passes in run 50360546464 |
+| P2.1 versioned graph contracts | Implemented; CI verification pending | `graph_intelligence/contracts.py` |
+| P2.1 scope, temporal, stable ID and digest contract tests | Added; CI verification pending | `test_graph_intelligence_contracts.py` |
+| Legacy predicate call-site inventory | Partially resolved | `uses_memory_architecture` migrated; broader audit remains |
+| Scope-aware graph traversal contract | Open | P1 adversarial isolation tests and cache/source boundary review |
+| Simulation performance regression | Resolved in latest package CI | SCC optimization; 90/90 tests pass |
+| P2.1 graph contracts | Implemented; CI verification pending | Contract tests and Ruff | 
+| Read-only projection builder (P2.2) | Not started; blocked by scope proof | P1/P2 scope and source immutability tests |
 | Engine registry/model adapters | Not started; blocked by P2/P3 | Approved experiments |
 
 ## 9. Audit limitations
@@ -147,6 +158,6 @@ Critical Ruff gate and full Ruff on changed files passed in this run.
 
 ## 10. Decision
 
-**APPROVE staged architecture and P0/P1 implementation; HOLD P2 projection and all model runtime integration until P1 gates pass.**
+**APPROVE staged architecture. UniMemory semantic/performance/package gates are green. P1 scope-isolation proof remains open; P2.1 contracts may be validated in parallel, while P2.2 projection builder and all model runtimes remain on HOLD until isolation and source immutability gates pass.**
 
 The full execution sequence, acceptance criteria, risk register and decision log are maintained in [UM-GIF Master Plan](./UM_GIF_MASTER_PLAN.md).
