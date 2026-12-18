@@ -530,10 +530,11 @@ Implementation commits:
 - [UniMemory README](../README.md)
 - [Repository Fit Audit](./UM_GIF_REPOSITORY_FIT_AUDIT.md)
 - [Deterministic Benchmark Lab Plan](./UM_GIF_BENCHMARK_LAB_PLAN.md)
+- [P2.4 Trusted Approval Security Audit](./UM_GIF_P2_4_TRUSTED_APPROVAL_SECURITY_AUDIT.md)
 - [UniMemory 2.0 DAG Spec — historical](../UNIMEMORY_2_0_DAG_SPEC.md)
 - [UniMemory 2.0 Master Blueprint — historical/reconciled](../UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
 
-**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts, P2.2 GLOBAL/PROJECT read-only builder and P2.3 atomic snapshot store pass 105/105 UniMemory tests. P2.4 aggregate adapter and aggregate approval-ledger implementation are present; the current approval-ledger CI run is pending. Cryptographic principal authentication/signatures remain open. Model runtimes remain blocked.
+**Current release gate (superseded by §12):** P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts, P2.2 GLOBAL/PROJECT read-only builder, P2.3 atomic snapshot store and P2.4 approval-ledger implementation are present. The corrected CI workflow package job passed 112/112 UniMemory tests with the critical Ruff gate on run 50370948126 (head 531664e9d715e95ef301ee04a72f32d285e8c373). Later documentation commits add the benchmark plan and security audit; run 50371121257 for the newer head is in progress. Trusted principal authentication, signed aggregate decisions and UPIS lifecycle integration remain open. Model runtimes remain blocked.
 
 
 ---
