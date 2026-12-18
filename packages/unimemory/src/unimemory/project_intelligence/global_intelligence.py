@@ -745,6 +745,8 @@ class GlobalIntelligenceLayer:
         governance_db_path: Path | str,
         approval_request_id: str,
     ) -> dict[str, Any]:
+        if self.read_only:
+            raise GlobalGovernanceError("Cannot withdraw project sharing from a read-only GlobalIntelligenceLayer")
         pid = validate_project_id(project_id)
         scope = self.project_sharing_scope(
             pid, decision="WITHDRAW", retention_policy="REVOKE_UNPUBLISHED_AND_DECREMENT"
@@ -1043,6 +1045,8 @@ class GlobalIntelligenceLayer:
         Human-only transition: VALIDATED -> APPROVED -> AGGREGATED -> INDEXED.
         Requires a UniGov credential-bound human decision for the exact contribution content.
         """
+        if self.read_only:
+            raise GlobalGovernanceError("Cannot approve contributions from a read-only GlobalIntelligenceLayer")
         scope = self.contribution_approval_scope(contribution_id)
         operation_id = self.aggregate_approval_operation_id(
             scope, operation_type="GLOBAL_CONTRIBUTION_APPROVAL"
