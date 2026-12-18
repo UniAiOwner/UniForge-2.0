@@ -4,7 +4,7 @@
 **Working branch:** `feat/um-gif-01-repo-fit-readme`  
 **Parent:** UniForge 2.0 / `packages/unimemory`  
 **Baseline audited:** `master` @ `c604e47786ec382a3bbe70e00bd069484b791920`  
-**Latest verified checkpoint:** `aecfa1d05121759af54b482afcb35a3595b8ca97` (UniMemory CI run 50360546464; P2.1 contract commits follow)
+**Latest verified implementation checkpoint:** `ad36f81d0bc651fad0c6a45de8e47c70a009ed21` (UniMemory CI run 50365678874)
 
 ---
 
@@ -212,9 +212,11 @@ Exit gate:
 ### P2 — Read-only graph projection and snapshot lifecycle
 **Objective:** materialize a deterministic, disposable graph view.
 
-**P2.1 status:** versioned contracts, explicit GLOBAL/PROJECT/APPROVED_AGGREGATE scope shapes, temporal selectors, provenance-bearing nodes/edges, deterministic scoped identity and content-digest validation are implemented. Contract and physical project-database isolation tests pass in CI.
+**P2.1 status:** versioned contracts, explicit GLOBAL/PROJECT/APPROVED_AGGREGATE scope shapes, temporal selectors, provenance-bearing nodes/edges, deterministic scoped identity and content-digest validation are implemented and tested.
 
-**P2.2 gate:** projection builder remains blocked until scope-isolation tests prove that a project snapshot cannot read another project's facts and approved aggregates cannot be formed without explicit approval.
+**P2.2 first slice implemented:** read-only SQLite projection builder for GLOBAL and registry-resolved PROJECT scopes; current and bitemporal point-in-time filters; deterministic source revision, node/edge IDs, content digest and snapshot ID; bounded node/edge limits with explicit INCOMPLETE status; source DB opened using SQLite `mode=ro`. Project database isolation, source immutability, temporal filtering, deterministic rebuild and bounded output tests pass.
+
+**Aggregate policy:** raw multi-project graph unions are explicitly rejected. An aggregate adapter must read only sanitized, threshold-approved GlobalIntelligence records and validate active consent; that adapter is not implemented.
 
 Deliverables:
 - Versioned projection schema and validation.
@@ -424,12 +426,12 @@ The previously discussed Poco F1 8GB RAM target is a constrained deployment targ
 - Regression tests added for cardinality, direction, provenance and historical resolution.
 - Package README, repository-fit audit and master plan updated on feature branch.
 
-### Latest CI run 50365139114 — 18 Dec 2026
-**UniMemory package job:** PASS — 97 passed in 4.67s. Critical Ruff, changed-file Ruff and complete package test suite all passed. This includes the legacy semantic cardinality regression and synthetic graph performance benchmark.
+### Latest CI run 50365678874 — 18 Dec 2026
+**UniMemory package job:** PASS — 102 passed in 3.93s. Critical Ruff, changed-file Ruff and complete package test suite all passed. This includes the legacy semantic cardinality regression and synthetic graph performance benchmark.
 
 **Monorepo job:** FAILED — 466 passed, 9 failed, 6 skipped. Failures are in UniExec sandbox/timeouts, UniSkill broken-symlink detection, UniSkill SQLite concurrent initialization, UI Designer build-gate expectation, dialogue orchestration and MCP bridge integration. These are outside the UniMemory package and remain separately tracked.
 
-Exact run: https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50365139114
+Exact run: https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50365678874
 
 ### Historical CI run 50354512234 — 18 Dec 2026
 **UniMemory package job:** FAILED — 88 passed, 2 failed.
@@ -449,8 +451,9 @@ Exact run: https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50365139114
 4. Optimize the algorithm/query plan and add a focused regression/performance test; do not relax the existing 2-second target without measured justification and explicit approval.
 5. Run focused failing tests locally/CI, then full UniMemory package suite.
 6. Complete P1 scope-aware traversal/cache isolation review and adversarial tests.
-7. Verify P2.1 contract CI; then implement P2.2 read-only projection builder with source DB immutability tests.
-8. Keep unrelated monorepo failures in a separate UniForge stabilization workstream.
+7. Implement the approved-aggregate adapter over sanitized GlobalIntelligence records only; reject raw project graph unions.
+8. Add snapshot retention/atomic publish only after builder correctness and source immutability gates remain green.
+9. Keep unrelated monorepo failures in a separate UniForge stabilization workstream.
 
 ## 12. Decision log
 
@@ -482,4 +485,4 @@ Exact run: https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50365139114
 - [UniMemory 2.0 DAG Spec — historical](../UNIMEMORY_2_0_DAG_SPEC.md)
 - [UniMemory 2.0 Master Blueprint — historical/reconciled](../UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
 
-**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts and physical per-project database isolation tests are implemented and pass (97/97). P2.2 projection builder remains gated on an approved-aggregate authorization integration test and source immutability tests; model runtimes remain blocked.
+**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts and P2.2 GLOBAL/PROJECT read-only builder pass 102/102 UniMemory tests. P2.2 aggregate adapter remains blocked until it reads only sanitized, threshold-approved GlobalIntelligence records and validates active consent. Model runtimes remain blocked.
