@@ -88,7 +88,7 @@ Recommended flow:
 
 **Evidence:** `UnifiedRetriever.retrieve()` receives `project_scope` for working memory and FTS filtering, but calls `compute_hipporag_pagerank(start_entities=...)` without scope. Semantic graph traversal itself has no project-scope parameter.
 
-**Risk:** Where multiple project contexts share one core database, a project-scoped recall request may still traverse the shared semantic graph because PPR receives no scope. This is not proof of leakage across ProjectRegistry's physically isolated per-project databases; it is a scope-contract gap in the shared-core retrieval path that must be tested and made explicit before projection.
+**Risk:** Core semantic_triplets do not carry a project_scope column; they are global within the database instance. ProjectRegistry creates physically isolated per-project intelligence databases, so this is not evidence of cross-project database leakage. However, UnifiedRetriever's project-scoped FTS filtering and unscoped PPR traversal express different policies: global semantic facts are available to associative recall without an explicit include-global switch. The product contract must state whether that is intentional, and tests must verify that project databases never share graph rows.
 
 **Required action:** Add a scope contract and tests. Decide whether global facts are visible under a project policy, and enforce it consistently in seed resolution, neighborhood traversal, cache keys and FTS.
 
@@ -232,3 +232,21 @@ The package README should explain, in this order:
 **APPROVE architecture planning; HOLD model runtime integration.**
 
 Uni-GIF belongs as an optional read-only intelligence fabric between the existing authoritative knowledge lifecycle and governed retrieval. UM-PIE remains the ingestion/reconciliation layer; UPIS remains the source-version/proposal/approval/event-governance layer; core UniMemory remains the authoritative memory and deterministic retrieval substrate.
+
+
+## 11. Implementation progress — feature branch
+
+**Working branch:** \`feat/um-gif-01-repo-fit-readme\`
+
+| Work item | Status | Evidence |
+|---|---|---|
+| Schema v11 predicate policy registry | Implemented | \`db.py\` |
+| Unknown predicates default to MULTI | Implemented | \`semantic.py\` |
+| Explicit FUNCTIONAL policy with historical retirement | Implemented | \`semantic.py\` |
+| Typed/directed neighborhood retrieval | Implemented | \`semantic.py\` |
+| Bitemporal entity resolution for historical seeds | Implemented | \`semantic.py\` |
+| Predicate cardinality regression tests | Added | \`test_phase2_retrieval_bitemporal.py\` |
+| Typed/directed and temporal neighborhood tests | Added | \`test_phase2_retrieval_bitemporal.py\` |
+| Full monorepo CI | Running; not yet certified | GitHub Actions |
+
+**Important:** Source changes are committed to the feature branch. Do not mark GIF-P1 complete until the latest workflow passes and the new behavior has been reviewed against existing call sites and migration compatibility.
