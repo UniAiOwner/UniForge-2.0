@@ -583,7 +583,8 @@ class GlobalIntelligenceLayer:
                     scope=scope,
                 )
                 if (
-                    provenance["actor_id"] != str(policy["authorized_by"])
+                    not str(policy["authorized_at"]).strip()
+                    or provenance["actor_id"] != str(policy["authorized_by"])
                     or provenance["credential_sha256"] != str(policy["credential_sha256"])
                     or provenance["key_id"] != str(policy["key_id"])
                 ):
@@ -618,7 +619,9 @@ class GlobalIntelligenceLayer:
                     scope=scope,
                 )
                 if (
-                    provenance["actor_id"] != str(contribution["approved_by"])
+                    not str(contribution["approved_at"]).strip()
+                    or not bool(contribution["sanitization_passed"])
+                    or provenance["actor_id"] != str(contribution["approved_by"])
                     or provenance["credential_sha256"] != str(contribution["credential_sha256"])
                     or provenance["key_id"] != str(contribution["key_id"])
                 ):
