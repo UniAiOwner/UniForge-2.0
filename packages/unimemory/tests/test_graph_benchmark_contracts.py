@@ -148,7 +148,15 @@ def test_result_record_enforces_query_accounting_and_latency_order() -> None:
     )
     assert record.completed_query_count == 1
     with pytest.raises(ValidationError, match="sum to total_query_count"):
-        record.model_copy(update={"failed_query_count": 2})
+        BenchmarkResultRecord(
+            run_manifest_digest=benchmark_digest(_run_manifest()),
+            status=BenchmarkRunStatus.PARTIAL,
+            total_query_count=2,
+            completed_query_count=1,
+            failed_query_count=2,
+            skipped_query_count=0,
+            query_results=(query,),
+        )
     with pytest.raises(ValidationError, match="monotonically"):
         BenchmarkResultRecord(
             run_manifest_digest=benchmark_digest(_run_manifest()),
