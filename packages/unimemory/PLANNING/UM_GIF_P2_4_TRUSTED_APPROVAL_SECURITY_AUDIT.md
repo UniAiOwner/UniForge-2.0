@@ -24,7 +24,7 @@ The actual P2.4 blocker is **integration**, not absence of trusted identity infr
 2. The aggregate approval ledger does not require a UniGov `HUMAN_APPROVED` record or its verified credential provenance.
 3. The UPIS `KnowledgeProposalManager` decision path still accepts actor labels rather than a verified UniGov approval reference.
 4. The signed event pipeline and the human-principal credential pipeline are separate; event signatures alone do not imply human authorization.
-5. Aggregate revocation must be bound to an authenticated decision, not a caller-supplied actor label.
+5. Aggregate revocation must be bound to an authenticated decision, not a caller-supplied actor label. Upstream project-sharing consent and contribution approval also need this binding.
 
 **Security decision:** the existing UniGov credential system is the authority. UM-GIF must consume its verified approval record; it must not invent a second identity system or treat the GlobalIntelligence actor strings as authenticated.
 
@@ -61,6 +61,13 @@ Legacy string-only approval is explicitly rejected by the UniGov decision API.
 ### F-06 — Signed event security is a separate control
 
 `EventSecurityProcessor` verifies event integrity, signatures, key lifecycle, replay/idempotency and project scope. Its module signing identity is not automatically equivalent to a trusted human principal or role. Human governance decisions must continue to use the UniGov principal/credential chain.
+
+### F-07 — Global sharing consent and contribution approval also use actor labels
+
+`GlobalIntelligenceLayer.authorize_project_sharing(... actor_id, actor_type ...)` and `approve_and_aggregate(... actor_id, actor_type ...)` still rely on caller-supplied actor labels. The approved-aggregate builder currently consumes those consent and contribution records as source eligibility/provenance.
+
+**Risk:** hardening only the final aggregate approval would leave the upstream consent and contribution authorization steps weaker than the UniGov trusted credential system. A cryptographically authenticated aggregate approval cannot retroactively authenticate the consent that admitted the source data.
+
 
 ## 3. Required target architecture
 
@@ -110,7 +117,7 @@ For aggregate governance, stage an explicit UPIS proposal containing the aggrega
 | P2.4-A | Reuse existing UniGov request/credential/decision APIs; define aggregate operation and canonical scope | No new identity subsystem; exact scope binding tested |
 | P2.4-B | Replace actor-string aggregate approval with UniGov-backed approval reference | Legacy string-only path fails closed |
 | P2.4-C | Make aggregate projection verification check UniGov state, credential provenance, nonce, expiry and revocation | Missing/stale/revoked approval cannot build |
-| P2.4-D | Add authenticated revocation and UPIS proposal linkage | One authoritative lifecycle; idempotent recovery |
+| P2.4-D | Add authenticated revocation, sharing-consent and contribution-approval flows | Every cross-project admission/approval action has verified UniGov provenance |
 | P2.4-E | Adversarial tests and CI | Package + monorepo integration gates pass |
 
 ## 5. Security qualification
@@ -134,3 +141,16 @@ Until P2.4-A through P2.4-E pass:
 ## 7. Audit conclusion
 
 The repository has a reusable trusted human authentication and approval implementation. The next correct step is to integrate UM-GIF with UniGov's existing signed credential and approval ledger, then bind that verified decision into the aggregate projection and UPIS lifecycle. Rebuilding identity primitives would duplicate authority and increase attack surface.
+
+## 8. Feature-branch integration checkpoint — 2026-12-19
+
+The first implementation slice now reuses the existing UniGov trusted credential system:
+- `unigov.aggregate_approvals` creates exact-revision aggregate approval and revocation requests in `.unigov/state.db`.
+- The standard interactive UniGov operator flow signs and records each decision; UM-GIF does not issue credentials.
+- `GlobalIntelligenceLayer.approve_aggregate_projection` now requires a persisted `HUMAN_APPROVED` request with matching operation ID/type, canonical scope, credential digest, consumed nonce, expiry and non-revoked principal/key provenance.
+- Aggregate projection build now requires the UniGov governance DB and revalidates that same approval record and current source/consent revision.
+- Aggregate revocation requires a separate UniGov `HUMAN_APPROVED` revocation request.
+- The old actor-string-only approval/revocation signatures no longer satisfy the API contract.
+- Root monorepo integration tests exercise real Ed25519 principal assertion, issuer credential, nonce consumption, approval, projection build, provenance tampering and authenticated revocation.
+
+**Not yet complete:** the root integration suite and package suite must pass on the exact branch head; UPIS `KnowledgeProposalManager` linkage is still pending; sharing-consent and contribution-approval actions still need UniGov credential binding; same-UID host compromise remains outside software-only key custody guarantees.
