@@ -226,3 +226,77 @@ def test_semantic_predicate_policy_rejects_unknown_cardinality(tmp_path: Path):
     finally:
         conn.close()
 
+def test_typed_graph_neighborhood_preserves_direction_and_provenance(tmp_path: Path):
+    conn = init_db(tmp_path / "typed_neighborhood.db")
+    try:
+        sem = SemanticGraphManager(conn)
+        outgoing = sem.add_fact(
+            "UniForge",
+            "DEPENDS_ON",
+            "UniMemory",
+            confidence=0.91,
+            provenance="architecture_adr",
+            authority="founder",
+        )
+        incoming = sem.add_fact(
+            "UniVerify",
+            "VALIDATES",
+            "UniForge",
+            confidence=0.87,
+            provenance="verification_plan",
+            authority="governor",
+        )
+
+        edges = sem.get_typed_local_neighborhood(["UniForge"], max_hops=1, max_edges=10)
+        by_id = {edge.fact_id: edge for edge in edges}
+
+        assert set(by_id) == {outgoing.fact_id, incoming.fact_id}
+        assert by_id[outgoing.fact_id].subject == "UniForge"
+        assert by_id[outgoing.fact_id].predicate == "DEPENDS_ON"
+        assert by_id[outgoing.fact_id].object == "UniMemory"
+        assert by_id[outgoing.fact_id].provenance == "architecture_adr"
+        assert by_id[outgoing.fact_id].authority == "founder"
+        assert by_id[incoming.fact_id].subject == "UniVerify"
+        assert by_id[incoming.fact_id].object == "UniForge"
+        assert by_id[incoming.fact_id].predicate == "VALIDATES"
+    finally:
+        conn.close()
+
+
+def test_typed_graph_neighborhood_respects_valid_time_window(tmp_path: Path):
+    conn = init_db(tmp_path / "typed_neighborhood_temporal.db")
+    try:
+        sem = SemanticGraphManager(conn)
+        january_edge = sem.add_fact(
+            "UniForge",
+            "CONTAINS",
+            "UniMemory",
+            valid_from="2026-01-01T00:00:00+00:00",
+            tx_from="2026-01-01T00:00:00+00:00",
+        )
+        march_edge = sem.add_fact(
+            "UniMemory",
+            "USES",
+            "SQLite",
+            valid_from="2026-03-01T00:00:00+00:00",
+            tx_from="2026-03-01T00:00:00+00:00",
+        )
+
+        february = sem.get_typed_local_neighborhood(
+            ["UniForge"],
+            max_hops=2,
+            max_edges=10,
+            valid_at="2026-02-01T00:00:00+00:00",
+        )
+        april = sem.get_typed_local_neighborhood(
+            ["UniForge"],
+            max_hops=2,
+            max_edges=10,
+            valid_at="2026-04-01T00:00:00+00:00",
+        )
+
+        assert {edge.fact_id for edge in february} == {january_edge.fact_id}
+        assert {edge.fact_id for edge in april} == {january_edge.fact_id, march_edge.fact_id}
+    finally:
+        conn.close()
+
