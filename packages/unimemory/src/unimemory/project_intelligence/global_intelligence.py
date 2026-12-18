@@ -1139,7 +1139,7 @@ class GlobalIntelligenceLayer:
             operation_id = str(row["governance_operation_id"] or "")
             credential_sha256 = str(row["credential_sha256"] or "").lower()
             key_id = str(row["key_id"] or "")
-            governance_verified = bool(
+            governance_provenance_present = bool(
                 request_id
                 and operation_id
                 and key_id
@@ -1149,12 +1149,12 @@ class GlobalIntelligenceLayer:
             )
             return GlobalSharingPolicy(
                 project_id=str(row["project_id"]),
-                authorized=bool(row["authorized"]) and not str(row["withdrawn_at"]) and governance_verified,
+                authorized=bool(row["authorized"]) and not str(row["withdrawn_at"]) and governance_provenance_present,
                 authorized_by=str(row["authorized_by"]),
                 authorized_at=str(row["authorized_at"]),
                 withdrawn_at=str(row["withdrawn_at"]),
                 retention_policy=str(row["retention_policy"]),
-                governance_verified=governance_verified,
+                governance_provenance_present=governance_provenance_present,
                 governance_approval_request_id=request_id,
             )
 
