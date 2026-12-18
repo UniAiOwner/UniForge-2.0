@@ -186,10 +186,11 @@ A green historical report is not proof that the current checkout passes. Record 
 
 ## Planning documents
 
-- [UniMemory 2.0 Master Blueprint](PLANNING/UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
-- [UM-PIE Completion Report](PLANNING/UM_PIE_COMPLETION_REPORT.md)
+- [UniMemory 2.0 Master Blueprint](PLANNING/UNIMEMORY_2_0_MASTER_BLUEPRINT.md) — historical design baseline; see its reconciliation notice.
+- [UM-PIE Completion Report](PLANNING/UM_PIE_COMPLETION_REPORT.md) — historical completion evidence; not a substitute for current-master verification.
 - [Uni-GIF Repository Fit Audit](PLANNING/UM_GIF_REPOSITORY_FIT_AUDIT.md)
 - [Uni-GIF Master Plan](PLANNING/UM_GIF_MASTER_PLAN.md)
+- [Legacy DAG Spec](PLANNING/UNIMEMORY_2_0_DAG_SPEC.md) — retained for traceability and explicitly marked historical.
 
 ## License
 
