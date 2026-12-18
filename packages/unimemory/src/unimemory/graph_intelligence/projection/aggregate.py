@@ -34,9 +34,10 @@ from unimemory.project_intelligence.global_intelligence import (
 class ApprovedAggregateProjectionBuilder:
     """Build a disposable aggregate projection after independent UPIS approval checks.
 
-    The approval verifier must resolve the supplied reference against the authoritative
-    UPIS approval/event store. A truthy string or the existence of an aggregate record
-    is not itself approval evidence.
+    Approval is verified directly against the GlobalIntelligence aggregate approval
+    ledger, the shared governance store for cross-project approvals. The approval is
+    bound to the current aggregate content/consent revision; no caller-supplied callback
+    or boolean can bypass the ledger.
     """
 
     @classmethod
