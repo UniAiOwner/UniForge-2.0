@@ -194,7 +194,7 @@ def test_aggregate_projection_rejects_tampered_unigov_decision_provenance(tmp_pa
         conn.commit()
 
     reader = ProjectRegistry(writer.storage_root, read_only=True)
-    with pytest.raises(GlobalGovernanceError, match="principal or role is not authorized"):
+    with pytest.raises(GlobalGovernanceError, match="UPIS aggregate approval is missing, revoked, stale"):
         GraphProjectionBuilder.build_approved_aggregate(
             reader.get_global_intelligence(min_contributors=3),
             reader,
