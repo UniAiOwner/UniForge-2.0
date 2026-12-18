@@ -631,18 +631,96 @@ class GlobalIntelligenceLayer:
             )
         return clean
 
+    @staticmethod
+    def _sharing_scope_from_connection(
+        conn: sqlite3.Connection,
+        project_id: str,
+        *,
+        decision: str,
+        retention_policy: str,
+    ) -> dict[str, str]:
+        row = conn.execute(
+            """
+            SELECT project_id, authorized, authorized_by, authorized_at,
+                   withdrawn_at, retention_policy
+            FROM global_sharing_policies WHERE project_id = ?
+            """,
+            (project_id,),
+        ).fetchone()
+        current_state = (
+            {
+                "project_id": str(row["project_id"]),
+                "authorized": bool(row["authorized"]),
+                "authorized_by": str(row["authorized_by"] or ""),
+                "authorized_at": str(row["authorized_at"] or ""),
+                "withdrawn_at": str(row["withdrawn_at"] or ""),
+                "retention_policy": str(row["retention_policy"] or ""),
+            }
+            if row
+            else {
+                "project_id": project_id,
+                "authorized": False,
+                "authorized_by": "",
+                "authorized_at": "",
+                "withdrawn_at": "",
+                "retention_policy": "",
+            }
+        )
+        current_digest = hashlib.sha256(
+            json.dumps(current_state, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        return {
+            "project_id": project_id,
+            "decision": decision,
+            "current_policy_digest": current_digest,
+            "retention_policy": retention_policy,
+        }
+
+    def project_sharing_scope(
+        self,
+        project_id: str,
+        *,
+        decision: str,
+        retention_policy: str = "REVOKE_UNPUBLISHED_AND_DECREMENT",
+    ) -> dict[str, str]:
+        pid = validate_project_id(project_id)
+        if decision not in {"AUTHORIZE", "WITHDRAW"}:
+            raise ValueError("sharing decision must be AUTHORIZE or WITHDRAW")
+        with self._connect() as conn:
+            return self._sharing_scope_from_connection(
+                conn, pid, decision=decision, retention_policy=retention_policy
+            )
+
     def authorize_project_sharing(
         self,
         *,
         project_id: str,
-        actor_id: str,
-        actor_type: str,
+        governance_db_path: Path | str,
+        approval_request_id: str,
         retention_policy: str = "REVOKE_UNPUBLISHED_AND_DECREMENT",
     ) -> GlobalSharingPolicy:
+        if self.read_only:
+            raise GlobalGovernanceError("Cannot authorize project sharing from a read-only GlobalIntelligenceLayer")
         pid = validate_project_id(project_id)
-        human = self._validate_human_actor(actor_id, actor_type)
+        scope = self.project_sharing_scope(
+            pid, decision="AUTHORIZE", retention_policy=retention_policy
+        )
+        operation_id = self.aggregate_approval_operation_id(
+            scope, operation_type="GLOBAL_PROJECT_SHARING_AUTHORIZE"
+        )
+        provenance = self._verify_unigov_approval_record(
+            governance_db_path,
+            approval_request_id=approval_request_id,
+            operation_id=operation_id,
+            operation_type="GLOBAL_PROJECT_SHARING_AUTHORIZE",
+            scope=scope,
+        )
         now = datetime.now(UTC).isoformat()
         with self._connect() as conn:
+            if scope != self._sharing_scope_from_connection(
+                conn, pid, decision="AUTHORIZE", retention_policy=retention_policy
+            ):
+                raise GlobalGovernanceError("Project sharing policy changed after UniGov approval request")
             conn.execute(
                 """
                 INSERT INTO global_sharing_policies (
@@ -655,7 +733,7 @@ class GlobalIntelligenceLayer:
                     withdrawn_at = '',
                     retention_policy = excluded.retention_policy
                 """,
-                (pid, human, now, retention_policy),
+                (pid, provenance["actor_id"], now, retention_policy),
             )
             conn.commit()
         return self.get_sharing_policy(pid)
@@ -664,15 +742,32 @@ class GlobalIntelligenceLayer:
         self,
         *,
         project_id: str,
-        actor_id: str,
-        actor_type: str,
+        governance_db_path: Path | str,
+        approval_request_id: str,
     ) -> dict[str, Any]:
         pid = validate_project_id(project_id)
-        human = self._validate_human_actor(actor_id, actor_type)
+        scope = self.project_sharing_scope(
+            pid, decision="WITHDRAW", retention_policy="REVOKE_UNPUBLISHED_AND_DECREMENT"
+        )
+        operation_id = self.aggregate_approval_operation_id(
+            scope, operation_type="GLOBAL_PROJECT_SHARING_WITHDRAW"
+        )
+        provenance = self._verify_unigov_approval_record(
+            governance_db_path,
+            approval_request_id=approval_request_id,
+            operation_id=operation_id,
+            operation_type="GLOBAL_PROJECT_SHARING_WITHDRAW",
+            scope=scope,
+        )
         now = datetime.now(UTC).isoformat()
         digest = self._contributor_digest(pid)
 
         with self._connect() as conn:
+            if scope != self._sharing_scope_from_connection(
+                conn, pid, decision="WITHDRAW",
+                retention_policy="REVOKE_UNPUBLISHED_AND_DECREMENT",
+            ):
+                raise GlobalGovernanceError("Project sharing policy changed after UniGov withdrawal request")
             conn.execute(
                 """
                 INSERT INTO global_sharing_policies (
@@ -682,7 +777,7 @@ class GlobalIntelligenceLayer:
                     authorized = 0,
                     withdrawn_at = excluded.withdrawn_at
                 """,
-                (pid, human, now),
+                (pid, provenance["actor_id"], now),
             )
             affected_patterns = [
                 str(r["pattern_key"])
@@ -901,18 +996,64 @@ class GlobalIntelligenceLayer:
             ).fetchone()
         return self._row_to_contrib(row)
 
+    def _contribution_approval_scope_from_row(self, row: sqlite3.Row) -> dict[str, str]:
+        content = {
+            "contribution_id": str(row["contribution_id"]),
+            "project_id": str(row["project_id"]),
+            "contributor_digest": str(row["contributor_digest"]),
+            "pattern_key": str(row["pattern_key"]),
+            "category": str(row["category"]),
+            "title": str(row["title"]),
+            "description": str(row["description"]),
+            "sanitization_passed": bool(row["sanitization_passed"]),
+            "lifecycle_status": str(row["lifecycle_status"]),
+        }
+        digest = hashlib.sha256(
+            json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+        return {
+            "contribution_id": content["contribution_id"],
+            "project_id": content["project_id"],
+            "pattern_key": content["pattern_key"],
+            "content_digest": digest,
+            "decision": "APPROVE",
+        }
+
+    def contribution_approval_scope(self, contribution_id: str) -> dict[str, str]:
+        clean_id = contribution_id.strip()
+        if not clean_id:
+            raise ValueError("contribution_id is required")
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM global_intelligence_contributions WHERE contribution_id = ?",
+                (clean_id,),
+            ).fetchone()
+        if row is None:
+            raise KeyError(f"Global contribution '{clean_id}' not found")
+        return self._contribution_approval_scope_from_row(row)
+
     def approve_and_aggregate(
         self,
         *,
         contribution_id: str,
-        actor_id: str,
-        actor_type: str,
+        governance_db_path: Path | str,
+        approval_request_id: str,
     ) -> GlobalPatternContribution:
         """
         Human-only transition: VALIDATED -> APPROVED -> AGGREGATED -> INDEXED.
-        Global queryable visibility activates ONLY when contributor_count >= min_contributors.
+        Requires a UniGov credential-bound human decision for the exact contribution content.
         """
-        human = self._validate_human_actor(actor_id, actor_type)
+        scope = self.contribution_approval_scope(contribution_id)
+        operation_id = self.aggregate_approval_operation_id(
+            scope, operation_type="GLOBAL_CONTRIBUTION_APPROVAL"
+        )
+        provenance = self._verify_unigov_approval_record(
+            governance_db_path,
+            approval_request_id=approval_request_id,
+            operation_id=operation_id,
+            operation_type="GLOBAL_CONTRIBUTION_APPROVAL",
+            scope=scope,
+        )
         now = datetime.now(UTC).isoformat()
         with self._connect() as conn:
             row = conn.execute(
@@ -921,6 +1062,8 @@ class GlobalIntelligenceLayer:
             ).fetchone()
             if not row:
                 raise KeyError(f"Global contribution '{contribution_id}' not found.")
+            if self._contribution_approval_scope_from_row(row) != scope:
+                raise GlobalGovernanceError("Contribution content or lifecycle changed after UniGov approval request")
             if str(row["lifecycle_status"]) in ("REJECTED", "WITHDRAWN") or not bool(row["sanitization_passed"]):
                 raise GlobalGovernanceError(
                     f"Cannot approve '{contribution_id}' with status='{row['lifecycle_status']}'."
@@ -933,7 +1076,7 @@ class GlobalIntelligenceLayer:
                 SET lifecycle_status = 'APPROVED', approved_by = ?, approved_at = ?, updated_at = ?
                 WHERE contribution_id = ?
                 """,
-                (human, now, now, contribution_id),
+                (provenance["actor_id"], now, now, contribution_id),
             )
             distinct_cnt = int(
                 conn.execute(
