@@ -27,7 +27,10 @@ def _validate_ranking(ranked_ids: Sequence[str]) -> tuple[str, ...]:
 def _validate_relevance(relevance_by_candidate: Mapping[str, int]) -> None:
     if any(not key.strip() for key in relevance_by_candidate):
         raise ValueError("relevance candidate IDs must be non-empty")
-    if any(isinstance(value, bool) or value < 0 for value in relevance_by_candidate.values()):
+    if any(
+        not isinstance(value, int) or isinstance(value, bool) or value < 0
+        for value in relevance_by_candidate.values()
+    ):
         raise ValueError("relevance grades must be non-negative integers")
 
 
