@@ -721,26 +721,83 @@ class ChangeImpactEngine:
             existing_adj.setdefault(s, []).append(o)
 
         def _find_all_cycles(adj: dict[str, list[str]]) -> list[list[str]]:
-            cycles: list[list[str]] = []
-            seen_cycles: set[tuple[str, ...]] = set()
-            nodes = sorted(set(adj.keys()) | {v for vs in adj.values() for v in vs})
+            """Return one deterministic cycle witness per cyclic SCC in O(V + E).
 
-            def _dfs(start: str, curr: str, path: list[str], on_stack: set[str]) -> None:
-                for nxt in sorted(adj.get(curr, [])):
-                    if nxt.lower() == start.lower() and len(path) >= 2:
-                        cyc = [*path, nxt]
-                        norm_cyc = tuple(x.lower() for x in cyc)
-                        if norm_cyc not in seen_cycles:
-                            seen_cycles.add(norm_cyc)
-                            cycles.append(cyc)
-                    elif nxt.lower() not in on_stack and len(path) < 12:
-                        on_stack.add(nxt.lower())
-                        _dfs(start, nxt, [*path, nxt], on_stack)
-                        on_stack.remove(nxt.lower())
+            Enumerating every simple cycle is exponential on dense graphs and is
+            unnecessary for compatibility classification. Strongly connected
+            components preserve the safety signal while bounding the analysis.
+            """
+            nodes = sorted(set(adj) | {v for targets in adj.values() for v in targets})
+            graph = {node: sorted(set(adj.get(node, []))) for node in nodes}
+            index = 0
+            indices: dict[str, int] = {}
+            lowlinks: dict[str, int] = {}
+            stack: list[str] = []
+            on_stack: set[str] = set()
+            components: list[list[str]] = []
 
-            for n in nodes:
-                _dfs(n, n, [n], {n.lower()})
-            return cycles
+            def _strong_connect(node: str) -> None:
+                nonlocal index
+                indices[node] = index
+                lowlinks[node] = index
+                index += 1
+                stack.append(node)
+                on_stack.add(node)
+
+                for nxt in graph.get(node, []):
+                    if nxt not in indices:
+                        _strong_connect(nxt)
+                        lowlinks[node] = min(lowlinks[node], lowlinks[nxt])
+                    elif nxt in on_stack:
+                        lowlinks[node] = min(lowlinks[node], indices[nxt])
+
+                if lowlinks[node] == indices[node]:
+                    component: list[str] = []
+                    while stack:
+                        member = stack.pop()
+                        on_stack.remove(member)
+                        component.append(member)
+                        if member == node:
+                            break
+                    components.append(sorted(component))
+
+            for node in nodes:
+                if node not in indices:
+                    _strong_connect(node)
+
+            witnesses: list[list[str]] = []
+            for component in components:
+                members = set(component)
+                if len(component) == 1 and component[0] not in graph.get(component[0], []):
+                    continue
+
+                path: list[str] = []
+                positions: dict[str, int] = {}
+                witness: list[str] | None = None
+
+                def _find_witness(node: str) -> bool:
+                    nonlocal witness
+                    positions[node] = len(path)
+                    path.append(node)
+                    for nxt in graph.get(node, []):
+                        if nxt not in members:
+                            continue
+                        if nxt in positions:
+                            witness = [*path[positions[nxt]:], nxt]
+                            return True
+                        if _find_witness(nxt):
+                            return True
+                    path.pop()
+                    positions.pop(node, None)
+                    return False
+
+                for node in component:
+                    if _find_witness(node):
+                        break
+                if witness:
+                    witnesses.append(witness)
+
+            return sorted(witnesses, key=lambda cycle: tuple(part.lower() for part in cycle))
 
         pre_cycles = _find_all_cycles(existing_adj)
         pre_cycle_sigs = {tuple(x.lower() for x in c) for c in pre_cycles}
