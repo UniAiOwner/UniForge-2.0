@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -370,7 +371,7 @@ def test_global_pattern_query_fails_closed_when_source_key_is_revoked(tmp_path: 
         )
         conn.commit()
 
-    assert layer.query_global_patterns(governance_db_path=governance_db) == ()
+    assert layer.query_global_patterns(governance_db_path=governance_db) == []
 
 
 def test_legacy_actor_label_sharing_policy_is_disabled_on_migration(tmp_path: Path) -> None:
