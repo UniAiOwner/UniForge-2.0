@@ -178,7 +178,198 @@ class GlobalIntelligenceLayer:
                     updated_at TEXT NOT NULL
                 );
             """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS global_aggregate_approvals (
+                    approval_reference TEXT PRIMARY KEY,
+                    aggregate_id TEXT NOT NULL,
+                    source_revision TEXT NOT NULL,
+                    decision TEXT NOT NULL CHECK(decision IN ('APPROVED','REVOKED')),
+                    actor_id TEXT NOT NULL,
+                    actor_type TEXT NOT NULL CHECK(actor_type IN ('human','governor','founder')),
+                    rationale TEXT NOT NULL DEFAULT '',
+                    approved_at TEXT NOT NULL,
+                    revoked_at TEXT NOT NULL DEFAULT ''
+                );
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS global_aggregate_approval_events (
+                    event_id TEXT PRIMARY KEY,
+                    approval_reference TEXT NOT NULL,
+                    aggregate_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL CHECK(event_type IN ('APPROVED','REVOKED')),
+                    actor_id TEXT NOT NULL,
+                    actor_type TEXT NOT NULL CHECK(actor_type IN ('human','governor','founder')),
+                    rationale TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(approval_reference) REFERENCES global_aggregate_approvals(approval_reference)
+                );
+            """)
             conn.commit()
+
+    def get_aggregate_source_revision(self) -> str:
+        """Return a deterministic digest of currently eligible aggregate content and consent.
+
+        The digest intentionally excludes project identifiers and includes only opaque
+        contributor digests, approved contribution content, pattern revisions and the
+        active-sharing set. Any content, approval-state or consent change invalidates
+        aggregate-level approvals.
+        """
+        with self._connect() as conn:
+            patterns = conn.execute(
+                """
+                SELECT pattern_key, category, title, description, contributor_count,
+                       min_required_contributors, aggregation_revision, status
+                FROM global_architectural_patterns
+                WHERE status IN ('APPROVED','INDEXED')
+                ORDER BY pattern_key ASC
+                """
+            ).fetchall()
+            contributions = conn.execute(
+                """
+                SELECT contributor_digest, pattern_key, category, title, description,
+                       lifecycle_status, sanitization_passed, approved_by, approved_at
+                FROM global_intelligence_contributions
+                WHERE lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                ORDER BY pattern_key ASC, contributor_digest ASC
+                """
+            ).fetchall()
+            policies = conn.execute(
+                """
+                SELECT project_id FROM global_sharing_policies
+                WHERE authorized = 1 AND withdrawn_at = ''
+                ORDER BY project_id ASC
+                """
+            ).fetchall()
+            salt_row = conn.execute(
+                "SELECT value FROM global_layer_meta WHERE key = 'digest_salt'"
+            ).fetchone()
+            salt = str(salt_row["value"]) if salt_row else "fallback"
+        active_digests = sorted(
+            hashlib.sha256(f"{salt}|{str(row['project_id'])}".encode("utf-8")).hexdigest()[:24]
+            for row in policies
+        )
+        payload = {
+            "patterns": [dict(row) for row in patterns],
+            "contributions": [dict(row) for row in contributions],
+            "active_contributor_digests": active_digests,
+        }
+        return hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+
+    def approve_aggregate_projection(
+        self,
+        *,
+        aggregate_id: str,
+        expected_source_revision: str,
+        actor_id: str,
+        actor_type: str,
+        rationale: str = "",
+    ) -> str:
+        """Issue a human approval bound to the exact current aggregate revision."""
+        if self.read_only:
+            raise GlobalGovernanceError("Cannot issue aggregate approvals from a read-only GlobalIntelligenceLayer")
+        clean_aggregate = aggregate_id.strip()
+        if not clean_aggregate or len(clean_aggregate) > 128:
+            raise ValueError("aggregate_id must contain 1-128 non-whitespace characters")
+        human = self._validate_human_actor(actor_id, actor_type)
+        current_revision = self.get_aggregate_source_revision()
+        if not expected_source_revision or expected_source_revision != current_revision:
+            raise GlobalGovernanceError("Aggregate source revision changed; refresh before requesting approval")
+        now = datetime.now(UTC).isoformat()
+        approval_reference = f"gapp-{secrets.token_hex(12)}"
+        norm_type = actor_type.strip().lower()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO global_aggregate_approvals (
+                    approval_reference, aggregate_id, source_revision, decision,
+                    actor_id, actor_type, rationale, approved_at, revoked_at
+                ) VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?, '')
+                """,
+                (approval_reference, clean_aggregate, current_revision, human, norm_type, rationale.strip(), now),
+            )
+            conn.execute(
+                """
+                INSERT INTO global_aggregate_approval_events (
+                    event_id, approval_reference, aggregate_id, event_type,
+                    actor_id, actor_type, rationale, created_at
+                ) VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?)
+                """,
+                (f"gaevt-{secrets.token_hex(12)}", approval_reference, clean_aggregate, human, norm_type, rationale.strip(), now),
+            )
+            conn.commit()
+        return approval_reference
+
+    def revoke_aggregate_projection_approval(
+        self,
+        *,
+        approval_reference: str,
+        actor_id: str,
+        actor_type: str,
+        rationale: str = "",
+    ) -> None:
+        """Revoke an aggregate approval without deleting its immutable event history."""
+        if self.read_only:
+            raise GlobalGovernanceError("Cannot revoke aggregate approvals from a read-only GlobalIntelligenceLayer")
+        human = self._validate_human_actor(actor_id, actor_type)
+        now = datetime.now(UTC).isoformat()
+        norm_type = actor_type.strip().lower()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT aggregate_id, decision FROM global_aggregate_approvals WHERE approval_reference = ?",
+                (approval_reference,),
+            ).fetchone()
+            if not row:
+                raise KeyError(f"Aggregate approval '{approval_reference}' not found")
+            if str(row["decision"]) == "REVOKED":
+                return
+            aggregate_id = str(row["aggregate_id"])
+            conn.execute(
+                "UPDATE global_aggregate_approvals SET decision='REVOKED', revoked_at=? WHERE approval_reference=?",
+                (now, approval_reference),
+            )
+            conn.execute(
+                """
+                INSERT INTO global_aggregate_approval_events (
+                    event_id, approval_reference, aggregate_id, event_type,
+                    actor_id, actor_type, rationale, created_at
+                ) VALUES (?, ?, ?, 'REVOKED', ?, ?, ?, ?)
+                """,
+                (f"gaevt-{secrets.token_hex(12)}", approval_reference, aggregate_id, human, norm_type, rationale.strip(), now),
+            )
+            conn.commit()
+
+    def verify_aggregate_projection_approval(
+        self,
+        *,
+        aggregate_id: str,
+        approval_reference: str,
+        source_revision: str,
+    ) -> bool:
+        """Verify active UPIS aggregate approval against current content and consent."""
+        if not self.read_only:
+            raise GlobalGovernanceError("Aggregate projection verification requires a read-only GlobalIntelligenceLayer")
+        if not aggregate_id.strip() or not approval_reference.strip() or not source_revision.strip():
+            return False
+        current_revision = self.get_aggregate_source_revision()
+        if current_revision != source_revision:
+            return False
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT aggregate_id, source_revision, decision
+                FROM global_aggregate_approvals
+                WHERE approval_reference = ?
+                """,
+                (approval_reference,),
+            ).fetchone()
+        return bool(
+            row
+            and str(row["aggregate_id"]) == aggregate_id
+            and str(row["source_revision"]) == source_revision
+            and str(row["decision"]) == "APPROVED"
+        )
 
     def _contributor_digest(self, project_id: str) -> str:
         with self._connect() as conn:
