@@ -453,9 +453,30 @@ Exact run: https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50366037376
 4. Optimize the algorithm/query plan and add a focused regression/performance test; do not relax the existing 2-second target without measured justification and explicit approval.
 5. Run focused failing tests locally/CI, then full UniMemory package suite.
 6. Complete P1 scope-aware traversal/cache isolation review and adversarial tests.
-7. Implement the approved-aggregate adapter over sanitized GlobalIntelligence records only; reject raw project graph unions.
+7. Complete P2.4 by wiring the authoritative UPIS approval-store verifier to the aggregate adapter and passing adversarial tests; raw project graph unions remain prohibited.
 8. Add snapshot retention/atomic publish only after builder correctness and source immutability gates remain green.
 9. Keep unrelated monorepo failures in a separate UniForge stabilization workstream.
+
+## 11A. P2.4 approved-aggregate adapter — implementation checkpoint
+
+**Implementation added on the feature branch; CI and UPIS integration remain open.**
+
+- Added `ApprovedAggregateProjectionBuilder` under `graph_intelligence/projection/aggregate.py`.
+- `GraphProjectionBuilder.build_approved_aggregate(...)` now delegates to the dedicated adapter; it no longer has an unconditional placeholder.
+- The adapter requires read-only `GlobalIntelligenceLayer` and read-only `ProjectRegistry` instances backed by the same global database.
+- It derives an in-memory allowlist from currently active sharing policies and opaque contributor digests. Raw project identifiers and contributor digests are not emitted in graph nodes or evidence.
+- It reads only approved/indexed, sanitization-passed GlobalIntelligence contributions; rechecks current sanitization, human approval provenance, content consistency, contributor threshold and exact live-consent count.
+- It fails closed on stale counts, revoked consent, missing approval verifier, invalid approval, source mutability, schema mismatch or output bounds.
+- The UPIS approval verifier is an explicit injected dependency and must bind both `aggregate_id` and `approval_reference`. **The authoritative UPIS approval-store implementation is not yet wired into this adapter.** A permissive callback is not production approval evidence.
+- Aggregate projection is intentionally node-only at this stage; no unsupported relationships are inferred.
+- Added regression coverage for mandatory approval verification, deterministic output, scope binding, no raw project-ID leakage, source immutability, revoked-consent rejection and read-only source requirements.
+
+Implementation commits:
+- Adapter and tests: `9333ca92118f81e3db9fb573211322577402cddc`
+- Approval scope binding and adapter wiring: `0c98a10dfb7466042fb424e20844d3877095aa76`
+- Consent-scoped revision refinement: `66de2d3271e679cdf8177ea94e7a6f37b95ec210`
+
+**Verification:** GitHub Actions run `50368675739` was observed running the UniMemory package and monorepo jobs. No passing result is recorded here yet. Do not mark P2.4 complete until the package CI gate passes and the real UPIS verifier is integrated and tested.
 
 ## 12. Decision log
 
@@ -487,4 +508,4 @@ Exact run: https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50366037376
 - [UniMemory 2.0 DAG Spec — historical](../UNIMEMORY_2_0_DAG_SPEC.md)
 - [UniMemory 2.0 Master Blueprint — historical/reconciled](../UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
 
-**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts, P2.2 GLOBAL/PROJECT read-only builder and P2.3 atomic snapshot store pass 105/105 UniMemory tests. P2.2 aggregate adapter remains blocked until it reads only sanitized, threshold-approved GlobalIntelligence records and validates active consent. Model runtimes remain blocked.
+**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts, P2.2 GLOBAL/PROJECT read-only builder and P2.3 atomic snapshot store pass 105/105 UniMemory tests. P2.4 aggregate adapter implementation is present but not complete: CI verification and authoritative UPIS approval-store integration remain open. Model runtimes remain blocked.
