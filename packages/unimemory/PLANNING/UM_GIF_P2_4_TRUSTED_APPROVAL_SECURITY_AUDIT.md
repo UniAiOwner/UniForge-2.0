@@ -166,4 +166,4 @@ The source admission path is now wired to UniGov:
 - The corresponding `unigov.aggregate_approvals` request/finalize functions reuse the existing signed operator approval workflow.
 - Writes re-check the same scope inside the GlobalIntelligence DB connection to reject stale approval requests and TOCTOU changes.
 
-The integration suite now provisions real test-only Ed25519 credentials for consent and contribution approvals, rather than using actor labels in its end-to-end fixture. CI is still required before calling this slice verified.
+The integration suite now provisions real test-only Ed25519 credentials for consent, contribution approval, aggregate approval and separate revocation, rather than using actor labels in its end-to-end fixture. The UniMemory package Ruff gate passed and pytest reported **151 passed in 5.71s** on run `50384257920`; the root monorepo integration job was still running at the last check. Do not call the full P2.4 integration verified until that root job and the exact current head complete.
