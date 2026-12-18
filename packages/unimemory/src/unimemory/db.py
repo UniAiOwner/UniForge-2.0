@@ -715,6 +715,29 @@ def _migration_v10_upis_phase6_events(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _migration_v11_semantic_predicate_policies(conn: sqlite3.Connection) -> None:
+    """Define explicit cardinality policies for semantic predicates.
+
+    Unknown predicates default to MULTI in the application layer so adding a
+    second valid relationship cannot silently retire the first one.
+    """
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS semantic_predicate_policies (
+            predicate TEXT PRIMARY KEY COLLATE NOCASE,
+            cardinality TEXT NOT NULL CHECK(cardinality IN ('FUNCTIONAL', 'MULTI')),
+            description TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+    """)
+    # Preserve the historical single-current-value behavior for the existing
+    # version predicate. All other predicates are multi-valued unless opted in.
+    conn.execute("""
+        INSERT OR IGNORE INTO semantic_predicate_policies
+            (predicate, cardinality, description)
+        VALUES ('version', 'FUNCTIONAL', 'A subject has one current version value.')
+    """)
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "core_schema_and_fts5", _migration_v1_core_schema),
     (2, "vfs_scan_generations", _migration_v2_vfs_generations),
@@ -726,6 +749,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (8, "upis_phase2_entity_resolution", _migration_v8_entity_resolution_candidates),
     (9, "upis_phase3_proposals", _migration_v9_upis_phase3_proposals),
     (10, "upis_phase6_events", _migration_v10_upis_phase6_events),
+    (11, "semantic_predicate_cardinality_policies", _migration_v11_semantic_predicate_policies),
 ]
 
 
