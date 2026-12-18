@@ -136,7 +136,12 @@ class GlobalIntelligenceLayer:
                     authorized_by TEXT NOT NULL DEFAULT '',
                     authorized_at TEXT NOT NULL DEFAULT '',
                     withdrawn_at TEXT NOT NULL DEFAULT '',
-                    retention_policy TEXT NOT NULL DEFAULT 'REVOKE_UNPUBLISHED_AND_DECREMENT'
+                    retention_policy TEXT NOT NULL DEFAULT 'REVOKE_UNPUBLISHED_AND_DECREMENT',
+                    contributor_digest TEXT NOT NULL DEFAULT '',
+                    governance_approval_request_id TEXT NOT NULL DEFAULT '',
+                    governance_operation_id TEXT NOT NULL DEFAULT '',
+                    credential_sha256 TEXT NOT NULL DEFAULT '',
+                    key_id TEXT NOT NULL DEFAULT ''
                 );
             """)
 
@@ -161,6 +166,10 @@ class GlobalIntelligenceLayer:
                     audit_provenance_json TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
+                    governance_approval_request_id TEXT NOT NULL DEFAULT '',
+                    governance_operation_id TEXT NOT NULL DEFAULT '',
+                    credential_sha256 TEXT NOT NULL DEFAULT '',
+                    key_id TEXT NOT NULL DEFAULT '',
                     UNIQUE(contributor_digest, pattern_key)
                 );
             """)
@@ -210,6 +219,31 @@ class GlobalIntelligenceLayer:
                     FOREIGN KEY(approval_reference) REFERENCES global_aggregate_approvals(approval_reference)
                 );
             """)
+            sharing_columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(global_sharing_policies)").fetchall()
+            }
+            for column, column_type in (
+                ("contributor_digest", "TEXT NOT NULL DEFAULT ''"),
+                ("governance_approval_request_id", "TEXT NOT NULL DEFAULT ''"),
+                ("governance_operation_id", "TEXT NOT NULL DEFAULT ''"),
+                ("credential_sha256", "TEXT NOT NULL DEFAULT ''"),
+                ("key_id", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if column not in sharing_columns:
+                    conn.execute(f"ALTER TABLE global_sharing_policies ADD COLUMN {column} {column_type}")
+
+            contribution_columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(global_intelligence_contributions)").fetchall()
+            }
+            for column, column_type in (
+                ("governance_approval_request_id", "TEXT NOT NULL DEFAULT ''"),
+                ("governance_operation_id", "TEXT NOT NULL DEFAULT ''"),
+                ("credential_sha256", "TEXT NOT NULL DEFAULT ''"),
+                ("key_id", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if column not in contribution_columns:
+                    conn.execute(f"ALTER TABLE global_intelligence_contributions ADD COLUMN {column} {column_type}")
+
             approval_columns = {
                 row["name"] for row in conn.execute("PRAGMA table_info(global_aggregate_approvals)").fetchall()
             }
