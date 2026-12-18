@@ -1001,7 +1001,6 @@ class GlobalIntelligenceLayer:
     def _contribution_approval_scope_from_row(self, row: sqlite3.Row) -> dict[str, str]:
         content = {
             "contribution_id": str(row["contribution_id"]),
-            "project_id": str(row["project_id"]),
             "contributor_digest": str(row["contributor_digest"]),
             "pattern_key": str(row["pattern_key"]),
             "category": str(row["category"]),
@@ -1015,7 +1014,7 @@ class GlobalIntelligenceLayer:
         ).hexdigest()
         return {
             "contribution_id": content["contribution_id"],
-            "project_id": content["project_id"],
+            "contributor_digest": content["contributor_digest"],
             "pattern_key": content["pattern_key"],
             "content_digest": digest,
             "decision": "APPROVE",
