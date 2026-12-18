@@ -77,6 +77,8 @@ These capabilities are versioned and should be verified against the exact commit
 - **Journal mode:** SQLite WAL, with explicit read/write connection modes.
 - **Text retrieval:** SQLite FTS5 with BM25 ranking.
 - **Associative retrieval:** bounded local graph neighborhood plus deterministic PPR.
+- **Typed graph traversal:** a bounded neighborhood API preserves predicate, edge direction, provenance, authority and bitemporal metadata for downstream projections.
+- **Predicate cardinality:** unknown predicates are multi-valued by default; explicitly configured functional predicates retain single-current-value replacement semantics.
 - **Project knowledge:** managed through UM-PIE and the project registry; project stores are not interchangeable with the global core database.
 - **Migrations:** ordered, checksummed schema migration ledger.
 
@@ -121,6 +123,20 @@ unimemory status
 ```
 
 For the complete command surface, run `unimemory --help` and `unimemory upis --help`.
+
+Semantic graph policy example (using a `SemanticGraphManager` instance):
+
+```python
+# Default for unknown predicates is MULTI: adding another edge preserves earlier facts.
+sem.add_fact("UniForge", "CONTAINS", "UniMemory")
+sem.add_fact("UniForge", "CONTAINS", "UniVerify")
+
+# Opt in to replacement only when the domain predicate is truly functional.
+sem.set_predicate_policy("CURRENT_RELEASE", "FUNCTIONAL")
+
+# Typed graph traversal keeps the original directed relation and its evidence.
+edges = sem.get_typed_local_neighborhood(["UniForge"], max_hops=2)
+```
 
 ## Design principles
 
