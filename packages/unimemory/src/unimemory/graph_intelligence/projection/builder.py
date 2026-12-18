@@ -89,6 +89,7 @@ class GraphProjectionBuilder:
         *,
         aggregate_id: str,
         approval_reference: str,
+        governance_db_path: Path | str,
         max_nodes: int = 10_000,
     ) -> GraphProjection:
         """Build only from sanitized GlobalIntelligence aggregates with live consent and UPIS approval."""
@@ -99,6 +100,7 @@ class GraphProjectionBuilder:
             registry,
             aggregate_id=aggregate_id,
             approval_reference=approval_reference,
+            governance_db_path=governance_db_path,
             max_nodes=max_nodes,
         )
 
