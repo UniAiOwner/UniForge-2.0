@@ -125,3 +125,25 @@ def test_projection_digest_is_order_independent() -> None:
         for key in ("A", "B")
     )
     assert projection_content_digest(nodes, ()) == projection_content_digest(tuple(reversed(nodes)), ())
+
+
+
+def test_project_registry_databases_are_physically_isolated(tmp_path) -> None:
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    registry = ProjectRegistry(tmp_path / "storage")
+    alpha = registry.register_project("alpha", tmp_path / "alpha-root")
+    beta = registry.register_project("beta", tmp_path / "beta-root")
+    assert alpha["intelligence_db_path"] != beta["intelligence_db_path"]
+
+    with registry.open_project_engine("alpha") as alpha_engine:
+        alpha_engine.store_fact("AlphaOnly", "DEPENDS_ON", "AlphaModule")
+        assert alpha_engine.semantic.query_facts("AlphaOnly")
+
+    with registry.open_project_engine("beta") as beta_engine:
+        beta_engine.store_fact("BetaOnly", "DEPENDS_ON", "BetaModule")
+        assert beta_engine.semantic.query_facts("BetaOnly")
+        assert beta_engine.semantic.query_facts("AlphaOnly") == []
+
+    with registry.open_project_engine("alpha") as alpha_engine:
+        assert alpha_engine.semantic.query_facts("BetaOnly") == []
