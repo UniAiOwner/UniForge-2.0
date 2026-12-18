@@ -25,6 +25,7 @@ from unigov.aggregate_approvals import (
     request_global_aggregate_projection_revocation,
 )
 from unimemory.graph_intelligence.projection.builder import GraphProjectionBuilder
+from unimemory.project_intelligence.global_intelligence import GlobalGovernanceError
 from unimemory.project_intelligence.registry import ProjectRegistry
 
 
@@ -193,7 +194,7 @@ def test_aggregate_projection_rejects_tampered_unigov_decision_provenance(tmp_pa
         conn.commit()
 
     reader = ProjectRegistry(writer.storage_root, read_only=True)
-    with pytest.raises(Exception, match="approval|provenance|principal|authorized"):
+    with pytest.raises(GlobalGovernanceError, match="principal or role is not authorized"):
         GraphProjectionBuilder.build_approved_aggregate(
             reader.get_global_intelligence(min_contributors=3),
             reader,
@@ -227,7 +228,7 @@ def test_aggregate_revocation_requires_separate_unigov_approval(tmp_path: Path) 
     )
 
     reader = ProjectRegistry(writer.storage_root, read_only=True)
-    with pytest.raises(Exception, match="approval|revoked|stale"):
+    with pytest.raises(GlobalGovernanceError, match="approval is missing, revoked, stale"):
         GraphProjectionBuilder.build_approved_aggregate(
             reader.get_global_intelligence(min_contributors=3),
             reader,
