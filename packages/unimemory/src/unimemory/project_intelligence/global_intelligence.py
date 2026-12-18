@@ -204,46 +204,49 @@ class GlobalIntelligenceLayer:
                     FOREIGN KEY(approval_reference) REFERENCES global_aggregate_approvals(approval_reference)
                 );
             """)
+            conn.execute("""
+                CREATE TRIGGER IF NOT EXISTS prevent_aggregate_approval_event_update
+                BEFORE UPDATE ON global_aggregate_approval_events
+                BEGIN SELECT RAISE(ABORT, 'aggregate approval events are append-only'); END;
+            """)
+            conn.execute("""
+                CREATE TRIGGER IF NOT EXISTS prevent_aggregate_approval_event_delete
+                BEFORE DELETE ON global_aggregate_approval_events
+                BEGIN SELECT RAISE(ABORT, 'aggregate approval events are append-only'); END;
+            """)
             conn.commit()
 
-    def get_aggregate_source_revision(self) -> str:
-        """Return a deterministic digest of currently eligible aggregate content and consent.
-
-        The digest intentionally excludes project identifiers and includes only opaque
-        contributor digests, approved contribution content, pattern revisions and the
-        active-sharing set. Any content, approval-state or consent change invalidates
-        aggregate-level approvals.
-        """
-        with self._connect() as conn:
-            patterns = conn.execute(
-                """
-                SELECT pattern_key, category, title, description, contributor_count,
-                       min_required_contributors, aggregation_revision, status
-                FROM global_architectural_patterns
-                WHERE status IN ('APPROVED','INDEXED')
-                ORDER BY pattern_key ASC
-                """
-            ).fetchall()
-            contributions = conn.execute(
-                """
-                SELECT contributor_digest, pattern_key, category, title, description,
-                       lifecycle_status, sanitization_passed, approved_by, approved_at
-                FROM global_intelligence_contributions
-                WHERE lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
-                ORDER BY pattern_key ASC, contributor_digest ASC
-                """
-            ).fetchall()
-            policies = conn.execute(
-                """
-                SELECT project_id FROM global_sharing_policies
-                WHERE authorized = 1 AND withdrawn_at = ''
-                ORDER BY project_id ASC
-                """
-            ).fetchall()
-            salt_row = conn.execute(
-                "SELECT value FROM global_layer_meta WHERE key = 'digest_salt'"
-            ).fetchone()
-            salt = str(salt_row["value"]) if salt_row else "fallback"
+    @staticmethod
+    def _aggregate_source_revision_from_connection(conn: sqlite3.Connection) -> str:
+        patterns = conn.execute(
+            """
+            SELECT pattern_key, category, title, description, contributor_count,
+                   min_required_contributors, aggregation_revision, status
+            FROM global_architectural_patterns
+            WHERE status IN ('APPROVED','INDEXED')
+            ORDER BY pattern_key ASC
+            """
+        ).fetchall()
+        contributions = conn.execute(
+            """
+            SELECT contributor_digest, pattern_key, category, title, description,
+                   lifecycle_status, sanitization_passed, approved_by, approved_at
+            FROM global_intelligence_contributions
+            WHERE lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+            ORDER BY pattern_key ASC, contributor_digest ASC
+            """
+        ).fetchall()
+        policies = conn.execute(
+            """
+            SELECT project_id FROM global_sharing_policies
+            WHERE authorized = 1 AND withdrawn_at = ''
+            ORDER BY project_id ASC
+            """
+        ).fetchall()
+        salt_row = conn.execute(
+            "SELECT value FROM global_layer_meta WHERE key = 'digest_salt'"
+        ).fetchone()
+        salt = str(salt_row["value"]) if salt_row else "fallback"
         active_digests = sorted(
             hashlib.sha256(f"{salt}|{str(row['project_id'])}".encode("utf-8")).hexdigest()[:24]
             for row in policies
@@ -256,6 +259,11 @@ class GlobalIntelligenceLayer:
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         ).hexdigest()
+
+    def get_aggregate_source_revision(self) -> str:
+        """Return a deterministic digest of current aggregate content and sharing consent."""
+        with self._connect() as conn:
+            return self._aggregate_source_revision_from_connection(conn)
 
     def approve_aggregate_projection(
         self,
@@ -273,13 +281,13 @@ class GlobalIntelligenceLayer:
         if not clean_aggregate or len(clean_aggregate) > 128:
             raise ValueError("aggregate_id must contain 1-128 non-whitespace characters")
         human = self._validate_human_actor(actor_id, actor_type)
-        current_revision = self.get_aggregate_source_revision()
-        if not expected_source_revision or expected_source_revision != current_revision:
-            raise GlobalGovernanceError("Aggregate source revision changed; refresh before requesting approval")
         now = datetime.now(UTC).isoformat()
         approval_reference = f"gapp-{secrets.token_hex(12)}"
         norm_type = actor_type.strip().lower()
         with self._connect() as conn:
+            current_revision = self._aggregate_source_revision_from_connection(conn)
+            if not expected_source_revision or expected_source_revision != current_revision:
+                raise GlobalGovernanceError("Aggregate source revision changed; refresh before requesting approval")
             conn.execute(
                 """
                 INSERT INTO global_aggregate_approvals (
@@ -352,10 +360,10 @@ class GlobalIntelligenceLayer:
             raise GlobalGovernanceError("Aggregate projection verification requires a read-only GlobalIntelligenceLayer")
         if not aggregate_id.strip() or not approval_reference.strip() or not source_revision.strip():
             return False
-        current_revision = self.get_aggregate_source_revision()
-        if current_revision != source_revision:
-            return False
         with self._connect() as conn:
+            current_revision = self._aggregate_source_revision_from_connection(conn)
+            if current_revision != source_revision:
+                return False
             row = conn.execute(
                 """
                 SELECT aggregate_id, source_revision, decision
