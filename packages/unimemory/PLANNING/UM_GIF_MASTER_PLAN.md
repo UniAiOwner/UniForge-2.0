@@ -756,3 +756,18 @@ Added `ProjectRegistry.open_project_semantic_manager(project_id)`, a context-man
 `NeighborhoodQueryResult` now carries the optional project scope.
 
 **Remaining P1 work:** migrate production retrieval call sites to the registry factory, retain generic raw-connection construction only for low-level/test contexts, add alias/database-replacement/WAL-checkpoint adversarial tests and complete exact-head CI. The generic manager constructor still permits an unscoped connection by design, so P1 is not complete.
+
+
+### 12.16 P2.4 legacy source-provenance fail-closed hardening
+
+A deeper audit found that old actor-label-only consent and contribution rows could remain active even after new APIs were changed. The implementation now addresses the persisted-data path:
+- Added governance request ID, operation ID, credential digest and key ID fields to sharing policies and contribution rows; sharing policies also persist contributor digest.
+- Aggregate source revision now includes source governance provenance fields.
+- `get_sharing_policy` treats legacy rows without provenance as unauthorized.
+- `approve_and_aggregate` requires an active consent record and revalidates all already-admitted source provenance before approval.
+- Contributor counts, pattern queries and diagnostics count only source rows with governance provenance and active sharing consent.
+- `query_global_patterns` and approved aggregate verification revalidate source consent and contribution approvals against live UniGov state, including expiry and key revocation.
+- Writable migration disables legacy actor-label consent, withdraws legacy approved contributions and retires affected patterns; read-only legacy schemas fail closed.
+- Tests cover source-key revocation, legacy consent/pattern retirement, source approval scope, contribution-content integrity and aggregate approval gates.
+
+**Security qualification:** this closes the legacy source-eligibility bypass at the GlobalIntelligence query/projection boundary. It does not complete UPIS `KnowledgeProposalManager` lifecycle integration or atomic cross-database reconciliation. Exact-head CI is pending.
