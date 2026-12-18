@@ -701,3 +701,18 @@ The P1 audit is published at `UM_GIF_P1_SCOPE_RETRIEVAL_AUDIT.md`.
 **Remaining P1 blockers:** the retrieval API still treats the supplied SQLite connection as its scope authority rather than requiring an explicit registry-backed scope contract; bounded typed-neighborhood retrieval does not expose a completeness/truncation status; temporal PPR remains unsupported and must not be implied. Do not mark P1 complete.
 
 **Verification:** commit `e041b0a09cfbed2e66ef6b06b25a802793c94be8` passed package critical Ruff and **150 UniMemory tests** on run `50379156581`. Subsequent cache fingerprint and reopened-connection test commits require a fresh exact-head CI run.
+
+
+### 12.11 P2.4 upstream source-consent integration — implementation checkpoint
+
+The P2.4 source-admission gap is now addressed in the implementation layer:
+- `authorize_project_sharing` requires a UniGov `GLOBAL_PROJECT_SHARING_AUTHORIZE` decision bound to the project ID, requested retention policy and exact prior policy digest.
+- `withdraw_project_sharing` requires a separate UniGov `GLOBAL_PROJECT_SHARING_WITHDRAW` decision bound to the current policy digest. Consent withdrawal continues to retire/decrement contributions using the existing retention policy.
+- `approve_and_aggregate` requires a UniGov `GLOBAL_CONTRIBUTION_APPROVAL` decision bound to contribution ID, project ID, pattern key, content digest, sanitization state and lifecycle state.
+- The GlobalIntelligence methods re-check the exact scope/content inside the write connection before mutation, rejecting stale approvals and TOCTOU changes.
+- `unigov.aggregate_approvals` now exposes request/finalize functions for consent grant, consent withdrawal and contribution approval, all reusing the existing signed human-operator workflow.
+- The root end-to-end fixture now obtains real test-only Ed25519 credentials for source consent and contribution approval before requesting aggregate approval.
+
+**Remaining P2.4 blockers:** full `KnowledgeProposalManager` UPIS proposal lifecycle linkage, idempotent transactional outbox/reconciliation across UniGov and GlobalIntelligence, CI on the latest exact head, and a migration/re-approval policy for legacy actor-label records. Same-UID host compromise remains a deployment-level risk.
+
+**Do not mark P2.4 complete** until the current package and root integration suites pass, UPIS lifecycle transitions are linked, and legacy consent records cannot be silently treated as authenticated.
