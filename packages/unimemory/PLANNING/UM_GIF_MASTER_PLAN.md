@@ -478,6 +478,23 @@ Implementation commits:
 
 **Verification:** GitHub Actions run `50368866531` — UniMemory package job PASS. Critical Ruff and changed-file Ruff gates passed; full UniMemory suite: **109 passed in 4.27s**. The first run (`50368675739`) exposed one stale no-argument API test; that test was updated to assert fail-closed behavior under the new contract. The monorepo job was still running at this checkpoint. Do not mark P2.4 complete until the real UPIS approval-store verifier is integrated and tested.
 
+## 11B. P2.4 UPIS aggregate approval ledger — implementation checkpoint
+
+**Implementation added on the feature branch; package CI verification pending.**
+
+- Added `global_aggregate_approvals` and `global_aggregate_approval_events` to the existing `global_intelligence.db` governance store.
+- Approval records bind an opaque approval reference to an exact `aggregate_id` and a deterministic digest of current approved aggregate content, contribution approval state, aggregation revisions and active sharing consent.
+- Added human/governor/founder-gated `approve_aggregate_projection(...)` and `revoke_aggregate_projection_approval(...)` operations.
+- Added append-only database triggers for approval lifecycle events. Approval records transition from APPROVED to REVOKED; lifecycle history is retained.
+- Added read-only `verify_aggregate_projection_approval(...)`. It recomputes the current revision and verifies aggregate identity, approval reference, revision and active decision using the same read transaction.
+- Aggregate projection no longer accepts an injectable approval callback. The adapter verifies against the authoritative global governance ledger directly.
+- Approval issuance checks the caller's expected revision inside the same SQLite connection used to write the approval, avoiding a revision-check/write race.
+- Added tests for human actor gating, stale revision rejection, approval absence, revocation, append-only events, consent invalidation, deterministic projection, scope binding, privacy and source immutability.
+
+**Security qualification:** actor-type checks follow the existing GlobalIntelligence governance convention. They are not cryptographic identity authentication or signed-event verification. A trusted principal/authentication integration and cryptographic event signatures remain a separate security-hardening requirement; do not describe these records as cryptographically signed.
+
+**Verification:** Pending GitHub Actions for the current implementation commit. Do not mark P2.4 complete until the UniMemory package suite and Ruff gates pass, and review the monorepo result separately.
+
 ## 12. Decision log
 
 | Decision | Rationale | Revisit condition |
@@ -508,4 +525,4 @@ Implementation commits:
 - [UniMemory 2.0 DAG Spec — historical](../UNIMEMORY_2_0_DAG_SPEC.md)
 - [UniMemory 2.0 Master Blueprint — historical/reconciled](../UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
 
-**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts, P2.2 GLOBAL/PROJECT read-only builder and P2.3 atomic snapshot store pass 105/105 UniMemory tests. P2.4 aggregate adapter implementation and package CI are green (109/109); authoritative UPIS approval-store integration remains open, so P2.4 is not complete. Model runtimes remain blocked.
+**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts, P2.2 GLOBAL/PROJECT read-only builder and P2.3 atomic snapshot store pass 105/105 UniMemory tests. P2.4 aggregate adapter and aggregate approval-ledger implementation are present; the current approval-ledger CI run is pending. Cryptographic principal authentication/signatures remain open. Model runtimes remain blocked.
