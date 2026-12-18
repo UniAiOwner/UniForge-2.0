@@ -32,7 +32,10 @@ class SemanticGraphManager:
     def __init__(self, db_conn: sqlite3.Connection | None = None, cache_capacity: int = 128):
         self._conn = db_conn
         self._cache_capacity = cache_capacity
-        self._neighborhood_cache: OrderedDict[tuple[tuple[str, ...], int, int], list[tuple[str, str, float]]] = OrderedDict()
+        self._neighborhood_cache: OrderedDict[
+            tuple[str, int, int, tuple[str, ...], int, int],
+            tuple[tuple[str, str, float], ...],
+        ] = OrderedDict()
 
     def _get_conn(self) -> sqlite3.Connection:
         if self._conn is not None:
@@ -392,12 +395,22 @@ class SemanticGraphManager:
         """
         if not seed_entities:
             return []
-        cache_key = (tuple(sorted(seed_entities)), max_hops, max_edges)
+        conn = self._get_conn()
+        database_row = conn.execute("PRAGMA database_list").fetchone()
+        database_path = str(database_row[2]) if database_row and database_row[2] else f":memory:{id(conn)}"
+        data_version = int(conn.execute("PRAGMA data_version").fetchone()[0])
+        cache_key = (
+            database_path,
+            data_version,
+            int(conn.total_changes),
+            tuple(sorted(seed_entities)),
+            max_hops,
+            max_edges,
+        )
         if cache_key in self._neighborhood_cache:
             self._neighborhood_cache.move_to_end(cache_key)
-            return self._neighborhood_cache[cache_key]
+            return list(self._neighborhood_cache[cache_key])
 
-        conn = self._get_conn()
         frontier: set[str] = set(seed_entities)
         visited: set[str] = set()
         collected_edges: list[tuple[str, str, float]] = []
@@ -435,10 +448,10 @@ class SemanticGraphManager:
                     next_frontier.add(v)
             frontier = next_frontier
 
-        self._neighborhood_cache[cache_key] = collected_edges
+        self._neighborhood_cache[cache_key] = tuple(collected_edges)
         if len(self._neighborhood_cache) > self._cache_capacity:
             self._neighborhood_cache.popitem(last=False)
-        return collected_edges
+        return list(collected_edges)
 
     def get_typed_local_neighborhood(
         self,
