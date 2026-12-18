@@ -229,6 +229,7 @@ def test_runner_rejects_manifest_or_test_split_mismatch_before_execution(tmp_pat
             dataset=dataset,
             split=split,
             manifest=manifest,
+            snapshot_store=snapshot_store,
             queries=queries[:1],
             adapter=FakeAdapter(),
         )
