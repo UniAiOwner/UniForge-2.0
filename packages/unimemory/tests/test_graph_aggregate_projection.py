@@ -40,37 +40,73 @@ def _approved_registry(tmp_path: Path, contributor_count: int = 3) -> ProjectReg
     return registry
 
 
-def test_approved_aggregate_projection_requires_verified_upis_approval(tmp_path: Path) -> None:
+def _issue_approval(registry: ProjectRegistry, aggregate_id: str = "architecture-patterns") -> str:
+    layer = registry.get_global_intelligence(min_contributors=3)
+    return layer.approve_aggregate_projection(
+        aggregate_id=aggregate_id,
+        expected_source_revision=layer.get_aggregate_source_revision(),
+        actor_id="founder-1",
+        actor_type="founder",
+        rationale="Approve exact sanitized aggregate revision",
+    )
+
+
+def test_aggregate_approval_requires_human_actor_and_current_revision(tmp_path: Path) -> None:
+    writer = _approved_registry(tmp_path)
+    layer = writer.get_global_intelligence(min_contributors=3)
+    revision = layer.get_aggregate_source_revision()
+
+    with pytest.raises(PermissionError, match="cannot authorize"):
+        layer.approve_aggregate_projection(
+            aggregate_id="architecture-patterns",
+            expected_source_revision=revision,
+            actor_id="agent:autobot",
+            actor_type="founder",
+        )
+
+    with pytest.raises(GlobalGovernanceError, match="revision changed"):
+        layer.approve_aggregate_projection(
+            aggregate_id="architecture-patterns",
+            expected_source_revision="stale-revision",
+            actor_id="founder-1",
+            actor_type="founder",
+        )
+
+
+def test_aggregate_projection_requires_authoritative_approval_and_honors_revocation(tmp_path: Path) -> None:
     writer = _approved_registry(tmp_path)
     reader = ProjectRegistry(writer.storage_root, read_only=True)
     layer = reader.get_global_intelligence(min_contributors=3)
 
-    with pytest.raises(GlobalGovernanceError, match="trusted UPIS approval verifier"):
+    with pytest.raises(GlobalGovernanceError, match="missing, revoked, stale"):
         GraphProjectionBuilder.build_approved_aggregate(
             layer,
             reader,
             aggregate_id="architecture-patterns",
-            approval_reference="upis-approval-123",
-            approval_verifier=None,
+            approval_reference="gapp-not-issued",
         )
 
-    with pytest.raises(GlobalGovernanceError, match="invalid, inactive, or revoked"):
+    approval_reference = _issue_approval(writer)
+    writer.get_global_intelligence(min_contributors=3).revoke_aggregate_projection_approval(
+        approval_reference=approval_reference,
+        actor_id="governor-1",
+        actor_type="governor",
+        rationale="Revoke test approval",
+    )
+    with pytest.raises(GlobalGovernanceError, match="missing, revoked, stale"):
         GraphProjectionBuilder.build_approved_aggregate(
             layer,
             reader,
             aggregate_id="architecture-patterns",
-            approval_reference="upis-approval-123",
-            approval_verifier=lambda aggregate_id, reference: False,
+            approval_reference=approval_reference,
         )
 
 
 def test_approved_aggregate_projection_is_scoped_deterministic_and_private(tmp_path: Path) -> None:
     writer = _approved_registry(tmp_path)
+    approval_reference = _issue_approval(writer)
     reader = ProjectRegistry(writer.storage_root, read_only=True)
     layer = reader.get_global_intelligence(min_contributors=3)
-    approval_verifier = lambda aggregate_id, reference: (
-        aggregate_id == "architecture-patterns" and reference == "upis-approval-123"
-    )
 
     before = sqlite3.connect(f"{reader.global_db_path.as_uri()}?mode=ro", uri=True)
     before_count = before.execute("SELECT count(*) FROM global_intelligence_contributions").fetchone()[0]
@@ -80,15 +116,13 @@ def test_approved_aggregate_projection_is_scoped_deterministic_and_private(tmp_p
         layer,
         reader,
         aggregate_id="architecture-patterns",
-        approval_reference="upis-approval-123",
-        approval_verifier=approval_verifier,
+        approval_reference=approval_reference,
     )
     second = GraphProjectionBuilder.build_approved_aggregate(
         layer,
         reader,
         aggregate_id="architecture-patterns",
-        approval_reference="upis-approval-123",
-        approval_verifier=approval_verifier,
+        approval_reference=approval_reference,
     )
 
     after = sqlite3.connect(f"{reader.global_db_path.as_uri()}?mode=ro", uri=True)
@@ -97,7 +131,7 @@ def test_approved_aggregate_projection_is_scoped_deterministic_and_private(tmp_p
 
     assert first.manifest.scope.kind == ScopeKind.APPROVED_AGGREGATE
     assert first.manifest.scope.aggregate_id == "architecture-patterns"
-    assert first.manifest.scope.approval_reference == "upis-approval-123"
+    assert first.manifest.scope.approval_reference == approval_reference
     assert len(first.nodes) == 1
     assert first.nodes[0].attributes["contributor_count"] == 3
     assert first.manifest.snapshot_id == second.manifest.snapshot_id
@@ -109,9 +143,30 @@ def test_approved_aggregate_projection_is_scoped_deterministic_and_private(tmp_p
     assert "project-2" not in serialized
 
 
+def test_aggregate_approval_is_invalidated_by_consent_or_source_revision_change(tmp_path: Path) -> None:
+    writer = _approved_registry(tmp_path)
+    approval_reference = _issue_approval(writer)
+    writer.get_global_intelligence(min_contributors=3).authorize_project_sharing(
+        project_id="project-extra",
+        actor_id="founder-1",
+        actor_type="founder",
+    )
+    writer.register_project("project-extra", tmp_path / "root-extra")
+
+    reader = ProjectRegistry(writer.storage_root, read_only=True)
+    layer = reader.get_global_intelligence(min_contributors=3)
+    with pytest.raises(GlobalGovernanceError, match="missing, revoked, stale"):
+        GraphProjectionBuilder.build_approved_aggregate(
+            layer,
+            reader,
+            aggregate_id="architecture-patterns",
+            approval_reference=approval_reference,
+        )
+
+
 def test_aggregate_projection_rejects_revoked_consent_even_if_pattern_row_is_stale(tmp_path: Path) -> None:
     writer = _approved_registry(tmp_path)
-    # Simulate a policy revocation whose aggregate row has not yet been reconciled.
+    approval_reference = _issue_approval(writer)
     with sqlite3.connect(writer.global_db_path) as conn:
         conn.execute(
             "UPDATE global_sharing_policies SET authorized = 0, withdrawn_at = ? WHERE project_id = ?",
@@ -126,8 +181,7 @@ def test_aggregate_projection_rejects_revoked_consent_even_if_pattern_row_is_sta
             layer,
             reader,
             aggregate_id="architecture-patterns",
-            approval_reference="upis-approval-123",
-            approval_verifier=lambda aggregate_id, reference: True,
+            approval_reference=approval_reference,
         )
 
 
@@ -141,8 +195,7 @@ def test_aggregate_projection_rejects_writable_sources_and_scope_mismatch(tmp_pa
             writable_layer,
             readonly_registry,
             aggregate_id="architecture-patterns",
-            approval_reference="upis-approval-123",
-            approval_verifier=lambda aggregate_id, reference: True,
+            approval_reference="gapp-not-issued",
         )
 
     readonly_layer = readonly_registry.get_global_intelligence(min_contributors=3)
@@ -151,6 +204,5 @@ def test_aggregate_projection_rejects_writable_sources_and_scope_mismatch(tmp_pa
             readonly_layer,
             ProjectRegistry(tmp_path / "other-storage", read_only=True),
             aggregate_id="architecture-patterns",
-            approval_reference="upis-approval-123",
-            approval_verifier=lambda aggregate_id, reference: True,
+            approval_reference="gapp-not-issued",
         )
