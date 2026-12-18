@@ -478,20 +478,20 @@ Implementation commits:
 
 **Verification:** GitHub Actions run `50368866531` — UniMemory package job PASS. Critical Ruff and changed-file Ruff gates passed; full UniMemory suite: **109 passed in 4.27s**. The first run (`50368675739`) exposed one stale no-argument API test; that test was updated to assert fail-closed behavior under the new contract. The monorepo job was still running at this checkpoint. Do not mark P2.4 complete until the real UPIS approval-store verifier is integrated and tested.
 
-## 11B. P2.4 UPIS aggregate approval ledger — implementation checkpoint
+## 11B. P2.4 UPIS-aligned Global Aggregate Approval ledger — implementation checkpoint
 
 **Implementation added on the feature branch; package CI verification pending.**
 
-- Added `global_aggregate_approvals` and `global_aggregate_approval_events` to the existing `global_intelligence.db` governance store.
+- Added `global_aggregate_approvals` and `global_aggregate_approval_events` to the existing `global_intelligence.db` governance store. This is a cross-project GlobalIntelligence approval extension aligned with UPIS lifecycle rules; it is not yet wired through `KnowledgeProposalManager` / project-scoped `approval_records`.
 - Approval records bind an opaque approval reference to an exact `aggregate_id` and a deterministic digest of current approved aggregate content, contribution approval state, aggregation revisions and active sharing consent.
-- Added human/governor/founder-gated `approve_aggregate_projection(...)` and `revoke_aggregate_projection_approval(...)` operations.
+- Added actor-type-gated `approve_aggregate_projection(...)` and `revoke_aggregate_projection_approval(...)` operations using the current GlobalIntelligence governance convention. Actor ID/type are not cryptographically authenticated; do not treat this as a trusted identity boundary.
 - Added append-only database triggers for approval lifecycle events. Approval records transition from APPROVED to REVOKED; lifecycle history is retained.
 - Added read-only `verify_aggregate_projection_approval(...)`. It recomputes the current revision and verifies aggregate identity, approval reference, revision and active decision using the same read transaction.
 - Aggregate projection no longer accepts an injectable approval callback. The adapter verifies against the authoritative global governance ledger directly.
 - Approval issuance checks the caller's expected revision inside the same SQLite connection used to write the approval, avoiding a revision-check/write race.
 - Added tests for human actor gating, stale revision rejection, approval absence, revocation, append-only events, consent invalidation, deterministic projection, scope binding, privacy and source immutability.
 
-**Security qualification:** actor-type checks follow the existing GlobalIntelligence governance convention. They are not cryptographic identity authentication or signed-event verification. A trusted principal/authentication integration and cryptographic event signatures remain a separate security-hardening requirement; do not describe these records as cryptographically signed.
+**Security qualification:** actor-type checks follow the existing GlobalIntelligence governance convention and can be spoofed by a caller that can supply actor fields. Lifecycle events are append-only at the SQLite trigger level, but are not cryptographically signed. This is not yet a trusted UPIS principal boundary. Integration with an authenticated principal service, actual UPIS approval lifecycle and cryptographic event signatures remains required before this ledger can authorize sensitive cross-project actions.
 
 **Verification:** GitHub Actions run `50369556238` reached the UniMemory package suite. Both Ruff gates passed; pytest reported **111 passed, 1 failed**. The sole failure was a stale legacy test still passing the removed `approval_verifier` callback. That test was corrected in commit `e8095ae0d8864bf2f2299d8b5ba1541b75af0783`. Follow-up source hardening commits `b56ebaa48faa2f5fd80ec96e072c50062510cb4d` and `b91d121d0ce4a4afd798270bdfe5abff09e7b55a` clarify ledger verification and require the approval-ledger schema. No CI run for the corrected head has been returned yet; do not claim a green package gate. The monorepo job from run `50369556238` was still in progress at last check.
 
