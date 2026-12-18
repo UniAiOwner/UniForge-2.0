@@ -580,8 +580,10 @@ class SemanticGraphManager:
                     next_frontier.add(fact.object)
 
             if len(facts_by_id) >= max_edges:
-                if next_frontier and hop_index + 1 < max_hops:
+                if next_frontier:
                     truncation_reasons.add("max_edges")
+                    if hop_index + 1 == max_hops:
+                        truncation_reasons.add("max_hops")
                 break
             frontier = next_frontier
             if hop_index + 1 == max_hops and frontier - visited:
