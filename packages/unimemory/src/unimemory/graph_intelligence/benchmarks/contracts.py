@@ -175,8 +175,15 @@ class BenchmarkResultRecord(ContractModel):
             self.failed_query_count or self.skipped_query_count
         ):
             raise ValueError("SUCCESS status cannot contain failed or skipped queries")
-        if self.status == BenchmarkRunStatus.FAILED and self.completed_query_count:
-            raise ValueError("FAILED status cannot contain completed query results")
+        if self.status == BenchmarkRunStatus.FAILED and (
+            self.completed_query_count or self.failed_query_count == 0
+        ):
+            raise ValueError("FAILED status requires failures and cannot contain completed query results")
+        if self.status == BenchmarkRunStatus.PARTIAL and (
+            self.completed_query_count == 0
+            or self.failed_query_count + self.skipped_query_count == 0
+        ):
+            raise ValueError("PARTIAL status requires completed and incomplete queries")
         if any(not warning.strip() for warning in self.warnings):
             raise ValueError("warnings must be non-empty strings")
         return self
