@@ -131,7 +131,7 @@ class GraphProjectionSpec(ContractModel):
 class GraphSnapshotManifest(ContractModel):
     snapshot_id: str = Field(min_length=1)
     schema_version: str = GRAPH_SCHEMA_VERSION
-    source_revision: str
+    source_revision: str = Field(min_length=1)
     scope: ProjectionScope
     temporal: TemporalSelector
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -165,6 +165,9 @@ class GraphProjection(ContractModel):
         known_nodes = set(node_ids)
         if any(edge.source_node_id not in known_nodes or edge.target_node_id not in known_nodes for edge in self.edges):
             raise ValueError("edge references a node outside the projection")
+        expected_digest = projection_content_digest(self.nodes, self.edges)
+        if self.manifest.content_digest != expected_digest:
+            raise ValueError("manifest content_digest does not match projection content")
         return self
 
 
