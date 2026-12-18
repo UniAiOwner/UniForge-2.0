@@ -738,6 +738,22 @@ def _migration_v11_semantic_predicate_policies(conn: sqlite3.Connection) -> None
     """)
 
 
+
+def _migration_v12_legacy_functional_predicates(conn: sqlite3.Connection) -> None:
+    """Preserve established single-current-value semantics for legacy predicates."""
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO semantic_predicate_policies
+            (predicate, cardinality, description)
+        VALUES (
+            'uses_memory_architecture',
+            'FUNCTIONAL',
+            'Legacy architecture selection records one current architecture per subject.'
+        )
+        """
+    )
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "core_schema_and_fts5", _migration_v1_core_schema),
     (2, "vfs_scan_generations", _migration_v2_vfs_generations),
@@ -750,6 +766,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (9, "upis_phase3_proposals", _migration_v9_upis_phase3_proposals),
     (10, "upis_phase6_events", _migration_v10_upis_phase6_events),
     (11, "semantic_predicate_cardinality_policies", _migration_v11_semantic_predicate_policies),
+    (12, "legacy_functional_semantic_predicates", _migration_v12_legacy_functional_predicates),
 ]
 
 
