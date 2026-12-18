@@ -1089,7 +1089,6 @@ class GlobalIntelligenceLayer:
             "title": str(row["title"]),
             "description": str(row["description"]),
             "sanitization_passed": bool(row["sanitization_passed"]),
-            "lifecycle_status": str(row["lifecycle_status"]),
         }
         digest = hashlib.sha256(
             json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -1099,6 +1098,7 @@ class GlobalIntelligenceLayer:
             "contributor_digest": content["contributor_digest"],
             "pattern_key": content["pattern_key"],
             "content_digest": digest,
+            "lifecycle_status": str(row["lifecycle_status"]),
             "decision": "APPROVE",
         }
 
