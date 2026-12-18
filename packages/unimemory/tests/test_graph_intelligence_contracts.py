@@ -147,3 +147,27 @@ def test_project_registry_databases_are_physically_isolated(tmp_path) -> None:
 
     with registry.open_project_engine("alpha") as alpha_engine:
         assert alpha_engine.semantic.query_facts("BetaOnly") == []
+
+
+
+def test_projection_rejects_manifest_digest_mismatch() -> None:
+    scope = _scope()
+    node = GraphNode(
+        node_id=stable_node_id(scope, "ENTITY", "A"),
+        scope=scope,
+        canonical_key="A",
+        display_name="A",
+    )
+    digest = projection_content_digest((node,), ())
+    manifest = GraphSnapshotManifest(
+        snapshot_id="snap-digest",
+        source_revision="db-rev-1",
+        scope=scope,
+        temporal=TemporalSelector(),
+        node_count=1,
+        edge_count=0,
+        content_digest=digest,
+    )
+    corrupted = manifest.model_copy(update={"content_digest": "0" * 64})
+    with pytest.raises(ValidationError):
+        GraphProjection(manifest=corrupted, nodes=(node,), edges=())
