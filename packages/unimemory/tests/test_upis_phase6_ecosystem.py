@@ -5,7 +5,9 @@ Controlled Global Intelligence Layer, CLI, and Benchmark Suite.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import sqlite3
 import os
 import secrets
 import time
@@ -35,6 +37,62 @@ from unimemory.project_intelligence import (
 from unimemory.project_intelligence.proposals import ProposalIntegrationError
 from univerify.gatekeeper import Gatekeeper
 from uniwatch.watcher import WatcherLoop, audit_file
+
+
+def _create_test_governance_db(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE governance_human_approvals (
+                approval_request_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL,
+                operation_type TEXT NOT NULL, scope_hash TEXT NOT NULL, scope_json TEXT NOT NULL,
+                human_status TEXT NOT NULL, approver_id TEXT, approver_role TEXT,
+                credential_id TEXT, key_id TEXT, authentication_method TEXT,
+                credential_sha256 TEXT, expires_at TEXT, revoked_at TEXT
+            );
+            CREATE TABLE governance_consumed_nonces (
+                nonce TEXT PRIMARY KEY, credential_id TEXT UNIQUE, approval_request_id TEXT
+            );
+            CREATE TABLE governance_revoked_keys (
+                key_id TEXT PRIMARY KEY, principal_id TEXT, reason TEXT, revoked_at TEXT
+            );
+            """
+        )
+
+
+def _record_test_governance_approval(
+    path: Path,
+    layer,
+    *,
+    request_id: str,
+    scope: dict[str, str],
+    operation_type: str,
+    actor_id: str = "shoeb",
+    actor_role: str = "founder",
+) -> None:
+    operation_id = layer.aggregate_approval_operation_id(scope, operation_type=operation_type)
+    canonical_scope = json.dumps(scope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    scope_hash = hashlib.sha256(f"{operation_id}|{canonical_scope}".encode("utf-8")).hexdigest()
+    credential_id = f"credential-{request_id}"
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            """INSERT INTO governance_human_approvals (
+                approval_request_id, operation_id, operation_type, scope_hash, scope_json,
+                human_status, approver_id, approver_role, credential_id, key_id,
+                authentication_method, credential_sha256, expires_at, revoked_at
+            ) VALUES (?, ?, ?, ?, ?, 'HUMAN_APPROVED', ?, ?, ?, 'test-key',
+                      'ed25519_tty_pkcs8', ?, ?, NULL)""",
+            (
+                request_id, operation_id, operation_type, scope_hash, canonical_scope,
+                actor_id, actor_role, credential_id, "b" * 64,
+                (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO governance_consumed_nonces (nonce, credential_id, approval_request_id) VALUES (?, ?, ?)",
+            (f"nonce-{request_id}", credential_id, request_id),
+        )
 
 
 class _StubLocalExecBackend:
@@ -409,6 +467,8 @@ def test_p6_global_intelligence_privacy_threshold_withdrawal_and_isolation(tmp_p
         reg.register_project(p, r, f"SecretProject_{p}")
 
     gil = reg.get_global_intelligence(min_contributors=3)
+    governance_db = tmp_path / ".unigov" / "state.db"
+    _create_test_governance_db(governance_db)
 
     # 1. Unauthorized project is denied by default
     with pytest.raises(GlobalGovernanceError):
@@ -421,7 +481,15 @@ def test_p6_global_intelligence_privacy_threshold_withdrawal_and_isolation(tmp_p
 
     # 2. Explicit opt-in for proj_one, proj_two, proj_three
     for p in ("proj_one", "proj_two", "proj_three"):
-        pol = gil.authorize_project_sharing(project_id=p, actor_id="shoeb", actor_type="founder")
+        scope = gil.project_sharing_scope(p, decision="AUTHORIZE")
+        request_id = f"consent-{p}"
+        _record_test_governance_approval(
+            governance_db, gil, request_id=request_id, scope=scope,
+            operation_type="GLOBAL_PROJECT_SHARING_AUTHORIZE",
+        )
+        pol = gil.authorize_project_sharing(
+            project_id=p, governance_db_path=governance_db, approval_request_id=request_id
+        )
         assert pol.authorized is True
 
     # 3. Sanitization rejections: project identifier, file path, secret, email/IP, raw code
@@ -441,8 +509,18 @@ def test_p6_global_intelligence_privacy_threshold_withdrawal_and_isolation(tmp_p
         )
         assert rej.lifecycle_status == "REJECTED"
         assert rej.sanitization_passed is False
+        scope = gil.contribution_approval_scope(rej.contribution_id)
+        request_id = f"rejected-{rej.contribution_id}"
+        _record_test_governance_approval(
+            governance_db, gil, request_id=request_id, scope=scope,
+            operation_type="GLOBAL_CONTRIBUTION_APPROVAL",
+        )
         with pytest.raises(GlobalGovernanceError):
-            gil.approve_and_aggregate(contribution_id=rej.contribution_id, actor_id="shoeb", actor_type="founder")
+            gil.approve_and_aggregate(
+                contribution_id=rej.contribution_id,
+                governance_db_path=governance_db,
+                approval_request_id=request_id,
+            )
 
     # 4. Safe generalized pattern across 3 independent projects -> threshold enforcement
     c1 = gil.submit_candidate(
@@ -464,16 +542,45 @@ def test_p6_global_intelligence_privacy_threshold_withdrawal_and_isolation(tmp_p
         description="Verify payload hash and signature before deduplicating into durable inbox.",
     )
     # Non-human actor cannot approve global contributions
-    with pytest.raises(ApprovalGovernanceError):
-        gil.approve_and_aggregate(contribution_id=c1.contribution_id, actor_id="agent:auto", actor_type="agent")
+    c1_scope = gil.contribution_approval_scope(c1.contribution_id)
+    _record_test_governance_approval(
+        governance_db, gil, request_id="agent-approval-c1", scope=c1_scope,
+        operation_type="GLOBAL_CONTRIBUTION_APPROVAL", actor_id="agent:auto", actor_role="agent",
+    )
+    with pytest.raises(GlobalGovernanceError):
+        gil.approve_and_aggregate(
+            contribution_id=c1.contribution_id,
+            governance_db_path=governance_db,
+            approval_request_id="agent-approval-c1",
+        )
 
     # After 2 contributors (< 3), query returns EMPTY
-    gil.approve_and_aggregate(contribution_id=c1.contribution_id, actor_id="shoeb", actor_type="founder")
-    gil.approve_and_aggregate(contribution_id=c2.contribution_id, actor_id="shoeb", actor_type="founder")
+    for contribution in (c1, c2):
+        scope = gil.contribution_approval_scope(contribution.contribution_id)
+        request_id = f"approve-{contribution.contribution_id}"
+        _record_test_governance_approval(
+            governance_db, gil, request_id=request_id, scope=scope,
+            operation_type="GLOBAL_CONTRIBUTION_APPROVAL",
+        )
+        gil.approve_and_aggregate(
+            contribution_id=contribution.contribution_id,
+            governance_db_path=governance_db,
+            approval_request_id=request_id,
+        )
     assert gil.query_global_patterns(query="Idempotent") == []
 
     # After 3rd independent contributor, pattern becomes INDEXED without exposing project names
-    a3 = gil.approve_and_aggregate(contribution_id=c3.contribution_id, actor_id="shoeb", actor_type="founder")
+    c3_scope = gil.contribution_approval_scope(c3.contribution_id)
+    c3_request = "approve-contribution-three"
+    _record_test_governance_approval(
+        governance_db, gil, request_id=c3_request, scope=c3_scope,
+        operation_type="GLOBAL_CONTRIBUTION_APPROVAL",
+    )
+    a3 = gil.approve_and_aggregate(
+        contribution_id=c3.contribution_id,
+        governance_db_path=governance_db,
+        approval_request_id=c3_request,
+    )
     assert a3.lifecycle_status == "INDEXED"
     hits = gil.query_global_patterns(query="Idempotent")
     assert len(hits) == 1
@@ -482,7 +589,17 @@ def test_p6_global_intelligence_privacy_threshold_withdrawal_and_isolation(tmp_p
     assert "proj_one" not in dumped and "proj_two" not in dumped and "proj_three" not in dumped
 
     # 5. Withdrawal of 1 project drops contributor count to 2 (<3) -> retires pattern
-    wd = gil.withdraw_project_sharing(project_id="proj_three", actor_id="shoeb", actor_type="founder")
+    wd_scope = gil.project_sharing_scope("proj_three", decision="WITHDRAW")
+    wd_request = "withdraw-proj-three"
+    _record_test_governance_approval(
+        governance_db, gil, request_id=wd_request, scope=wd_scope,
+        operation_type="GLOBAL_PROJECT_SHARING_WITHDRAW",
+    )
+    wd = gil.withdraw_project_sharing(
+        project_id="proj_three",
+        governance_db_path=governance_db,
+        approval_request_id=wd_request,
+    )
     assert wd["withdrawn"] is True and wd["patterns_retired_below_threshold"] == 1
     assert gil.query_global_patterns(query="Idempotent") == []
 
