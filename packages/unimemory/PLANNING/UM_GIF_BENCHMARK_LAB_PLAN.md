@@ -2,7 +2,7 @@
 
 **Plan ID:** UM-GIF-BL-01  
 **Version:** 1.0.0  
-**Status:** DESIGN APPROVED — implementation gated by P2.4 security and CI exit criteria  
+**Status:** BL-M0 contracts and BL-M1 metric library implemented on synthetic fixtures; CI verification pending. Dataset ingestion and aggregate evaluation remain gated.  
 **Parent:** `packages/unimemory` / UM-GIF-01  
 **Working branch:** `feat/um-gif-01-repo-fit-readme`
 
@@ -244,3 +244,38 @@ Benchmark implementation is blocked until:
 - Dataset privacy and split contracts are reviewed.
 
 Until those gates pass, this file is a plan only. It contains no benchmark results and makes no performance claims.
+
+
+---
+
+## 12. Implementation progress — 2026-12-19
+
+### BL-M0 — Contracts (implementation present; CI pending)
+Implemented under `src/unimemory/graph_intelligence/benchmarks/`:
+- Immutable dataset, split, run, query-result and result-record contracts.
+- Frozen model configuration with unknown-field rejection.
+- Snapshot, dataset and split digest binding.
+- Source commit and environment digest fields.
+- Split membership overlap rejection and explicit holdout dimensions.
+- Query result score alignment, finite-score checks and graded relevance validation.
+- Result accounting, metric finiteness and monotonic latency percentile validation.
+- Canonical SHA-256 digest helper.
+
+### BL-M1 — Metric library (implementation present; CI pending)
+Implemented deterministic, dependency-free functions:
+- Recall@K
+- Precision@K (unreturned rank slots count as misses)
+- Reciprocal Rank
+- Hits@K
+- Graded nDCG@K
+- AUPRC using grouped equal-score thresholds to avoid arbitrary tie ordering
+
+Hand-calculated fixtures and invalid-input tests have been added. Undefined cases (empty relevant sets, no positive labels, duplicate candidate IDs, non-finite scores and invalid K) raise explicit errors rather than silently returning misleading values.
+
+### Scope restriction during P2.4 security work
+Current tests use synthetic data under a single declared PROJECT scope. No real cross-project dataset, aggregate dataset, or production benchmark execution is enabled. This limited BL-M0/BL-M1 implementation does not depend on aggregate approval authorization and does not weaken the P2.4 security gate.
+
+### Next
+- Verify current package CI on the exact branch head.
+- Implement BL-M2 deterministic read-only runner and atomic result artifact store.
+- Add metric aggregation and confidence interval policy only after the baseline dataset protocol is frozen.
