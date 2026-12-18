@@ -534,6 +534,7 @@ class SemanticGraphManager:
                 valid_at=valid_at,
                 tx_at=tx_at,
                 database_identity=database_identity,
+                project_scope=self.project_scope,
             )
 
         frontier = set(resolved)
