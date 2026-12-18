@@ -176,7 +176,12 @@ class ApprovedAggregateProjectionBuilder:
 
         # Revisions bind the snapshot to both the approved content and current active
         # consent set. The source IDs/digests are never copied into the projection.
-        source_revision = global_layer.get_aggregate_source_revision()
+        try:
+            source_revision = global_layer.get_aggregate_source_revision()
+        except sqlite3.Error as exc:
+            raise GlobalGovernanceError(
+                "Legacy GlobalIntelligence schema lacks trusted source-provenance fields"
+            ) from exc
         if not global_layer.verify_aggregate_projection_approval(
             aggregate_id=aggregate_id,
             approval_reference=approval_reference,
