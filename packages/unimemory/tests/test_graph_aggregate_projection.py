@@ -11,16 +11,46 @@ from unimemory.project_intelligence.global_intelligence import GlobalGovernanceE
 from unimemory.project_intelligence.registry import ProjectRegistry
 
 
+def _authorize_sharing_with_test_credential(
+    layer, project_id: str, governance_db: Path, request_id: str
+) -> None:
+    scope = layer.project_sharing_scope(project_id, decision="AUTHORIZE")
+    _insert_verified_approval(
+        governance_db, layer, request_id=request_id, scope=scope,
+        operation_type="GLOBAL_PROJECT_SHARING_AUTHORIZE",
+    )
+    layer.authorize_project_sharing(
+        project_id=project_id,
+        governance_db_path=governance_db,
+        approval_request_id=request_id,
+    )
+
+
+def _approve_contribution_with_test_credential(
+    layer, contribution_id: str, governance_db: Path, request_id: str
+) -> None:
+    scope = layer.contribution_approval_scope(contribution_id)
+    _insert_verified_approval(
+        governance_db, layer, request_id=request_id, scope=scope,
+        operation_type="GLOBAL_CONTRIBUTION_APPROVAL",
+    )
+    layer.approve_and_aggregate(
+        contribution_id=contribution_id,
+        governance_db_path=governance_db,
+        approval_request_id=request_id,
+    )
+
+
 def _approved_registry(tmp_path: Path, contributor_count: int = 3) -> ProjectRegistry:
     registry = ProjectRegistry(tmp_path / "storage")
     layer = registry.get_global_intelligence(min_contributors=3)
+    governance_db = tmp_path / "unigov-state.db"
+    _create_governance_db(governance_db)
     for index in range(contributor_count):
         project_id = f"project-{index}"
         registry.register_project(project_id, tmp_path / f"root-{index}")
-        layer.authorize_project_sharing(
-            project_id=project_id,
-            actor_id="founder-1",
-            actor_type="founder",
+        _authorize_sharing_with_test_credential(
+            layer, project_id, governance_db, f"consent-{index}"
         )
         contribution = layer.submit_candidate(
             project_id=project_id,
@@ -32,10 +62,8 @@ def _approved_registry(tmp_path: Path, contributor_count: int = 3) -> ProjectReg
             ),
             pattern_key="safe-pattern-001",
         )
-        layer.approve_and_aggregate(
-            contribution_id=contribution.contribution_id,
-            actor_id="founder-1",
-            actor_type="founder",
+        _approve_contribution_with_test_credential(
+            layer, contribution.contribution_id, governance_db, f"contribution-{index}"
         )
     return registry
 
@@ -236,12 +264,13 @@ def test_approved_aggregate_projection_is_scoped_deterministic_and_private(tmp_p
 def test_aggregate_approval_is_invalidated_by_consent_or_source_revision_change(tmp_path: Path) -> None:
     writer = _approved_registry(tmp_path)
     approval_reference, governance_db = _issue_approval(writer, tmp_path)
-    writer.get_global_intelligence(min_contributors=3).authorize_project_sharing(
-        project_id="project-extra",
-        actor_id="founder-1",
-        actor_type="founder",
-    )
     writer.register_project("project-extra", tmp_path / "root-extra")
+    _authorize_sharing_with_test_credential(
+        writer.get_global_intelligence(min_contributors=3),
+        "project-extra",
+        governance_db,
+        "consent-project-extra",
+    )
 
     reader = ProjectRegistry(writer.storage_root, read_only=True)
     layer = reader.get_global_intelligence(min_contributors=3)
