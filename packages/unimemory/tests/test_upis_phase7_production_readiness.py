@@ -391,7 +391,7 @@ def test_p7_global_intelligence_privacy_reidentification_and_resilience(tmp_path
         approval_request_id="p7-approve-b",
     )
     # Only 2 contributors -> hidden (k=3 minimum)
-    assert gl.query_global_patterns(query="Idempotent") == []
+    assert gl.query_global_patterns(query="Idempotent", governance_db_path=governance_db) == []
 
     good_c = gl.submit_candidate(
         project_id="gamma_core",
@@ -411,7 +411,7 @@ def test_p7_global_intelligence_privacy_reidentification_and_resilience(tmp_path
         approval_request_id="p7-approve-c",
     )
     assert res_c.lifecycle_status == "INDEXED"
-    visible = gl.query_global_patterns(query="Idempotent")
+    visible = gl.query_global_patterns(query="Idempotent", governance_db_path=governance_db)
     assert len(visible) == 1 and visible[0].contributor_count == 3
 
     # Withdrawal drops below 3 -> immediately retires pattern globally
@@ -426,7 +426,7 @@ def test_p7_global_intelligence_privacy_reidentification_and_resilience(tmp_path
         approval_request_id="p7-withdraw-alpha",
     )
     assert wd["patterns_retired_below_threshold"] == 1
-    assert gl.query_global_patterns(query="Idempotent") == []
+    assert gl.query_global_patterns(query="Idempotent", governance_db_path=governance_db) == []
 
     # Global outage/corruption never degrades local per-project intelligence
     reg.global_db_path.write_bytes(b"CORRUPTED_GLOBAL_DB_BYTES")
