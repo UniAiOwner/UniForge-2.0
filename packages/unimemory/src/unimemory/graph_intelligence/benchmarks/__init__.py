@@ -1,5 +1,11 @@
 """Reproducible, read-only benchmark contracts for Uni-GIF."""
 
+from unimemory.graph_intelligence.benchmarks.runner import (
+    BenchmarkAdapter,
+    BenchmarkQuery,
+    BenchmarkRunner,
+    CandidateScore,
+)
 from unimemory.graph_intelligence.benchmarks.metrics import (
     auprc,
     hits_at_k,
@@ -19,6 +25,10 @@ from unimemory.graph_intelligence.benchmarks.contracts import (
 )
 
 __all__ = [
+    "BenchmarkAdapter",
+    "BenchmarkQuery",
+    "BenchmarkRunner",
+    "CandidateScore",
     "auprc",
     "hits_at_k",
     "ndcg_at_k",
