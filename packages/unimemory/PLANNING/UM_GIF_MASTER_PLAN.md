@@ -716,3 +716,11 @@ The P2.4 source-admission gap is now addressed in the implementation layer:
 **Remaining P2.4 blockers:** full `KnowledgeProposalManager` UPIS proposal lifecycle linkage, idempotent transactional outbox/reconciliation across UniGov and GlobalIntelligence, CI on the latest exact head, and a migration/re-approval policy for legacy actor-label records. Same-UID host compromise remains a deployment-level risk.
 
 **Do not mark P2.4 complete** until the current package and root integration suites pass, UPIS lifecycle transitions are linked, and legacy consent records cannot be silently treated as authenticated.
+
+
+### 12.12 P2.4 CI checkpoint after consent/contribution migration
+
+- UniMemory package workflow run `50384257920`: critical Ruff gate PASS; **151 passed in 5.71s**.
+- This includes the updated Phase 6/7 GlobalIntelligence tests, UniGov-backed project consent, contribution approval, aggregate approval and authenticated revocation contracts.
+- Root monorepo job in the same run was still in progress at the last check; it must be assessed independently.
+- The package result is not a full repository pass and does not close the UPIS `KnowledgeProposalManager` integration gap.
