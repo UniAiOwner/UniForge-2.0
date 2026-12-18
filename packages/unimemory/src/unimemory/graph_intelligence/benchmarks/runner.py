@@ -32,7 +32,8 @@ from unimemory.graph_intelligence.benchmarks.metrics import (
     recall_at_k,
     reciprocal_rank,
 )
-from unimemory.graph_intelligence.contracts import ContractModel, ProjectionScope, ScopeKind
+from unimemory.graph_intelligence.contracts import ContractModel, ProjectionScope, ScopeKind, SnapshotStatus
+from unimemory.graph_intelligence.projection.snapshot import GraphSnapshotStore
 
 
 class BenchmarkQuery(ContractModel):
@@ -109,6 +110,7 @@ class BenchmarkRunner:
         manifest: BenchmarkRunManifest,
         queries: Sequence[BenchmarkQuery],
         adapter: BenchmarkAdapter,
+        snapshot_store: GraphSnapshotStore,
         top_k: int = 10,
     ) -> BenchmarkResultRecord:
         if isinstance(top_k, bool) or top_k < 1:
@@ -141,6 +143,15 @@ class BenchmarkRunner:
             raise ValueError("split manifest references a different dataset")
         if manifest.engine_id != adapter.engine_id or manifest.engine_version != adapter.engine_version:
             raise ValueError("run engine identity differs from adapter")
+        projection = snapshot_store.load(manifest.snapshot_id)
+        if projection.manifest.status != SnapshotStatus.COMPLETE:
+            raise PermissionError("benchmark runner refuses incomplete graph snapshots")
+        if projection.manifest.scope != dataset.scope:
+            raise ValueError("loaded snapshot scope differs from dataset scope")
+        if projection.manifest.content_digest != manifest.snapshot_digest:
+            raise ValueError("loaded snapshot digest differs from run manifest")
+        if projection.manifest.snapshot_id != dataset.snapshot_id:
+            raise ValueError("loaded snapshot identity differs from dataset manifest")
         if len(split.train_ids) + len(split.validation_ids) + len(split.test_ids) != dataset.sample_count:
             raise ValueError("dataset sample_count differs from split membership count")
         if not split.test_ids:
