@@ -11,11 +11,12 @@ import hashlib
 import json
 import os
 import stat
+import sqlite3
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,62 @@ def _tree_sha256(root: Path) -> dict[str, str]:
         if p.is_file():
             out[p.relative_to(root).as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
     return out
+
+
+def _create_test_governance_db(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE governance_human_approvals (
+                approval_request_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL,
+                operation_type TEXT NOT NULL, scope_hash TEXT NOT NULL, scope_json TEXT NOT NULL,
+                human_status TEXT NOT NULL, approver_id TEXT, approver_role TEXT,
+                credential_id TEXT, key_id TEXT, authentication_method TEXT,
+                credential_sha256 TEXT, expires_at TEXT, revoked_at TEXT
+            );
+            CREATE TABLE governance_consumed_nonces (
+                nonce TEXT PRIMARY KEY, credential_id TEXT UNIQUE, approval_request_id TEXT
+            );
+            CREATE TABLE governance_revoked_keys (
+                key_id TEXT PRIMARY KEY, principal_id TEXT, reason TEXT, revoked_at TEXT
+            );
+            """
+        )
+
+
+def _record_test_governance_approval(
+    path: Path,
+    layer,
+    *,
+    request_id: str,
+    scope: dict[str, str],
+    operation_type: str,
+    actor_id: str = "shoeb",
+    actor_role: str = "founder",
+) -> None:
+    operation_id = layer.aggregate_approval_operation_id(scope, operation_type=operation_type)
+    canonical_scope = json.dumps(scope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    scope_hash = hashlib.sha256(f"{operation_id}|{canonical_scope}".encode("utf-8")).hexdigest()
+    credential_id = f"credential-{request_id}"
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            """INSERT INTO governance_human_approvals (
+                approval_request_id, operation_id, operation_type, scope_hash, scope_json,
+                human_status, approver_id, approver_role, credential_id, key_id,
+                authentication_method, credential_sha256, expires_at, revoked_at
+            ) VALUES (?, ?, ?, ?, ?, 'HUMAN_APPROVED', ?, ?, ?, 'test-key',
+                      'ed25519_tty_pkcs8', ?, ?, NULL)""",
+            (
+                request_id, operation_id, operation_type, scope_hash, canonical_scope,
+                actor_id, actor_role, credential_id, "c" * 64,
+                (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO governance_consumed_nonces (nonce, credential_id, approval_request_id) VALUES (?, ?, ?)",
+            (f"nonce-{request_id}", credential_id, request_id),
+        )
 
 
 def test_p7_key_lifecycle_kms_outage_and_rotation(tmp_path: Path) -> None:
@@ -246,6 +303,8 @@ def test_p7_global_intelligence_privacy_reidentification_and_resilience(tmp_path
         reg.register_project(pid, d, project_name=pname)
 
     gl = reg.get_global_intelligence(min_contributors=3)
+    governance_db = tmp_path / ".unigov" / "state.db"
+    _create_test_governance_db(governance_db)
     # Deny-by-default blocks unregistered/unauthorized submissions
     with pytest.raises(GlobalGovernanceError, match="deny-by-default"):
         gl.submit_candidate(
@@ -256,7 +315,15 @@ def test_p7_global_intelligence_privacy_reidentification_and_resilience(tmp_path
         )
 
     for pid in ("alpha_pay_service", "beta_core", "gamma_core"):
-        gl.authorize_project_sharing(project_id=pid, actor_id="shoeb", actor_type="founder")
+        scope = gl.project_sharing_scope(pid, decision="AUTHORIZE")
+        request_id = f"p7-consent-{pid}"
+        _record_test_governance_approval(
+            governance_db, gl, request_id=request_id, scope=scope,
+            operation_type="GLOBAL_PROJECT_SHARING_AUTHORIZE",
+        )
+        gl.authorize_project_sharing(
+            project_id=pid, governance_db_path=governance_db, approval_request_id=request_id
+        )
 
     # Cross-separator re-identification & internal artifact ID / hash leakage MUST be rejected
     sep_leak = gl.submit_candidate(
@@ -285,10 +352,27 @@ def test_p7_global_intelligence_privacy_reidentification_and_resilience(tmp_path
         description="Persist bounded retry state alongside deterministic event digest keys before dispatch.",
         pattern_key="pat-idempotent-envelope",
     )
-    with pytest.raises(ApprovalGovernanceError):
-        gl.approve_and_aggregate(contribution_id=good_a.contribution_id, actor_id="agent:auto", actor_type="agent")
+    good_a_scope = gl.contribution_approval_scope(good_a.contribution_id)
+    _record_test_governance_approval(
+        governance_db, gl, request_id="p7-agent-approval", scope=good_a_scope,
+        operation_type="GLOBAL_CONTRIBUTION_APPROVAL", actor_id="agent:auto", actor_role="agent",
+    )
+    with pytest.raises(GlobalGovernanceError):
+        gl.approve_and_aggregate(
+            contribution_id=good_a.contribution_id,
+            governance_db_path=governance_db,
+            approval_request_id="p7-agent-approval",
+        )
 
-    gl.approve_and_aggregate(contribution_id=good_a.contribution_id, actor_id="shoeb", actor_type="founder")
+    _record_test_governance_approval(
+        governance_db, gl, request_id="p7-approve-a", scope=good_a_scope,
+        operation_type="GLOBAL_CONTRIBUTION_APPROVAL",
+    )
+    gl.approve_and_aggregate(
+        contribution_id=good_a.contribution_id,
+        governance_db_path=governance_db,
+        approval_request_id="p7-approve-a",
+    )
     good_b = gl.submit_candidate(
         project_id="beta_core",
         category="ARCHITECTURAL_PATTERN",
@@ -296,7 +380,16 @@ def test_p7_global_intelligence_privacy_reidentification_and_resilience(tmp_path
         description="Persist bounded retry state alongside deterministic event digest keys before dispatch.",
         pattern_key="pat-idempotent-envelope",
     )
-    gl.approve_and_aggregate(contribution_id=good_b.contribution_id, actor_id="shoeb", actor_type="founder")
+    good_b_scope = gl.contribution_approval_scope(good_b.contribution_id)
+    _record_test_governance_approval(
+        governance_db, gl, request_id="p7-approve-b", scope=good_b_scope,
+        operation_type="GLOBAL_CONTRIBUTION_APPROVAL",
+    )
+    gl.approve_and_aggregate(
+        contribution_id=good_b.contribution_id,
+        governance_db_path=governance_db,
+        approval_request_id="p7-approve-b",
+    )
     # Only 2 contributors -> hidden (k=3 minimum)
     assert gl.query_global_patterns(query="Idempotent") == []
 
@@ -307,13 +400,31 @@ def test_p7_global_intelligence_privacy_reidentification_and_resilience(tmp_path
         description="Persist bounded retry state alongside deterministic event digest keys before dispatch.",
         pattern_key="pat-idempotent-envelope",
     )
-    res_c = gl.approve_and_aggregate(contribution_id=good_c.contribution_id, actor_id="shoeb", actor_type="founder")
+    good_c_scope = gl.contribution_approval_scope(good_c.contribution_id)
+    _record_test_governance_approval(
+        governance_db, gl, request_id="p7-approve-c", scope=good_c_scope,
+        operation_type="GLOBAL_CONTRIBUTION_APPROVAL",
+    )
+    res_c = gl.approve_and_aggregate(
+        contribution_id=good_c.contribution_id,
+        governance_db_path=governance_db,
+        approval_request_id="p7-approve-c",
+    )
     assert res_c.lifecycle_status == "INDEXED"
     visible = gl.query_global_patterns(query="Idempotent")
     assert len(visible) == 1 and visible[0].contributor_count == 3
 
     # Withdrawal drops below 3 -> immediately retires pattern globally
-    wd = gl.withdraw_project_sharing(project_id="alpha_pay_service", actor_id="shoeb", actor_type="founder")
+    wd_scope = gl.project_sharing_scope("alpha_pay_service", decision="WITHDRAW")
+    _record_test_governance_approval(
+        governance_db, gl, request_id="p7-withdraw-alpha", scope=wd_scope,
+        operation_type="GLOBAL_PROJECT_SHARING_WITHDRAW",
+    )
+    wd = gl.withdraw_project_sharing(
+        project_id="alpha_pay_service",
+        governance_db_path=governance_db,
+        approval_request_id="p7-withdraw-alpha",
+    )
     assert wd["patterns_retired_below_threshold"] == 1
     assert gl.query_global_patterns(query="Idempotent") == []
 
