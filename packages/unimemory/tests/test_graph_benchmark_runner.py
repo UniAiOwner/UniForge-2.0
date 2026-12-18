@@ -308,3 +308,29 @@ def test_runner_rejects_split_digest_and_sample_count_tampering(tmp_path) -> Non
             queries=queries,
             adapter=FakeAdapter(),
         )
+
+
+def test_runner_rejects_snapshot_digest_mismatch_and_missing_snapshot(tmp_path) -> None:
+    dataset, split, manifest, queries, snapshot_store = _fixtures(tmp_path)
+    wrong_digest = _digest("e")
+    bad_dataset = dataset.model_copy(update={"snapshot_digest": wrong_digest})
+    bad_manifest = manifest.model_copy(update={"snapshot_digest": wrong_digest})
+    with pytest.raises(ValueError, match="loaded snapshot digest"):
+        BenchmarkRunner().run(
+            dataset=bad_dataset,
+            split=split,
+            manifest=bad_manifest,
+            snapshot_store=snapshot_store,
+            queries=queries,
+            adapter=FakeAdapter(),
+        )
+
+    with pytest.raises(FileNotFoundError, match="graph snapshot not found"):
+        BenchmarkRunner().run(
+            dataset=dataset,
+            split=split,
+            manifest=manifest,
+            snapshot_store=GraphSnapshotStore(tmp_path / "empty-snapshot-store"),
+            queries=queries,
+            adapter=FakeAdapter(),
+        )
