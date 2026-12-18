@@ -80,11 +80,11 @@ class TemporalSelector(ContractModel):
 
 
 class EvidenceReference(ContractModel):
-    source_kind: str
-    source_id: str
+    source_kind: str = Field(min_length=1)
+    source_id: str = Field(min_length=1)
     source_revision: str = ""
-    provenance: str
-    authority: str
+    provenance: str = Field(min_length=1)
+    authority: str = Field(min_length=1)
     locator: str = ""
 
 
@@ -92,8 +92,8 @@ class GraphNode(ContractModel):
     node_id: str
     scope: ProjectionScope
     node_type: str = "ENTITY"
-    canonical_key: str
-    display_name: str
+    canonical_key: str = Field(min_length=1)
+    display_name: str = Field(min_length=1)
     description: str = ""
     attributes: dict[str, Any] = Field(default_factory=dict)
     evidence: tuple[EvidenceReference, ...] = ()
@@ -104,24 +104,24 @@ class GraphEdge(ContractModel):
     scope: ProjectionScope
     source_node_id: str
     target_node_id: str
-    predicate: str
+    predicate: str = Field(min_length=1)
     directed: bool = True
     symmetric: bool = False
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
-    fact_id: str
+    fact_id: str = Field(min_length=1)
     valid_from: str
     valid_to: str | None = None
     tx_from: str | None = None
     tx_to: str | None = None
-    provenance: str
-    authority: str
+    provenance: str = Field(min_length=1)
+    authority: str = Field(min_length=1)
     evidence: tuple[EvidenceReference, ...] = ()
 
 
 class GraphProjectionSpec(ContractModel):
     scope: ProjectionScope
     temporal: TemporalSelector = Field(default_factory=TemporalSelector)
-    source_revision: str
+    source_revision: str = Field(min_length=1)
     schema_version: str = GRAPH_SCHEMA_VERSION
     include_inactive: bool = False
     max_nodes: int = Field(default=100_000, ge=1)
@@ -129,7 +129,7 @@ class GraphProjectionSpec(ContractModel):
 
 
 class GraphSnapshotManifest(ContractModel):
-    snapshot_id: str
+    snapshot_id: str = Field(min_length=1)
     schema_version: str = GRAPH_SCHEMA_VERSION
     source_revision: str
     scope: ProjectionScope
