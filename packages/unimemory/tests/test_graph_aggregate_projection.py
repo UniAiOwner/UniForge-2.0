@@ -353,3 +353,43 @@ def test_aggregate_approval_event_history_is_append_only(tmp_path: Path) -> None
                 "DELETE FROM global_aggregate_approval_events WHERE approval_reference = ?",
                 (approval_reference,),
             )
+
+
+
+def test_global_pattern_query_fails_closed_when_source_key_is_revoked(tmp_path: Path) -> None:
+    writer = _approved_registry(tmp_path)
+    governance_db = tmp_path / "unigov-state.db"
+    layer = writer.get_global_intelligence(min_contributors=3)
+
+    assert layer.query_global_patterns(governance_db_path=governance_db)
+
+    with sqlite3.connect(governance_db) as conn:
+        conn.execute(
+            "INSERT INTO governance_revoked_keys (key_id, principal_id, reason, revoked_at) VALUES (?, ?, ?, ?)",
+            ("test-key", "test-founder", "test revocation", datetime.now(UTC).isoformat()),
+        )
+        conn.commit()
+
+    assert layer.query_global_patterns(governance_db_path=governance_db) == ()
+
+
+def test_legacy_actor_label_sharing_policy_is_disabled_on_migration(tmp_path: Path) -> None:
+    registry = ProjectRegistry(tmp_path / "storage")
+    layer = registry.get_global_intelligence(min_contributors=3)
+    with layer._connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO global_sharing_policies (
+                project_id, authorized, authorized_by, authorized_at,
+                withdrawn_at, retention_policy
+            ) VALUES ('legacy-project', 1, 'legacy-founder', ?, '', 'REVOKE_UNPUBLISHED_AND_DECREMENT')
+            """,
+            (datetime.now(UTC).isoformat(),),
+        )
+        conn.commit()
+
+    migrated = registry.get_global_intelligence(min_contributors=3)
+    policy = migrated.get_sharing_policy("legacy-project")
+    assert policy.authorized is False
+    assert policy.governance_provenance_present is False
+    assert policy.withdrawn_at == "LEGACY_UNVERIFIED"
