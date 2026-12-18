@@ -331,7 +331,8 @@ class GlobalIntelligenceLayer:
         contributions = conn.execute(
             """
             SELECT contributor_digest, pattern_key, category, title, description,
-                   lifecycle_status, sanitization_passed, approved_by, approved_at
+                   lifecycle_status, sanitization_passed, approved_by, approved_at,
+                   governance_approval_request_id, governance_operation_id, credential_sha256, key_id
             FROM global_intelligence_contributions
             WHERE lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
             ORDER BY pattern_key ASC, contributor_digest ASC
@@ -339,7 +340,9 @@ class GlobalIntelligenceLayer:
         ).fetchall()
         policies = conn.execute(
             """
-            SELECT project_id FROM global_sharing_policies
+            SELECT project_id, contributor_digest, retention_policy,
+                   governance_approval_request_id, governance_operation_id, credential_sha256, key_id
+            FROM global_sharing_policies
             WHERE authorized = 1 AND withdrawn_at = ''
             ORDER BY project_id ASC
             """
@@ -348,10 +351,7 @@ class GlobalIntelligenceLayer:
             "SELECT value FROM global_layer_meta WHERE key = 'digest_salt'"
         ).fetchone()
         salt = str(salt_row["value"]) if salt_row else "fallback"
-        active_digests = sorted(
-            hashlib.sha256(f"{salt}|{str(row['project_id'])}".encode("utf-8")).hexdigest()[:24]
-            for row in policies
-        )
+        active_digests = sorted(str(row["contributor_digest"]) for row in policies)
         payload = {
             "patterns": [dict(row) for row in patterns],
             "contributions": [dict(row) for row in contributions],
