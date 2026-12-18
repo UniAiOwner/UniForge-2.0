@@ -119,4 +119,5 @@ def test_raw_approved_aggregate_graph_union_is_not_supported() -> None:
             None,
             aggregate_id="untrusted",
             approval_reference="unverified",
+            governance_db_path="unused-governance.db",
         )
