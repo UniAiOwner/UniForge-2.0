@@ -546,7 +546,7 @@ This section supersedes any earlier phase-status wording in this document where 
 ### 12.1 Verified repository state
 
 - Working branch: `feat/um-gif-01-repo-fit-readme`.
-- Latest inspected implementation head before this addendum: `6b1071ed7255ced3fb54d3531513b5a4808efd87`.
+- Latest inspected implementation head before this addendum: `98fc51c4f4691370d8a69f7a9df4418135b59355`.
 - The branch remains isolated; no merge or pull request is authorized.
 - P2.1 contracts, P2.2 read-only projection builder, and P2.3 snapshot store are implemented.
 - P2.4 aggregate approval ledger code exists, including revision binding, revocation, and append-only SQLite event rows. This is an implementation slice, not a trusted-principal security certification.
@@ -626,11 +626,11 @@ The first executable Benchmark Lab slice is now implemented under `src/unimemory
 
 - **BL-M0:** immutable dataset/split/run/query/result contracts, digest binding, split overlap checks, result accounting and latency-order validation.
 - **BL-M1:** Recall@K, Precision@K, MRR, nDCG@K, Hits@K and tie-safe AUPRC, with hand-calculated fixtures and explicit invalid-input semantics.
-- **BL-M2:** deterministic read-only retrieval runner. It binds the run to the dataset, split, snapshot, scope and adapter identity; accepts only synthetic datasets in one explicit PROJECT scope; rejects aggregate/global scope; records failed queries without copying exception text into results; emits macro metrics and latency percentiles.
-- No authoritative database handle is passed to the adapter. The runner does not write memory or promote predictions.
+- **BL-M2:** deterministic read-only retrieval runner. It binds the run to the dataset, split, validated graph snapshot, scope and adapter identity; accepts only synthetic datasets in one explicit PROJECT scope; rejects aggregate/global scope; records failed queries without copying exception text into results; emits macro metrics and latency percentiles. Atomic digest-addressed result artifact storage and symlink rejection for graph snapshots are implemented.
+- No authoritative database handle is passed to the adapter. The runner loads a validated immutable snapshot and does not write memory or promote predictions. Result artifacts are atomically published and revalidated by digest on load.
 - The runner is intentionally synchronous and does not yet claim worker isolation, hard timeouts or memory enforcement. Those remain future BL-M2 hardening requirements before untrusted/optional model execution.
 
-**CI evidence:** run `50371843903`, head `6b1071ed7255ced3fb54d3531513b5a4808efd87`: package-wide critical Ruff gate passed and UniMemory pytest reported **138 passed in 7.16s**. The monorepo job was still running at the time this update was prepared; no monorepo success is claimed.
+**CI evidence:** run `50372886810`, head `98fc51c4f4691370d8a69f7a9df4418135b59355`: package-wide critical Ruff gate passed and UniMemory pytest reported **147 passed in 9.02s**. The monorepo job was still running at the time this update was prepared; no monorepo success is claimed.
 
 **Next execution order:**
 1. Add runner adversarial tests for duplicate adapter outputs, all-query failure, and split/dataset tampering.
@@ -639,3 +639,17 @@ The first executable Benchmark Lab slice is now implemented under `src/unimemory
 4. Continue P2.4 trusted principal integration design; do not enable aggregate dataset access.
 5. Revisit P1 scope-aware retrieval/cache isolation before any production graph engine.
 
+
+
+### 12.7 BL-M2 hardening checkpoint
+
+- [x] Bind each run to a real `GraphSnapshotStore` artifact.
+- [x] Reject missing, incomplete, scope-mismatched and digest-mismatched snapshots.
+- [x] Publish benchmark result records atomically to a separate artifact store.
+- [x] Verify result digest and schema on reload; reject symlinked result artifacts.
+- [x] Reject symlinked graph snapshot artifacts.
+- [x] Adversarial tests cover split digest mismatch, sample-count mismatch, duplicate adapter outputs, missing snapshots, digest mismatch and symlinked snapshot artifacts.
+- [ ] Hard execution timeout and process isolation.
+- [ ] Enforced CPU/memory limits for optional model workers.
+
+**Current state:** BL-M0 through BL-M2 core is implemented and the exact current package CI run passes 147 tests. BL-M2 is not certified for untrusted or resource-intensive model adapters until the remaining isolation/resource controls are implemented.
