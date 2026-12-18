@@ -53,11 +53,11 @@ A caller could mutate the list returned on a cache hit and poison subsequent ret
 
 **Required fix:** introduce a result contract containing facts, scope/database identity, temporal selector, requested limits, returned counts, completeness status and truncation reason. Preserve the existing list API as a compatibility wrapper only.
 
-### F-05 — Scope is implicit in the SQLite connection (OPEN)
+### F-05 — Scope is implicit in generic manager construction (PARTIALLY FIXED)
 
-The retrieval API accepts a `SemanticGraphManager` or raw `sqlite3.Connection` without a typed `ProjectScope` binding. Physical project isolation is strong when callers obtain the connection through `ProjectRegistry`, but a caller can pass a different database connection.
+Added `ProjectRegistry.open_project_semantic_manager(project_id)`, a context-managed factory that opens the registered project's own engine and yields a `SemanticGraphManager` pinned to the exact expected database path and project ID. The manager checks its bound path on every connection access and rejects a foreign connection. The result contract carries the optional project scope.
 
-**Required fix:** add a registry-backed project-scoped retrieval factory or explicit scope-bound repository contract. Reject project ID / DB path mismatches and do not create any raw cross-project connection union.
+The generic `SemanticGraphManager(db_conn=...)` constructor remains available for low-level/test use and does not prove registry membership. Production project-scoped callers should use the registry factory. A full call-site migration and CI verification remain required.
 
 ### F-06 — Alias and cache invalidation semantics need further adversarial coverage (OPEN)
 
@@ -70,6 +70,7 @@ Alias mappings are stored in the same database, and explicit alias updates clear
   - Cached results stored as immutable tuples.
   - Return values copied to prevent caller mutation.
   - Added `NeighborhoodQueryResult` and `get_typed_local_neighborhood_result` with explicit completeness/truncation metadata.
+  - Added optional project scope and expected DB-path binding to `SemanticGraphManager`.
 - `packages/unimemory/tests/test_semantic_neighborhood_cache_isolation.py`
   - Two database identities with identical seed names remain isolated.
   - External writer commit invalidates cached neighborhood.
@@ -77,6 +78,10 @@ Alias mappings are stored in the same database, and explicit alias updates clear
   - Reopened default connections detect database/WAL revision changes.
 - `packages/unimemory/tests/test_semantic_neighborhood_result.py`
   - Edge/hop truncation, complete/empty result and compatibility wrapper behavior.
+- `packages/unimemory/src/unimemory/project_intelligence/registry.py`
+  - Added `open_project_semantic_manager(project_id)` context manager; rejects registry path mismatch.
+- `packages/unimemory/tests/test_semantic_neighborhood_cache_isolation.py`
+  - Added a test proving the scoped manager rejects a foreign SQLite connection.
 
 ## 5. Required P1 execution sequence
 
@@ -98,5 +103,5 @@ Alias mappings are stored in the same database, and explicit alias updates clear
 
 ## 7. CI checkpoint
 
-On commit `0eb811891bdfe381cddfdd8798b5fe7a67ada78d`, the UniMemory package critical Ruff gate passed and pytest reported **151 passed in 5.88s** (run `50384241776`). This includes the database/WAL fingerprint and reopened-connection cache tests. The monorepo root job was still running at the time this audit was refreshed; it must be assessed separately.
+On commit `7cc49e95cf74526410e98964a347d300f81f68fa`, the UniMemory package critical Ruff gate passed and pytest reported **155 passed in 7.24s** (run `50384902841`). This includes database/WAL fingerprint, reopened-connection, typed-neighborhood truncation and completeness tests. The subsequent registry-bound manager factory and foreign-connection test were added after this run and require exact-head CI.
 
