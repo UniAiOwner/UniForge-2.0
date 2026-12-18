@@ -456,10 +456,16 @@ class SemanticGraphManager:
 
             placeholders = ",".join("?" for _ in batch)
             clauses = [
-                "is_current = 1",
                 f"(subject IN ({placeholders}) OR object IN ({placeholders}))",
             ]
             params: list[Any] = [*batch, *batch]
+            if valid_at is None and tx_at is None:
+                clauses.append("is_current = 1")
+            if facts_by_id:
+                known_ids = sorted(facts_by_id)
+                known_placeholders = ",".join("?" for _ in known_ids)
+                clauses.append(f"fact_id NOT IN ({known_placeholders})")
+                params.extend(known_ids)
 
             if valid_at is not None:
                 clauses.append("valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)")
