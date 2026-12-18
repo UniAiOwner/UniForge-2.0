@@ -212,7 +212,7 @@ Exit gate:
 ### P2 — Read-only graph projection and snapshot lifecycle
 **Objective:** materialize a deterministic, disposable graph view.
 
-**P2.1 status:** initial versioned contracts, explicit GLOBAL/PROJECT/APPROVED_AGGREGATE scope shapes, temporal selectors, provenance-bearing nodes/edges, deterministic identity and content-digest helpers are implemented on the feature branch. Contract tests are now in CI.
+**P2.1 status:** versioned contracts, explicit GLOBAL/PROJECT/APPROVED_AGGREGATE scope shapes, temporal selectors, provenance-bearing nodes/edges, deterministic scoped identity and content-digest validation are implemented. Contract and physical project-database isolation tests pass in CI.
 
 **P2.2 gate:** projection builder remains blocked until scope-isolation tests prove that a project snapshot cannot read another project's facts and approved aggregates cannot be formed without explicit approval.
 
@@ -424,12 +424,12 @@ The previously discussed Poco F1 8GB RAM target is a constrained deployment targ
 - Regression tests added for cardinality, direction, provenance and historical resolution.
 - Package README, repository-fit audit and master plan updated on feature branch.
 
-### Latest CI run 50360546464 — 18 Dec 2026
-**UniMemory package job:** PASS — 90 passed in 4.84s. Critical Ruff, changed-file Ruff and complete package test suite all passed. This includes the legacy semantic cardinality regression and synthetic graph performance benchmark.
+### Latest CI run 50365139114 — 18 Dec 2026
+**UniMemory package job:** PASS — 97 passed in 4.67s. Critical Ruff, changed-file Ruff and complete package test suite all passed. This includes the legacy semantic cardinality regression and synthetic graph performance benchmark.
 
 **Monorepo job:** FAILED — 466 passed, 9 failed, 6 skipped. Failures are in UniExec sandbox/timeouts, UniSkill broken-symlink detection, UniSkill SQLite concurrent initialization, UI Designer build-gate expectation, dialogue orchestration and MCP bridge integration. These are outside the UniMemory package and remain separately tracked.
 
-Exact run: https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50360546464
+Exact run: https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50365139114
 
 ### Historical CI run 50354512234 — 18 Dec 2026
 **UniMemory package job:** FAILED — 88 passed, 2 failed.
@@ -482,4 +482,4 @@ Exact run: https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50360546464
 - [UniMemory 2.0 DAG Spec — historical](../UNIMEMORY_2_0_DAG_SPEC.md)
 - [UniMemory 2.0 Master Blueprint — historical/reconciled](../UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
 
-**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts are implemented and under CI verification; P2.2 projection builder and all model runtimes remain blocked until adversarial scope-isolation and read-only source tests pass.
+**Current release gate:** P1 semantic correctness, performance and package CI gates are green. P1 scope-aware traversal/cache isolation remains OPEN. P2.1 contracts and physical per-project database isolation tests are implemented and pass (97/97). P2.2 projection builder remains gated on an approved-aggregate authorization integration test and source immutability tests; model runtimes remain blocked.
