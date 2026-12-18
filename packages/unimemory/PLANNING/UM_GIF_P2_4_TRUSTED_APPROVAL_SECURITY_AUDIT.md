@@ -155,7 +155,7 @@ The first implementation slice now reuses the existing UniGov trusted credential
 - The old actor-string-only approval/revocation signatures no longer satisfy the API contract.
 - Root monorepo integration tests exercise real Ed25519 principal assertion, issuer credential, nonce consumption, sharing consent, contribution approval, aggregate approval, projection build, provenance tampering, authenticated consent withdrawal and aggregate revocation.
 
-**Not yet complete:** the root integration suite and package suite must pass on the exact branch head; UPIS `KnowledgeProposalManager` linkage is still pending; sharing-consent and contribution-approval actions still need UniGov credential binding; same-UID host compromise remains outside software-only key custody guarantees.
+**Not yet complete:** the root integration suite and package suite must pass on the exact branch head; UPIS `KnowledgeProposalManager` linkage is still pending; historical actor-label consent/contribution rows are not retroactively authenticated; same-UID host compromise remains outside software-only key custody guarantees.
 
 ### 8.1 Source-consent authorization implementation update
 
