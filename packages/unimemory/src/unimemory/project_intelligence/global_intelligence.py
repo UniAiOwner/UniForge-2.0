@@ -676,7 +676,9 @@ class GlobalIntelligenceLayer:
         row = conn.execute(
             """
             SELECT project_id, authorized, authorized_by, authorized_at,
-                   withdrawn_at, retention_policy
+                   withdrawn_at, retention_policy, contributor_digest,
+                   governance_approval_request_id, governance_operation_id,
+                   credential_sha256, key_id
             FROM global_sharing_policies WHERE project_id = ?
             """,
             (project_id,),
@@ -689,6 +691,11 @@ class GlobalIntelligenceLayer:
                 "authorized_at": str(row["authorized_at"] or ""),
                 "withdrawn_at": str(row["withdrawn_at"] or ""),
                 "retention_policy": str(row["retention_policy"] or ""),
+                "contributor_digest": str(row["contributor_digest"] or ""),
+                "governance_approval_request_id": str(row["governance_approval_request_id"] or ""),
+                "governance_operation_id": str(row["governance_operation_id"] or ""),
+                "credential_sha256": str(row["credential_sha256"] or ""),
+                "key_id": str(row["key_id"] or ""),
             }
             if row
             else {
@@ -698,6 +705,11 @@ class GlobalIntelligenceLayer:
                 "authorized_at": "",
                 "withdrawn_at": "",
                 "retention_policy": "",
+                "contributor_digest": "",
+                "governance_approval_request_id": "",
+                "governance_operation_id": "",
+                "credential_sha256": "",
+                "key_id": "",
             }
         )
         current_digest = hashlib.sha256(
@@ -758,16 +770,27 @@ class GlobalIntelligenceLayer:
             conn.execute(
                 """
                 INSERT INTO global_sharing_policies (
-                    project_id, authorized, authorized_by, authorized_at, withdrawn_at, retention_policy
-                ) VALUES (?, 1, ?, ?, '', ?)
+                    project_id, authorized, authorized_by, authorized_at, withdrawn_at, retention_policy,
+                    contributor_digest, governance_approval_request_id, governance_operation_id,
+                    credential_sha256, key_id
+                ) VALUES (?, 1, ?, ?, '', ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(project_id) DO UPDATE SET
                     authorized = 1,
                     authorized_by = excluded.authorized_by,
                     authorized_at = excluded.authorized_at,
                     withdrawn_at = '',
-                    retention_policy = excluded.retention_policy
+                    retention_policy = excluded.retention_policy,
+                    contributor_digest = excluded.contributor_digest,
+                    governance_approval_request_id = excluded.governance_approval_request_id,
+                    governance_operation_id = excluded.governance_operation_id,
+                    credential_sha256 = excluded.credential_sha256,
+                    key_id = excluded.key_id
                 """,
-                (pid, provenance["actor_id"], now, retention_policy),
+                (
+                    pid, provenance["actor_id"], now, retention_policy,
+                    self._contributor_digest(pid), approval_request_id, operation_id,
+                    provenance["credential_sha256"], provenance["key_id"],
+                ),
             )
             conn.commit()
         return self.get_sharing_policy(pid)
@@ -807,13 +830,22 @@ class GlobalIntelligenceLayer:
             conn.execute(
                 """
                 INSERT INTO global_sharing_policies (
-                    project_id, authorized, authorized_by, authorized_at, withdrawn_at, retention_policy
-                ) VALUES (?, 0, ?, '', ?, 'REVOKE_UNPUBLISHED_AND_DECREMENT')
+                    project_id, authorized, authorized_by, authorized_at, withdrawn_at, retention_policy,
+                    contributor_digest, governance_approval_request_id, governance_operation_id,
+                    credential_sha256, key_id
+                ) VALUES (?, 0, ?, '', ?, 'REVOKE_UNPUBLISHED_AND_DECREMENT', ?, ?, ?, ?, ?)
                 ON CONFLICT(project_id) DO UPDATE SET
                     authorized = 0,
-                    withdrawn_at = excluded.withdrawn_at
+                    withdrawn_at = excluded.withdrawn_at,
+                    governance_approval_request_id = excluded.governance_approval_request_id,
+                    governance_operation_id = excluded.governance_operation_id,
+                    credential_sha256 = excluded.credential_sha256,
+                    key_id = excluded.key_id
                 """,
-                (pid, provenance["actor_id"], now),
+                (
+                    pid, provenance["actor_id"], now, digest, approval_request_id, operation_id,
+                    provenance["credential_sha256"], provenance["key_id"],
+                ),
             )
             affected_patterns = [
                 str(r["pattern_key"])
@@ -1110,10 +1142,15 @@ class GlobalIntelligenceLayer:
             conn.execute(
                 """
                 UPDATE global_intelligence_contributions
-                SET lifecycle_status = 'APPROVED', approved_by = ?, approved_at = ?, updated_at = ?
+                SET lifecycle_status = 'APPROVED', approved_by = ?, approved_at = ?, updated_at = ?,
+                    governance_approval_request_id = ?, governance_operation_id = ?,
+                    credential_sha256 = ?, key_id = ?
                 WHERE contribution_id = ?
                 """,
-                (provenance["actor_id"], now, now, contribution_id),
+                (
+                    provenance["actor_id"], now, now, approval_request_id, operation_id,
+                    provenance["credential_sha256"], provenance["key_id"], contribution_id,
+                ),
             )
             distinct_cnt = int(
                 conn.execute(
