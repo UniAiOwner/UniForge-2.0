@@ -8,6 +8,7 @@ import json
 import shutil
 import subprocess
 import sys
+import venv
 from pathlib import Path
 
 import pytest
@@ -37,20 +38,12 @@ def _site_packages_dir(rt_dir: Path) -> Path:
 
 
 def _build_minimal_runtime(base_dir: Path, *, with_pytest: bool = True) -> Path:
-    """Create a self-contained test runtime matching the interpreter running pytest."""
+    """Create a copied, isolated virtual environment for trusted-runtime unit tests."""
     rt_dir = base_dir / "python-pytest"
-    bin_dir = rt_dir / "runtime" / "bin"
+    runtime_dir = rt_dir / "runtime"
+    venv.EnvBuilder(with_pip=False, symlinks=False).create(runtime_dir)
     site_dir = _site_packages_dir(rt_dir)
-    bin_dir.mkdir(parents=True, exist_ok=True)
     site_dir.mkdir(parents=True, exist_ok=True)
-    # Use the current test interpreter so the fixture's site-packages and metadata paths agree.
-    py_target = Path(sys.executable)
-    python_version = sys.version.split()[0]
-    (bin_dir / "python").symlink_to(py_target)
-    (rt_dir / "runtime" / "pyvenv.cfg").write_text(
-        f"home = {py_target.parent}\ninclude-system-site-packages = false\nversion = {python_version}\n",
-        encoding="utf-8",
-    )
     (rt_dir / "requirements.lock").write_text("pytest==9.2.0\n", encoding="utf-8")
 
     pkgs = {"pluggy": "1.7.0", "iniconfig": "2.3.1", "packaging": "26.3", "pygments": "2.21.0"}
