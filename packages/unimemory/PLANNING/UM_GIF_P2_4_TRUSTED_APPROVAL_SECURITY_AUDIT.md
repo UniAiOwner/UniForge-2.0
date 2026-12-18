@@ -62,11 +62,13 @@ Legacy string-only approval is explicitly rejected by the UniGov decision API.
 
 `EventSecurityProcessor` verifies event integrity, signatures, key lifecycle, replay/idempotency and project scope. Its module signing identity is not automatically equivalent to a trusted human principal or role. Human governance decisions must continue to use the UniGov principal/credential chain.
 
-### F-07 — Global sharing consent and contribution approval also use actor labels
+### F-07 — Global sharing consent and contribution approval actor-label bypass (IMPLEMENTATION UPDATED)
 
-`GlobalIntelligenceLayer.authorize_project_sharing(... actor_id, actor_type ...)` and `approve_and_aggregate(... actor_id, actor_type ...)` still rely on caller-supplied actor labels. The approved-aggregate builder currently consumes those consent and contribution records as source eligibility/provenance.
+The original APIs `authorize_project_sharing(... actor_id, actor_type ...)` and `approve_and_aggregate(... actor_id, actor_type ...)` relied on caller-supplied labels. The feature branch has now replaced those authorization signatures with UniGov-backed approval request references. Both operations bind exact scope/content digests and verify the persisted UniGov decision before changing source eligibility.
 
-**Risk:** hardening only the final aggregate approval would leave the upstream consent and contribution authorization steps weaker than the UniGov trusted credential system. A cryptographically authenticated aggregate approval cannot retroactively authenticate the consent that admitted the source data.
+Project-sharing withdrawal also requires a separate UniGov human approval. The remaining risk is CI verification and full UPIS proposal lifecycle linkage, not the old actor-string API.
+
+**Security qualification:** existing GlobalIntelligence source fixtures and legacy database records may still contain actor-label provenance; do not treat historical rows as cryptographically authenticated unless migrated/re-approved through UniGov.
 
 
 ## 3. Required target architecture
