@@ -217,7 +217,7 @@ def test_c1_rt_10_bwrap_mounts_trusted_runtime_read_only(tmp_path: Path) -> None
             task_id="ro-check",
             source=(
                 "import errno, pytest\n"
-                f"p = {repr(str(probe_file))}\n"
+                f"p = {str(probe_file)!r}\n"
                 "try:\n"
                 "    open(p, 'w').write('x')\n"
                 "    print('WRITE_UNEXPECTED')\n"
