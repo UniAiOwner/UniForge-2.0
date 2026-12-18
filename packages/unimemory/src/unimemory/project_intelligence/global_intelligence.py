@@ -652,6 +652,8 @@ class GlobalIntelligenceLayer:
         operation_id = self.aggregate_approval_operation_id(
             scope, operation_type="GLOBAL_AGGREGATE_PROJECTION"
         )
+        if not self._verify_active_source_provenance(governance_db_path):
+            raise GlobalGovernanceError("Source consent or contribution approval provenance is not valid")
         provenance = self._verify_unigov_approval_record(
             governance_db_path,
             approval_request_id=approval_request_id,
