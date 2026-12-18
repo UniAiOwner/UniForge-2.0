@@ -544,6 +544,19 @@ class GlobalIntelligenceLayer:
                     """
                 ).fetchall()
 
+            policy_columns = {
+                "governance_approval_request_id", "governance_operation_id",
+                "credential_sha256", "key_id", "contributor_digest",
+            }
+            contribution_columns = {
+                "governance_approval_request_id", "governance_operation_id",
+                "credential_sha256", "key_id",
+            }
+            if policies and not policy_columns.issubset(policies[0].keys()):
+                return False
+            if contributions and not contribution_columns.issubset(contributions[0].keys()):
+                return False
+
             for policy in policies:
                 request_id = str(policy["governance_approval_request_id"] or "")
                 operation_id = str(policy["governance_operation_id"] or "")
@@ -1116,6 +1129,12 @@ class GlobalIntelligenceLayer:
             ).fetchone()
             if not row:
                 return GlobalSharingPolicy(project_id=pid, authorized=False)
+            required_columns = {
+                "governance_approval_request_id", "governance_operation_id",
+                "credential_sha256", "key_id", "contributor_digest",
+            }
+            if not required_columns.issubset(row.keys()):
+                return GlobalSharingPolicy(project_id=pid, authorized=False)
             request_id = str(row["governance_approval_request_id"] or "")
             operation_id = str(row["governance_operation_id"] or "")
             credential_sha256 = str(row["credential_sha256"] or "").lower()
@@ -1461,7 +1480,10 @@ class GlobalIntelligenceLayer:
                 ORDER BY verified_contributor_count DESC, p.title ASC
             """
             params.append(self.min_contributors)
-            rows = conn.execute(sql, tuple(params)).fetchall()
+            try:
+                rows = conn.execute(sql, tuple(params)).fetchall()
+            except sqlite3.Error:
+                return []
 
         q_low = query.strip().lower()
         results: list[GlobalPatternRecord] = []
