@@ -188,7 +188,11 @@ class GlobalIntelligenceLayer:
                     actor_type TEXT NOT NULL CHECK(actor_type IN ('human','governor','founder')),
                     rationale TEXT NOT NULL DEFAULT '',
                     approved_at TEXT NOT NULL,
-                    revoked_at TEXT NOT NULL DEFAULT ''
+                    revoked_at TEXT NOT NULL DEFAULT '',
+                    governance_approval_request_id TEXT NOT NULL DEFAULT '',
+                    governance_operation_id TEXT NOT NULL DEFAULT '',
+                    credential_sha256 TEXT NOT NULL DEFAULT '',
+                    key_id TEXT NOT NULL DEFAULT ''
                 );
             """)
             conn.execute("""
@@ -201,9 +205,32 @@ class GlobalIntelligenceLayer:
                     actor_type TEXT NOT NULL CHECK(actor_type IN ('human','governor','founder')),
                     rationale TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
+                    governance_approval_request_id TEXT NOT NULL DEFAULT '',
+                    credential_sha256 TEXT NOT NULL DEFAULT '',
                     FOREIGN KEY(approval_reference) REFERENCES global_aggregate_approvals(approval_reference)
                 );
             """)
+            approval_columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(global_aggregate_approvals)").fetchall()
+            }
+            for column, column_type in (
+                ("governance_approval_request_id", "TEXT NOT NULL DEFAULT ''"),
+                ("governance_operation_id", "TEXT NOT NULL DEFAULT ''"),
+                ("credential_sha256", "TEXT NOT NULL DEFAULT ''"),
+                ("key_id", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if column not in approval_columns:
+                    conn.execute(f"ALTER TABLE global_aggregate_approvals ADD COLUMN {column} {column_type}")
+            event_columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(global_aggregate_approval_events)").fetchall()
+            }
+            for column, column_type in (
+                ("governance_approval_request_id", "TEXT NOT NULL DEFAULT ''"),
+                ("credential_sha256", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if column not in event_columns:
+                    conn.execute(f"ALTER TABLE global_aggregate_approval_events ADD COLUMN {column} {column_type}")
+
             conn.execute("""
                 CREATE TRIGGER IF NOT EXISTS prevent_aggregate_approval_event_update
                 BEFORE UPDATE ON global_aggregate_approval_events
@@ -265,46 +292,197 @@ class GlobalIntelligenceLayer:
         with self._connect() as conn:
             return self._aggregate_source_revision_from_connection(conn)
 
+    @staticmethod
+    def aggregate_approval_scope(aggregate_id: str, source_revision: str, *, decision: str = "APPROVE",
+                                 approval_reference: str = "") -> dict[str, str]:
+        clean_aggregate = aggregate_id.strip()
+        clean_revision = source_revision.strip()
+        if not clean_aggregate or len(clean_aggregate) > 128 or not clean_revision:
+            raise ValueError("aggregate_id and source_revision are required")
+        scope = {
+            "aggregate_id": clean_aggregate,
+            "source_revision": clean_revision,
+            "decision": decision,
+        }
+        if approval_reference:
+            scope["approval_reference"] = approval_reference
+        return scope
+
+    @staticmethod
+    def aggregate_approval_operation_id(scope: dict[str, str], *, operation_type: str) -> str:
+        canonical = json.dumps(scope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        return f"global.aggregate.{operation_type.lower()}:{digest}"
+
+    @staticmethod
+    def _verify_unigov_approval_record(
+        governance_db_path: Path | str,
+        *,
+        approval_request_id: str,
+        operation_id: str,
+        operation_type: str,
+        scope: dict[str, str],
+        now: datetime | None = None,
+    ) -> dict[str, str]:
+        """Verify persisted provenance produced by UniGov's cryptographic decision pipeline."""
+        db_path = Path(governance_db_path)
+        if db_path.is_symlink() or not db_path.is_file():
+            raise GlobalGovernanceError("Trusted UniGov governance database is missing or unsafe")
+        canonical_scope = json.dumps(scope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        expected_scope_hash = hashlib.sha256(f"{operation_id}|{canonical_scope}".encode("utf-8")).hexdigest()
+        ref_now = now or datetime.now(UTC)
+        uri = f"{db_path.resolve().as_uri()}?mode=ro"
+        try:
+            conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+            conn.row_factory = sqlite3.Row
+            try:
+                row = conn.execute(
+                    "SELECT * FROM governance_human_approvals WHERE approval_request_id = ?",
+                    (approval_request_id,),
+                ).fetchone()
+                if row is None:
+                    raise GlobalGovernanceError("UniGov approval request not found")
+                required = {
+                    "operation_id", "operation_type", "scope_hash", "scope_json", "human_status",
+                    "approver_id", "approver_role", "credential_id", "key_id",
+                    "authentication_method", "credential_sha256", "expires_at", "revoked_at",
+                }
+                if not required.issubset(row.keys()):
+                    raise GlobalGovernanceError("UniGov approval record lacks required credential provenance")
+                if (
+                    row["operation_id"] != operation_id
+                    or row["operation_type"] != operation_type
+                    or row["scope_hash"] != expected_scope_hash
+                    or row["scope_json"] != canonical_scope
+                    or row["human_status"] != "HUMAN_APPROVED"
+                ):
+                    raise GlobalGovernanceError("UniGov approval operation, scope or decision mismatch")
+                if row["revoked_at"] not in (None, ""):
+                    raise GlobalGovernanceError("UniGov approval has been revoked")
+                if not row["expires_at"]:
+                    raise GlobalGovernanceError("UniGov approval expiry is missing")
+                expiry = datetime.fromisoformat(str(row["expires_at"]))
+                if expiry.tzinfo is None:
+                    expiry = expiry.replace(tzinfo=UTC)
+                if ref_now >= expiry:
+                    raise GlobalGovernanceError("UniGov approval has expired")
+                actor_id = str(row["approver_id"] or "").strip()
+                actor_role = str(row["approver_role"] or "").strip().lower()
+                allowed_roles = {
+                    "founder", "human-operator", "security-reviewer", "release-approver", "maintainer"
+                }
+                forbidden = {
+                    "unigov-policy-engine", "policy-engine", "system", "auto", "bot",
+                    "agent", "pending-human-decision",
+                }
+                if not actor_id or actor_id.lower() in forbidden or actor_role not in allowed_roles:
+                    raise GlobalGovernanceError("UniGov approval principal or role is not authorized")
+                credential_id = str(row["credential_id"] or "").strip()
+                key_id = str(row["key_id"] or "").strip()
+                credential_sha256 = str(row["credential_sha256"] or "").strip().lower()
+                authentication_method = str(row["authentication_method"] or "").strip()
+                if (
+                    not credential_id or not key_id or not authentication_method
+                    or len(credential_sha256) != 64
+                    or any(ch not in "0123456789abcdef" for ch in credential_sha256)
+                ):
+                    raise GlobalGovernanceError("UniGov approval credential provenance is incomplete")
+                nonce = conn.execute(
+                    "SELECT 1 FROM governance_consumed_nonces WHERE credential_id = ? AND approval_request_id = ?",
+                    (credential_id, approval_request_id),
+                ).fetchone()
+                if nonce is None:
+                    raise GlobalGovernanceError("UniGov approval credential nonce is not recorded")
+                revoked = conn.execute(
+                    "SELECT 1 FROM governance_revoked_keys WHERE key_id = ? OR "
+                    "(principal_id IS NOT NULL AND LOWER(principal_id) = ?)",
+                    (key_id, actor_id.lower()),
+                ).fetchone()
+                if revoked is not None:
+                    raise GlobalGovernanceError("UniGov approval principal or key has been revoked")
+                return {
+                    "actor_id": actor_id,
+                    "actor_role": actor_role,
+                    "credential_id": credential_id,
+                    "credential_sha256": credential_sha256,
+                    "key_id": key_id,
+                    "authentication_method": authentication_method,
+                    "expires_at": str(row["expires_at"]),
+                }
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            raise GlobalGovernanceError(f"Cannot verify UniGov approval record: {exc}") from exc
+
     def approve_aggregate_projection(
         self,
         *,
         aggregate_id: str,
         expected_source_revision: str,
-        actor_id: str,
-        actor_type: str,
-        rationale: str = "",
+        governance_db_path: Path | str,
+        approval_request_id: str,
     ) -> str:
-        """Issue a human approval bound to the exact current aggregate revision."""
+        """Record an aggregate approval only after UniGov's verified human decision exists."""
         if self.read_only:
             raise GlobalGovernanceError("Cannot issue aggregate approvals from a read-only GlobalIntelligenceLayer")
-        clean_aggregate = aggregate_id.strip()
-        if not clean_aggregate or len(clean_aggregate) > 128:
-            raise ValueError("aggregate_id must contain 1-128 non-whitespace characters")
-        human = self._validate_human_actor(actor_id, actor_type)
+        scope = self.aggregate_approval_scope(aggregate_id, expected_source_revision)
+        operation_id = self.aggregate_approval_operation_id(
+            scope, operation_type="GLOBAL_AGGREGATE_PROJECTION"
+        )
+        provenance = self._verify_unigov_approval_record(
+            governance_db_path,
+            approval_request_id=approval_request_id,
+            operation_id=operation_id,
+            operation_type="GLOBAL_AGGREGATE_PROJECTION",
+            scope=scope,
+        )
+        current_revision = self.get_aggregate_source_revision()
+        if current_revision != expected_source_revision:
+            raise GlobalGovernanceError("Aggregate source revision changed; refresh before recording approval")
+        actor_role = provenance["actor_role"]
+        actor_type = "founder" if actor_role == "founder" else (
+            "human" if actor_role == "human-operator" else "governor"
+        )
+        approval_reference = f"gapp-{hashlib.sha256(approval_request_id.encode()).hexdigest()[:24]}"
+        rationale = f"UniGov verified approval {approval_request_id}"
         now = datetime.now(UTC).isoformat()
-        approval_reference = f"gapp-{secrets.token_hex(12)}"
-        norm_type = actor_type.strip().lower()
         with self._connect() as conn:
-            current_revision = self._aggregate_source_revision_from_connection(conn)
-            if not expected_source_revision or expected_source_revision != current_revision:
-                raise GlobalGovernanceError("Aggregate source revision changed; refresh before requesting approval")
+            current_in_tx = self._aggregate_source_revision_from_connection(conn)
+            if current_in_tx != expected_source_revision:
+                raise GlobalGovernanceError("Aggregate source revision changed during approval write")
+            existing = conn.execute(
+                "SELECT approval_reference FROM global_aggregate_approvals WHERE governance_approval_request_id = ?",
+                (approval_request_id,),
+            ).fetchone()
+            if existing:
+                return str(existing["approval_reference"])
             conn.execute(
                 """
                 INSERT INTO global_aggregate_approvals (
                     approval_reference, aggregate_id, source_revision, decision,
-                    actor_id, actor_type, rationale, approved_at, revoked_at
-                ) VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?, '')
+                    actor_id, actor_type, rationale, approved_at, revoked_at,
+                    governance_approval_request_id, governance_operation_id, credential_sha256, key_id
+                ) VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?, '', ?, ?, ?, ?)
                 """,
-                (approval_reference, clean_aggregate, current_revision, human, norm_type, rationale.strip(), now),
+                (
+                    approval_reference, aggregate_id.strip(), current_in_tx, provenance["actor_id"],
+                    actor_type, rationale, now, approval_request_id, operation_id,
+                    provenance["credential_sha256"], provenance["key_id"],
+                ),
             )
             conn.execute(
                 """
                 INSERT INTO global_aggregate_approval_events (
                     event_id, approval_reference, aggregate_id, event_type,
-                    actor_id, actor_type, rationale, created_at
-                ) VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?)
+                    actor_id, actor_type, rationale, created_at,
+                    governance_approval_request_id, credential_sha256
+                ) VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?, ?)
                 """,
-                (f"gaevt-{secrets.token_hex(12)}", approval_reference, clean_aggregate, human, norm_type, rationale.strip(), now),
+                (
+                    f"gaevt-{secrets.token_hex(12)}", approval_reference, aggregate_id.strip(),
+                    provenance["actor_id"], actor_type, rationale, now, approval_request_id,
+                    provenance["credential_sha256"],
+                ),
             )
             conn.commit()
         return approval_reference
@@ -313,26 +491,50 @@ class GlobalIntelligenceLayer:
         self,
         *,
         approval_reference: str,
-        actor_id: str,
-        actor_type: str,
-        rationale: str = "",
+        governance_db_path: Path | str,
+        revocation_request_id: str,
     ) -> None:
-        """Revoke an aggregate approval without deleting its immutable event history."""
+        """Revoke only after a separately authenticated UniGov revocation decision."""
         if self.read_only:
             raise GlobalGovernanceError("Cannot revoke aggregate approvals from a read-only GlobalIntelligenceLayer")
-        human = self._validate_human_actor(actor_id, actor_type)
-        now = datetime.now(UTC).isoformat()
-        norm_type = actor_type.strip().lower()
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT aggregate_id, decision FROM global_aggregate_approvals WHERE approval_reference = ?",
+                "SELECT * FROM global_aggregate_approvals WHERE approval_reference = ?",
                 (approval_reference,),
             ).fetchone()
-            if not row:
-                raise KeyError(f"Aggregate approval '{approval_reference}' not found")
-            if str(row["decision"]) == "REVOKED":
+        if not row:
+            raise KeyError(f"Aggregate approval '{approval_reference}' not found")
+        if str(row["decision"]) == "REVOKED":
+            return
+        scope = self.aggregate_approval_scope(
+            str(row["aggregate_id"]),
+            str(row["source_revision"]),
+            decision="REVOKE",
+            approval_reference=approval_reference,
+        )
+        operation_id = self.aggregate_approval_operation_id(
+            scope, operation_type="GLOBAL_AGGREGATE_PROJECTION_REVOKE"
+        )
+        provenance = self._verify_unigov_approval_record(
+            governance_db_path,
+            approval_request_id=revocation_request_id,
+            operation_id=operation_id,
+            operation_type="GLOBAL_AGGREGATE_PROJECTION_REVOKE",
+            scope=scope,
+        )
+        now = datetime.now(UTC).isoformat()
+        actor_role = provenance["actor_role"]
+        actor_type = "founder" if actor_role == "founder" else (
+            "human" if actor_role == "human-operator" else "governor"
+        )
+        rationale = f"UniGov verified revocation {revocation_request_id}"
+        with self._connect() as conn:
+            current = conn.execute(
+                "SELECT decision FROM global_aggregate_approvals WHERE approval_reference = ?",
+                (approval_reference,),
+            ).fetchone()
+            if not current or str(current["decision"]) == "REVOKED":
                 return
-            aggregate_id = str(row["aggregate_id"])
             conn.execute(
                 "UPDATE global_aggregate_approvals SET decision='REVOKED', revoked_at=? WHERE approval_reference=?",
                 (now, approval_reference),
@@ -341,10 +543,15 @@ class GlobalIntelligenceLayer:
                 """
                 INSERT INTO global_aggregate_approval_events (
                     event_id, approval_reference, aggregate_id, event_type,
-                    actor_id, actor_type, rationale, created_at
-                ) VALUES (?, ?, ?, 'REVOKED', ?, ?, ?, ?)
+                    actor_id, actor_type, rationale, created_at,
+                    governance_approval_request_id, credential_sha256
+                ) VALUES (?, ?, ?, 'REVOKED', ?, ?, ?, ?, ?, ?)
                 """,
-                (f"gaevt-{secrets.token_hex(12)}", approval_reference, aggregate_id, human, norm_type, rationale.strip(), now),
+                (
+                    f"gaevt-{secrets.token_hex(12)}", approval_reference, str(row["aggregate_id"]),
+                    provenance["actor_id"], actor_type, rationale, now, revocation_request_id,
+                    provenance["credential_sha256"],
+                ),
             )
             conn.commit()
 
@@ -354,8 +561,9 @@ class GlobalIntelligenceLayer:
         aggregate_id: str,
         approval_reference: str,
         source_revision: str,
+        governance_db_path: Path | str,
     ) -> bool:
-        """Verify active GlobalIntelligence aggregate approval against current content and consent."""
+        """Verify live aggregate revision and its linked, verified UniGov human approval."""
         if not self.read_only:
             raise GlobalGovernanceError("Aggregate projection verification requires a read-only GlobalIntelligenceLayer")
         if not aggregate_id.strip() or not approval_reference.strip() or not source_revision.strip():
@@ -365,18 +573,37 @@ class GlobalIntelligenceLayer:
             if current_revision != source_revision:
                 return False
             row = conn.execute(
-                """
-                SELECT aggregate_id, source_revision, decision
-                FROM global_aggregate_approvals
-                WHERE approval_reference = ?
-                """,
+                "SELECT * FROM global_aggregate_approvals WHERE approval_reference = ?",
                 (approval_reference,),
             ).fetchone()
+        if not row:
+            return False
+        if (
+            str(row["aggregate_id"]) != aggregate_id
+            or str(row["source_revision"]) != source_revision
+            or str(row["decision"]) != "APPROVED"
+            or not str(row["governance_approval_request_id"] or "")
+        ):
+            return False
+        scope = self.aggregate_approval_scope(aggregate_id, source_revision)
+        operation_id = self.aggregate_approval_operation_id(
+            scope, operation_type="GLOBAL_AGGREGATE_PROJECTION"
+        )
+        try:
+            provenance = self._verify_unigov_approval_record(
+                governance_db_path,
+                approval_request_id=str(row["governance_approval_request_id"]),
+                operation_id=operation_id,
+                operation_type="GLOBAL_AGGREGATE_PROJECTION",
+                scope=scope,
+            )
+        except (GlobalGovernanceError, OSError, ValueError):
+            return False
         return bool(
-            row
-            and str(row["aggregate_id"]) == aggregate_id
-            and str(row["source_revision"]) == source_revision
-            and str(row["decision"]) == "APPROVED"
+            str(row["governance_operation_id"]) == operation_id
+            and str(row["credential_sha256"]) == provenance["credential_sha256"]
+            and str(row["key_id"]) == provenance["key_id"]
+            and str(row["actor_id"]) == provenance["actor_id"]
         )
 
     def _contributor_digest(self, project_id: str) -> str:
