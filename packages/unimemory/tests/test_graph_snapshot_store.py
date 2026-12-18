@@ -80,3 +80,22 @@ def test_snapshot_prune_is_confined_to_selected_scope(tmp_path: Path) -> None:
     assert len(removed) == 1
     assert len([item for item in remaining if item.manifest.scope == alpha_scope]) == 1
     assert len([item for item in remaining if item.manifest.scope == beta_scope]) == 1
+
+
+def test_snapshot_store_rejects_symlinked_artifacts(tmp_path: Path) -> None:
+    db_path = tmp_path / "source.db"
+    with UniMemoryEngine(db_path=db_path) as engine:
+        engine.store_fact("A", "LINKS_TO", "B")
+
+    projection = GraphProjectionBuilder.build_global(db_path)
+    store = GraphSnapshotStore(tmp_path / "derived")
+    path = store.publish(projection)
+    external = tmp_path / "outside.json"
+    external.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    path.unlink()
+    path.symlink_to(external)
+
+    with pytest.raises(PermissionError, match="symlinked graph snapshot"):
+        store.load(projection.manifest.snapshot_id)
+    with pytest.raises(PermissionError, match="publish over a symlinked"):
+        store.publish(projection)
