@@ -1,0 +1,206 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pytest
+from pydantic import ValidationError
+
+from unimemory.graph_intelligence.benchmarks.contracts import (
+    BenchmarkDatasetManifest,
+    BenchmarkRunManifest,
+    BenchmarkRunStatus,
+    BenchmarkSplitManifest,
+    benchmark_digest,
+)
+from unimemory.graph_intelligence.benchmarks.runner import (
+    BenchmarkQuery,
+    BenchmarkRunner,
+    CandidateScore,
+)
+from unimemory.graph_intelligence.contracts import ProjectionScope, ScopeKind
+
+
+def _digest(char: str) -> str:
+    return char * 64
+
+
+def _fixtures():
+    scope = ProjectionScope(kind=ScopeKind.PROJECT, project_id="synthetic-project")
+    split = BenchmarkSplitManifest(
+        split_id="split-v1",
+        dataset_id="synthetic-retrieval",
+        dataset_version="1.0.0",
+        train_ids=("train-1",),
+        validation_ids=("validation-1",),
+        test_ids=("q1", "q2"),
+        holdout_dimensions=("entity", "source_family"),
+    )
+    dataset = BenchmarkDatasetManifest(
+        dataset_id="synthetic-retrieval",
+        dataset_version="1.0.0",
+        task_id="memory-retrieval",
+        snapshot_id="gif-synthetic-1",
+        snapshot_digest=_digest("a"),
+        dataset_digest=_digest("b"),
+        split_manifest_digest=benchmark_digest(split),
+        scope=scope,
+        sample_count=4,
+        synthetic_only=True,
+    )
+    manifest = BenchmarkRunManifest(
+        benchmark_id="retrieval-smoke",
+        benchmark_version="1.0.0",
+        task_id="memory-retrieval",
+        source_commit="f" * 40,
+        snapshot_id=dataset.snapshot_id,
+        snapshot_digest=dataset.snapshot_digest,
+        dataset_id=dataset.dataset_id,
+        dataset_version=dataset.dataset_version,
+        dataset_digest=dataset.dataset_digest,
+        split_manifest_digest=dataset.split_manifest_digest,
+        engine_id="fake-retriever",
+        engine_version="1.0",
+        engine_config_digest=_digest("c"),
+        scope=scope,
+        seed=13,
+        repetition=1,
+        python_version="3.11",
+        environment_digest=_digest("d"),
+        metric_definitions_version="1.0.0",
+    )
+    queries = (
+        BenchmarkQuery(
+            query_id="q1",
+            query_text="synthetic alpha",
+            relevance_by_candidate={"m1": 3, "m2": 0},
+        ),
+        BenchmarkQuery(
+            query_id="q2",
+            query_text="synthetic beta",
+            relevance_by_candidate={"m3": 1, "m4": 0},
+        ),
+    )
+    return dataset, split, manifest, queries
+
+
+@dataclass
+class FakeAdapter:
+    engine_id: str = "fake-retriever"
+    engine_version: str = "1.0"
+    fail_query: str | None = None
+
+    def retrieve(self, query_text, *, snapshot_id, scope, top_k, seed):
+        assert snapshot_id == "gif-synthetic-1"
+        assert scope.project_id == "synthetic-project"
+        assert seed == 13
+        if self.fail_query and query_text == self.fail_query:
+            raise RuntimeError("private source content must not leak into warnings")
+        if query_text.endswith("alpha"):
+            return (CandidateScore(candidate_id="m2", score=0.2), CandidateScore(candidate_id="m1", score=0.9))
+        return (CandidateScore(candidate_id="m4", score=0.1), CandidateScore(candidate_id="m3", score=0.8))
+
+
+def test_runner_produces_deterministic_rankings_and_macro_metrics() -> None:
+    dataset, split, manifest, queries = _fixtures()
+    runner = BenchmarkRunner()
+    result = runner.run(
+        dataset=dataset,
+        split=split,
+        manifest=manifest,
+        queries=queries,
+        adapter=FakeAdapter(),
+        top_k=2,
+    )
+    assert result.status == BenchmarkRunStatus.SUCCESS
+    assert result.completed_query_count == 2
+    assert result.query_results[0].ranked_candidate_ids == ("m1", "m2")
+    assert result.metrics["recall@2"] == pytest.approx(1.0)
+    assert result.metrics["precision@2"] == pytest.approx(0.5)
+    assert result.metrics["mrr"] == pytest.approx(1.0)
+    assert result.metrics["ndcg@2"] == pytest.approx(1.0)
+    assert result.metrics["hits@2"] == pytest.approx(1.0)
+
+
+def test_runner_is_repeatable_for_same_frozen_inputs() -> None:
+    dataset, split, manifest, queries = _fixtures()
+    runner = BenchmarkRunner()
+    first = runner.run(dataset=dataset, split=split, manifest=manifest, queries=queries, adapter=FakeAdapter())
+    second = runner.run(dataset=dataset, split=split, manifest=manifest, queries=queries, adapter=FakeAdapter())
+    assert first.metrics == second.metrics
+    assert first.query_results == second.query_results
+
+
+def test_runner_records_query_failures_without_leaking_exception_text() -> None:
+    dataset, split, manifest, queries = _fixtures()
+    result = BenchmarkRunner().run(
+        dataset=dataset,
+        split=split,
+        manifest=manifest,
+        queries=queries,
+        adapter=FakeAdapter(fail_query="synthetic alpha"),
+    )
+    assert result.status == BenchmarkRunStatus.PARTIAL
+    assert result.failed_query_count == 1
+    assert result.completed_query_count == 1
+    assert "private source content" not in " ".join(result.warnings)
+
+
+def test_runner_rejects_non_synthetic_and_aggregate_scope_datasets() -> None:
+    dataset, split, manifest, queries = _fixtures()
+    with pytest.raises(PermissionError, match="synthetic-only"):
+        BenchmarkRunner().run(
+            dataset=dataset.model_copy(update={"synthetic_only": False}),
+            split=split,
+            manifest=manifest,
+            queries=queries,
+            adapter=FakeAdapter(),
+        )
+    aggregate_scope = ProjectionScope(
+        kind=ScopeKind.APPROVED_AGGREGATE,
+        aggregate_id="aggregate-1",
+        approval_reference="approval-1",
+    )
+    with pytest.raises(ValidationError):
+        dataset.model_copy(update={"scope": aggregate_scope})
+
+
+def test_runner_rejects_manifest_or_test_split_mismatch_before_execution() -> None:
+    dataset, split, manifest, queries = _fixtures()
+    bad_manifest = manifest.model_copy(update={"snapshot_id": "other-snapshot"})
+    with pytest.raises(ValueError, match="snapshot identity"):
+        BenchmarkRunner().run(
+            dataset=dataset,
+            split=split,
+            manifest=bad_manifest,
+            queries=queries,
+            adapter=FakeAdapter(),
+        )
+    with pytest.raises(ValueError, match="match the test split"):
+        BenchmarkRunner().run(
+            dataset=dataset,
+            split=split,
+            manifest=manifest,
+            queries=queries[:1],
+            adapter=FakeAdapter(),
+        )
+
+
+def test_runner_rejects_adapter_identity_mismatch() -> None:
+    dataset, split, manifest, queries = _fixtures()
+    with pytest.raises(ValueError, match="engine identity"):
+        BenchmarkRunner().run(
+            dataset=dataset,
+            split=split,
+            manifest=manifest,
+            queries=queries,
+            adapter=FakeAdapter(engine_version="2.0"),
+        )
+
+
+def test_query_requires_non_empty_relevant_ground_truth() -> None:
+    with pytest.raises(ValidationError, match="at least one relevant"):
+        BenchmarkQuery(
+            query_id="q",
+            query_text="synthetic",
+            relevance_by_candidate={"m1": 0},
+        )
