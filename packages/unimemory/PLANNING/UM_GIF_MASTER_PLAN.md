@@ -531,6 +531,7 @@ Implementation commits:
 - [Repository Fit Audit](./UM_GIF_REPOSITORY_FIT_AUDIT.md)
 - [Deterministic Benchmark Lab Plan](./UM_GIF_BENCHMARK_LAB_PLAN.md)
 - [P2.4 Trusted Approval Security Audit](./UM_GIF_P2_4_TRUSTED_APPROVAL_SECURITY_AUDIT.md)
+- [P1 Scope & Retrieval Isolation Audit](./UM_GIF_P1_SCOPE_RETRIEVAL_AUDIT.md)
 - [UniMemory 2.0 DAG Spec — historical](../UNIMEMORY_2_0_DAG_SPEC.md)
 - [UniMemory 2.0 Master Blueprint — historical/reconciled](../UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
 
@@ -684,3 +685,19 @@ The first executable Benchmark Lab slice is now implemented under `src/unimemory
 - Same-UID process compromise and external protected key custody remain host-level risks.
 
 **CI:** run `50378122964` was triggered on implementation commit `ca117758e44f10a2a20301a0c3194c03db831faa`; its package and monorepo jobs were still running when the audit checkpoint was written. Do not mark this implementation verified until the exact current head has green package Ruff/pytest and the root integration tests pass. The previous synchronized baseline run `50373498719` had UniMemory package CI PASS (147 tests, 6.05s; critical Ruff PASS) and monorepo CI FAIL (8 failures, 467 passed, 6 skipped), with failures in Dialogue/MCP, UniExec sandbox, UniBus/UniWatch timeout, self-learning hygiene and UI Designer build-gate areas.
+
+
+### 12.10 P1 cache-isolation checkpoint
+
+The P1 audit found that `SemanticGraphManager.get_local_neighborhood` cached by seed set and traversal bounds only. The cache key omitted database identity/revision, and cached lists were returned by reference.
+
+Implemented:
+- Cache partitioning by resolved SQLite main DB identity, main-file fingerprint, WAL fingerprint, `PRAGMA data_version`, `connection.total_changes`, seeds and bounds.
+- Immutable tuple storage and copy-on-read.
+- Regression tests for separate DBs with identical seed names, external commits, reopened connections and caller mutation.
+
+The P1 audit is published at `UM_GIF_P1_SCOPE_RETRIEVAL_AUDIT.md`.
+
+**Remaining P1 blockers:** the retrieval API still treats the supplied SQLite connection as its scope authority rather than requiring an explicit registry-backed scope contract; bounded typed-neighborhood retrieval does not expose a completeness/truncation status; temporal PPR remains unsupported and must not be implied. Do not mark P1 complete.
+
+**Verification:** commit `e041b0a09cfbed2e66ef6b06b25a802793c94be8` passed package critical Ruff and **150 UniMemory tests** on run `50379156581`. Subsequent cache fingerprint and reopened-connection test commits require a fresh exact-head CI run.
