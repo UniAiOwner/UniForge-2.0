@@ -146,3 +146,125 @@ def finalize_global_aggregate_projection_revocation(
         governance_db_path=governance_db_path,
         revocation_request_id=revocation_request_id,
     )
+
+
+SHARING_AUTHORIZE_OPERATION = "GLOBAL_PROJECT_SHARING_AUTHORIZE"
+SHARING_WITHDRAW_OPERATION = "GLOBAL_PROJECT_SHARING_WITHDRAW"
+CONTRIBUTION_APPROVE_OPERATION = "GLOBAL_CONTRIBUTION_APPROVAL"
+
+
+def request_project_sharing_authorization(
+    governance_db_path: Path | str,
+    global_layer: GlobalIntelligenceLayer,
+    *,
+    project_id: str,
+    retention_policy: str = "REVOKE_UNPUBLISHED_AND_DECREMENT",
+) -> dict[str, Any]:
+    """Create a human approval request for project-level GlobalIntelligence sharing consent."""
+    scope = global_layer.project_sharing_scope(
+        project_id, decision="AUTHORIZE", retention_policy=retention_policy
+    )
+    operation_id = global_layer.aggregate_approval_operation_id(
+        scope, operation_type=SHARING_AUTHORIZE_OPERATION
+    )
+    return create_approval_request(
+        Path(governance_db_path),
+        operation_id=operation_id,
+        operation_type=SHARING_AUTHORIZE_OPERATION,
+        scope=scope,
+        evidence_refs=[f"project-sharing-consent:{project_id}"],
+        policy_context={"authorization_domain": "UM-GIF", "decision": "AUTHORIZE"},
+    )
+
+
+def finalize_project_sharing_authorization(
+    governance_db_path: Path | str,
+    global_layer: GlobalIntelligenceLayer,
+    *,
+    project_id: str,
+    approval_request_id: str,
+    retention_policy: str = "REVOKE_UNPUBLISHED_AND_DECREMENT",
+):
+    """Apply sharing consent only after UniGov records a verified human approval."""
+    return global_layer.authorize_project_sharing(
+        project_id=project_id,
+        governance_db_path=governance_db_path,
+        approval_request_id=approval_request_id,
+        retention_policy=retention_policy,
+    )
+
+
+def request_project_sharing_withdrawal(
+    governance_db_path: Path | str,
+    global_layer: GlobalIntelligenceLayer,
+    *,
+    project_id: str,
+) -> dict[str, Any]:
+    """Create a separately authenticated request to withdraw project sharing consent."""
+    scope = global_layer.project_sharing_scope(
+        project_id,
+        decision="WITHDRAW",
+        retention_policy="REVOKE_UNPUBLISHED_AND_DECREMENT",
+    )
+    operation_id = global_layer.aggregate_approval_operation_id(
+        scope, operation_type=SHARING_WITHDRAW_OPERATION
+    )
+    return create_approval_request(
+        Path(governance_db_path),
+        operation_id=operation_id,
+        operation_type=SHARING_WITHDRAW_OPERATION,
+        scope=scope,
+        evidence_refs=[f"project-sharing-withdrawal:{project_id}"],
+        policy_context={"authorization_domain": "UM-GIF", "decision": "WITHDRAW"},
+    )
+
+
+def finalize_project_sharing_withdrawal(
+    governance_db_path: Path | str,
+    global_layer: GlobalIntelligenceLayer,
+    *,
+    project_id: str,
+    approval_request_id: str,
+) -> dict[str, Any]:
+    """Apply consent withdrawal only after UniGov records a verified human approval."""
+    return global_layer.withdraw_project_sharing(
+        project_id=project_id,
+        governance_db_path=governance_db_path,
+        approval_request_id=approval_request_id,
+    )
+
+
+def request_global_contribution_approval(
+    governance_db_path: Path | str,
+    global_layer: GlobalIntelligenceLayer,
+    *,
+    contribution_id: str,
+) -> dict[str, Any]:
+    """Create a human approval request bound to immutable contribution content and lifecycle."""
+    scope = global_layer.contribution_approval_scope(contribution_id)
+    operation_id = global_layer.aggregate_approval_operation_id(
+        scope, operation_type=CONTRIBUTION_APPROVE_OPERATION
+    )
+    return create_approval_request(
+        Path(governance_db_path),
+        operation_id=operation_id,
+        operation_type=CONTRIBUTION_APPROVE_OPERATION,
+        scope=scope,
+        evidence_refs=[f"global-contribution:{contribution_id}"],
+        policy_context={"authorization_domain": "UM-GIF", "decision": "APPROVE"},
+    )
+
+
+def finalize_global_contribution_approval(
+    governance_db_path: Path | str,
+    global_layer: GlobalIntelligenceLayer,
+    *,
+    contribution_id: str,
+    approval_request_id: str,
+):
+    """Approve/aggregate a contribution only after its UniGov human decision is verified."""
+    return global_layer.approve_and_aggregate(
+        contribution_id=contribution_id,
+        governance_db_path=governance_db_path,
+        approval_request_id=approval_request_id,
+    )
