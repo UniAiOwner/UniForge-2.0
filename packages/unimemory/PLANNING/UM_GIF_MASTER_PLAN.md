@@ -493,7 +493,14 @@ Implementation commits:
 
 **Security qualification:** actor-type checks follow the existing GlobalIntelligence governance convention. They are not cryptographic identity authentication or signed-event verification. A trusted principal/authentication integration and cryptographic event signatures remain a separate security-hardening requirement; do not describe these records as cryptographically signed.
 
-**Verification:** Pending GitHub Actions for the current implementation commit. Do not mark P2.4 complete until the UniMemory package suite and Ruff gates pass, and review the monorepo result separately.
+**Verification:** GitHub Actions run `50369556238` was triggered by the approval-ledger/test commits. At the latest check, the UniMemory package job was still running through dependency installation; no passing result is recorded yet. Do not mark P2.4 complete until the UniMemory package suite and Ruff gates pass, and review the monorepo result separately.
+
+## 11C. Phase 3 benchmark planning checkpoint
+
+- Added `UM_GIF_BENCHMARK_LAB_PLAN.md` covering FTS5/BM25, existing and typed/directed PPR, Common Neighbors, Adamic-Adar, Resource Allocation, impact discovery, temporal retrieval and multilingual retrieval.
+- Defined temporal, project/entity and evidence holdouts; duplicate-family grouping; per-language quality metrics; latency/resource gates; and privacy/consent invariants.
+- This is a design plan only. No benchmark runner, dataset, score or algorithm improvement is claimed yet.
+- P3 implementation remains gated on P2.4 package CI passing.
 
 ## 12. Decision log
 
@@ -522,6 +529,7 @@ Implementation commits:
 
 - [UniMemory README](../README.md)
 - [Repository Fit Audit](./UM_GIF_REPOSITORY_FIT_AUDIT.md)
+- [Deterministic Benchmark Lab Plan](./UM_GIF_BENCHMARK_LAB_PLAN.md)
 - [UniMemory 2.0 DAG Spec — historical](../UNIMEMORY_2_0_DAG_SPEC.md)
 - [UniMemory 2.0 Master Blueprint — historical/reconciled](../UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
 
