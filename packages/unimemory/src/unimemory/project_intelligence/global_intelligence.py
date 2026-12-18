@@ -1537,7 +1537,9 @@ class GlobalIntelligenceLayer:
                 opt_in_cnt = (
                     int(
                         conn.execute(
-                            "SELECT count(*) FROM global_sharing_policies WHERE authorized = 1 AND withdrawn_at = ''"
+                            """SELECT count(*) FROM global_sharing_policies
+                               WHERE authorized = 1 AND withdrawn_at = ''
+                                 AND governance_approval_request_id != '' AND credential_sha256 != ''"""
                         ).fetchone()[0]
                     )
                     if "global_sharing_policies" in tables
@@ -1551,7 +1553,23 @@ class GlobalIntelligenceLayer:
                 published_cnt = (
                     int(
                         conn.execute(
-                            "SELECT count(*) FROM global_architectural_patterns WHERE status IN ('APPROVED','INDEXED') AND contributor_count >= ?",
+                            """
+                            SELECT count(*) FROM (
+                                SELECT p.pattern_key
+                                FROM global_architectural_patterns AS p
+                                JOIN global_intelligence_contributions AS c
+                                  ON c.pattern_key = p.pattern_key
+                                JOIN global_sharing_policies AS s
+                                  ON s.contributor_digest = c.contributor_digest
+                                WHERE p.status IN ('APPROVED','INDEXED')
+                                  AND c.lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                                  AND c.governance_approval_request_id != '' AND c.credential_sha256 != ''
+                                  AND s.authorized = 1 AND s.withdrawn_at = ''
+                                  AND s.governance_approval_request_id != '' AND s.credential_sha256 != ''
+                                GROUP BY p.pattern_key
+                                HAVING count(DISTINCT c.contributor_digest) >= ?
+                            )
+                            """,
                             (self.min_contributors,),
                         ).fetchone()[0]
                     )
