@@ -40,36 +40,121 @@ def _approved_registry(tmp_path: Path, contributor_count: int = 3) -> ProjectReg
     return registry
 
 
-def _issue_approval(registry: ProjectRegistry, aggregate_id: str = "architecture-patterns") -> str:
+def _create_governance_db(path: Path) -> None:
+    with sqlite3.connect(path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE governance_human_approvals (
+                approval_request_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL,
+                operation_type TEXT NOT NULL, scope_hash TEXT NOT NULL, scope_json TEXT NOT NULL,
+                human_status TEXT NOT NULL, approver_id TEXT, approver_role TEXT,
+                credential_id TEXT, key_id TEXT, authentication_method TEXT,
+                credential_sha256 TEXT, expires_at TEXT, revoked_at TEXT
+            );
+            CREATE TABLE governance_consumed_nonces (
+                nonce TEXT PRIMARY KEY, credential_id TEXT UNIQUE, approval_request_id TEXT
+            );
+            CREATE TABLE governance_revoked_keys (
+                key_id TEXT PRIMARY KEY, principal_id TEXT, reason TEXT, revoked_at TEXT
+            );
+            """
+        )
+
+
+def _insert_verified_approval(path: Path, layer, *, request_id: str, scope: dict[str, str], operation_type: str) -> None:
+    import hashlib
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    operation_id = layer.aggregate_approval_operation_id(scope, operation_type=operation_type)
+    canonical = json.dumps(scope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    scope_hash = hashlib.sha256(f"{operation_id}|{canonical}".encode()).hexdigest()
+    credential_id = f"cred-{request_id}"
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            """INSERT INTO governance_human_approvals (
+                approval_request_id, operation_id, operation_type, scope_hash, scope_json,
+                human_status, approver_id, approver_role, credential_id, key_id,
+                authentication_method, credential_sha256, expires_at, revoked_at
+            ) VALUES (?, ?, ?, ?, ?, 'HUMAN_APPROVED', 'test-founder', 'founder', ?, 'test-key',
+                      'ed25519_tty_pkcs8', ?, ?, NULL)""",
+            (
+                request_id, operation_id, operation_type, scope_hash, canonical,
+                credential_id, "a" * 64, (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO governance_consumed_nonces (nonce, credential_id, approval_request_id) VALUES (?, ?, ?)",
+            (f"nonce-{request_id}", credential_id, request_id),
+        )
+
+
+def _issue_approval(registry: ProjectRegistry, tmp_path: Path, aggregate_id: str = "architecture-patterns") -> tuple[str, Path]:
     layer = registry.get_global_intelligence(min_contributors=3)
-    return layer.approve_aggregate_projection(
-        aggregate_id=aggregate_id,
-        expected_source_revision=layer.get_aggregate_source_revision(),
-        actor_id="founder-1",
-        actor_type="founder",
-        rationale="Approve exact sanitized aggregate revision",
+    revision = layer.get_aggregate_source_revision()
+    scope = layer.aggregate_approval_scope(aggregate_id, revision)
+    governance_db = tmp_path / "unigov-state.db"
+    if not governance_db.exists():
+        _create_governance_db(governance_db)
+    request_id = f"apr-{aggregate_id}-{revision[:8]}"
+    _insert_verified_approval(
+        governance_db, layer, request_id=request_id, scope=scope,
+        operation_type="GLOBAL_AGGREGATE_PROJECTION",
     )
+    approval_reference = layer.approve_aggregate_projection(
+        aggregate_id=aggregate_id,
+        expected_source_revision=revision,
+        governance_db_path=governance_db,
+        approval_request_id=request_id,
+    )
+    return approval_reference, governance_db
+
+
+def _issue_revocation(registry: ProjectRegistry, approval_reference: str, governance_db: Path) -> str:
+    layer = registry.get_global_intelligence(min_contributors=3)
+    with layer._connect() as conn:
+        row = conn.execute(
+            "SELECT aggregate_id, source_revision FROM global_aggregate_approvals WHERE approval_reference = ?",
+            (approval_reference,),
+        ).fetchone()
+    scope = layer.aggregate_approval_scope(
+        str(row["aggregate_id"]), str(row["source_revision"]),
+        decision="REVOKE", approval_reference=approval_reference,
+    )
+    request_id = f"revoke-{approval_reference}"
+    _insert_verified_approval(
+        governance_db, layer, request_id=request_id, scope=scope,
+        operation_type="GLOBAL_AGGREGATE_PROJECTION_REVOKE",
+    )
+    return request_id
 
 
 def test_aggregate_approval_requires_human_actor_and_current_revision(tmp_path: Path) -> None:
     writer = _approved_registry(tmp_path)
     layer = writer.get_global_intelligence(min_contributors=3)
     revision = layer.get_aggregate_source_revision()
+    governance_db = tmp_path / "unigov-state.db"
+    _create_governance_db(governance_db)
 
-    with pytest.raises(PermissionError, match="cannot authorize"):
+    with pytest.raises(TypeError):
         layer.approve_aggregate_projection(
             aggregate_id="architecture-patterns",
             expected_source_revision=revision,
-            actor_id="agent:autobot",
+            actor_id="founder-1",
             actor_type="founder",
         )
 
-    with pytest.raises(GlobalGovernanceError, match="revision changed"):
+    stale_scope = layer.aggregate_approval_scope("architecture-patterns", "stale-revision")
+    _insert_verified_approval(
+        governance_db, layer, request_id="apr-stale", scope=stale_scope,
+        operation_type="GLOBAL_AGGREGATE_PROJECTION",
+    )
+    with pytest.raises(GlobalGovernanceError, match="source revision changed"):
         layer.approve_aggregate_projection(
             aggregate_id="architecture-patterns",
             expected_source_revision="stale-revision",
-            actor_id="founder-1",
-            actor_type="founder",
+            governance_db_path=governance_db,
+            approval_request_id="apr-stale",
         )
 
 
@@ -84,14 +169,14 @@ def test_aggregate_projection_requires_authoritative_approval_and_honors_revocat
             reader,
             aggregate_id="architecture-patterns",
             approval_reference="gapp-not-issued",
+            governance_db_path=tmp_path / "unigov-state.db",
         )
 
-    approval_reference = _issue_approval(writer)
+    approval_reference, governance_db = _issue_approval(writer, tmp_path)
     writer.get_global_intelligence(min_contributors=3).revoke_aggregate_projection_approval(
         approval_reference=approval_reference,
-        actor_id="governor-1",
-        actor_type="governor",
-        rationale="Revoke test approval",
+        governance_db_path=governance_db,
+        revocation_request_id=_issue_revocation(writer, approval_reference, governance_db),
     )
     with pytest.raises(GlobalGovernanceError, match="missing, revoked, stale"):
         GraphProjectionBuilder.build_approved_aggregate(
@@ -99,12 +184,13 @@ def test_aggregate_projection_requires_authoritative_approval_and_honors_revocat
             reader,
             aggregate_id="architecture-patterns",
             approval_reference=approval_reference,
+            governance_db_path=governance_db,
         )
 
 
 def test_approved_aggregate_projection_is_scoped_deterministic_and_private(tmp_path: Path) -> None:
     writer = _approved_registry(tmp_path)
-    approval_reference = _issue_approval(writer)
+    approval_reference, governance_db = _issue_approval(writer, tmp_path)
     reader = ProjectRegistry(writer.storage_root, read_only=True)
     layer = reader.get_global_intelligence(min_contributors=3)
 
@@ -117,12 +203,14 @@ def test_approved_aggregate_projection_is_scoped_deterministic_and_private(tmp_p
         reader,
         aggregate_id="architecture-patterns",
         approval_reference=approval_reference,
+        governance_db_path=governance_db,
     )
     second = GraphProjectionBuilder.build_approved_aggregate(
         layer,
         reader,
         aggregate_id="architecture-patterns",
         approval_reference=approval_reference,
+        governance_db_path=governance_db,
     )
 
     after = sqlite3.connect(f"{reader.global_db_path.as_uri()}?mode=ro", uri=True)
@@ -145,7 +233,7 @@ def test_approved_aggregate_projection_is_scoped_deterministic_and_private(tmp_p
 
 def test_aggregate_approval_is_invalidated_by_consent_or_source_revision_change(tmp_path: Path) -> None:
     writer = _approved_registry(tmp_path)
-    approval_reference = _issue_approval(writer)
+    approval_reference, governance_db = _issue_approval(writer, tmp_path)
     writer.get_global_intelligence(min_contributors=3).authorize_project_sharing(
         project_id="project-extra",
         actor_id="founder-1",
@@ -161,12 +249,13 @@ def test_aggregate_approval_is_invalidated_by_consent_or_source_revision_change(
             reader,
             aggregate_id="architecture-patterns",
             approval_reference=approval_reference,
+            governance_db_path=governance_db,
         )
 
 
 def test_aggregate_projection_rejects_revoked_consent_even_if_pattern_row_is_stale(tmp_path: Path) -> None:
     writer = _approved_registry(tmp_path)
-    approval_reference = _issue_approval(writer)
+    approval_reference, governance_db = _issue_approval(writer, tmp_path)
     with sqlite3.connect(writer.global_db_path) as conn:
         conn.execute(
             "UPDATE global_sharing_policies SET authorized = 0, withdrawn_at = ? WHERE project_id = ?",
@@ -182,6 +271,7 @@ def test_aggregate_projection_rejects_revoked_consent_even_if_pattern_row_is_sta
             reader,
             aggregate_id="architecture-patterns",
             approval_reference=approval_reference,
+            governance_db_path=governance_db,
         )
 
 
@@ -196,6 +286,7 @@ def test_aggregate_projection_rejects_writable_sources_and_scope_mismatch(tmp_pa
             readonly_registry,
             aggregate_id="architecture-patterns",
             approval_reference="gapp-not-issued",
+            governance_db_path=tmp_path / "unigov-state.db",
         )
 
     readonly_layer = readonly_registry.get_global_intelligence(min_contributors=3)
@@ -205,17 +296,17 @@ def test_aggregate_projection_rejects_writable_sources_and_scope_mismatch(tmp_pa
             ProjectRegistry(tmp_path / "other-storage", read_only=True),
             aggregate_id="architecture-patterns",
             approval_reference="gapp-not-issued",
+            governance_db_path=tmp_path / "unigov-state.db",
         )
 
 
 def test_aggregate_approval_event_history_is_append_only(tmp_path: Path) -> None:
     writer = _approved_registry(tmp_path)
-    approval_reference = _issue_approval(writer)
+    approval_reference, governance_db = _issue_approval(writer, tmp_path)
     writer.get_global_intelligence(min_contributors=3).revoke_aggregate_projection_approval(
         approval_reference=approval_reference,
-        actor_id="governor-1",
-        actor_type="governor",
-        rationale="Lifecycle audit test",
+        governance_db_path=governance_db,
+        revocation_request_id=_issue_revocation(writer, approval_reference, governance_db),
     )
 
     with sqlite3.connect(writer.global_db_path) as conn:
