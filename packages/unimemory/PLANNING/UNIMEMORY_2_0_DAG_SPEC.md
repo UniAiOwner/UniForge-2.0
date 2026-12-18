@@ -1,3 +1,5 @@
+> **Historical baseline notice (2026-12-18):** This DAG spec records an earlier repository snapshot (`09a4fbe...`, 13 source files, 3 test files). It is retained for historical traceability and is **not the current execution baseline**. The repository-reconciled Uni-GIF audit and master plan supersede its inventory and next-step sequencing. Reconcile any still-useful requirements against the current source before execution. See [UM-GIF Repository Fit Audit](UM_GIF_REPOSITORY_FIT_AUDIT.md) and [UM-GIF Master Plan](UM_GIF_MASTER_PLAN.md).
+
 # UniMemory 2.0 — Architecture & Implementation Blueprint (v2.0.0)
 
 **Objective:** Evolve UniMemory into a reliable, deterministic, offline-first Cognitive Memory Engine preserving SQLite + WAL + FTS5 + Python AST without mandatory LLMs or external vector DBs.
