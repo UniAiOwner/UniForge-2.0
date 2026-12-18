@@ -275,6 +275,10 @@ class GlobalIntelligenceLayer:
                   AND pattern_key IN (
                       SELECT pattern_key FROM global_intelligence_contributions
                       WHERE lifecycle_status = 'WITHDRAWN'
+                        AND (
+                            governance_approval_request_id = '' OR governance_operation_id = ''
+                            OR credential_sha256 = '' OR key_id = ''
+                        )
                   )
                 """,
                 (datetime.now(UTC).isoformat(),),
