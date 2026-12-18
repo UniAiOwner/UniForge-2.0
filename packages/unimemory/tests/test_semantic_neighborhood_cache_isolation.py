@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from unimemory import semantic as semantic_module
 from unimemory.db import init_db
 from unimemory.semantic import SemanticGraphManager
@@ -104,3 +106,28 @@ def test_neighborhood_cache_invalidates_when_default_connection_is_reopened(
         writer_conn.close()
         for conn in opened:
             conn.close()
+
+
+
+def test_registry_scoped_semantic_manager_rejects_foreign_database(tmp_path: Path) -> None:
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    registry = ProjectRegistry(tmp_path / "storage")
+    project_root = tmp_path / "project-root"
+    project_root.mkdir()
+    registry.register_project("project-a", project_root)
+
+    wrong_conn = init_db(tmp_path / "foreign.db")
+    try:
+        with registry.open_project_semantic_manager("project-a") as manager:
+            assert manager.project_scope == "project-a"
+            manager.add_fact("ScopedSeed", "LINKS_TO", "ProjectAOnly")
+            assert manager.get_local_neighborhood(["ScopedSeed"]) == [
+                ("ScopedSeed", "ProjectAOnly", 1.0)
+            ]
+
+            manager._conn = wrong_conn
+            with pytest.raises(PermissionError, match="bound to a different database"):
+                manager.get_local_neighborhood(["ScopedSeed"])
+    finally:
+        wrong_conn.close()
