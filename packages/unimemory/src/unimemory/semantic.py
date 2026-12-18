@@ -397,10 +397,26 @@ class SemanticGraphManager:
             return []
         conn = self._get_conn()
         database_row = conn.execute("PRAGMA database_list").fetchone()
-        database_path = str(database_row[2]) if database_row and database_row[2] else f":memory:{id(conn)}"
+        raw_database_path = str(database_row[2]) if database_row and database_row[2] else ""
+        if raw_database_path:
+            database_path = Path(raw_database_path).resolve()
+            main_stat = database_path.stat()
+            try:
+                wal_stat = Path(f"{database_path}-wal").stat()
+                wal_identity = (
+                    wal_stat.st_dev, wal_stat.st_ino, wal_stat.st_mtime_ns, wal_stat.st_size
+                )
+            except FileNotFoundError:
+                wal_identity = None
+            database_identity = (
+                f"{database_path}:{main_stat.st_dev}:{main_stat.st_ino}:"
+                f"{main_stat.st_mtime_ns}:{main_stat.st_size}:{wal_identity}"
+            )
+        else:
+            database_identity = f":memory:{id(conn)}"
         data_version = int(conn.execute("PRAGMA data_version").fetchone()[0])
         cache_key = (
-            database_path,
+            database_identity,
             data_version,
             int(conn.total_changes),
             tuple(sorted(seed_entities)),
