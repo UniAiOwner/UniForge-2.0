@@ -734,3 +734,10 @@ Run `50384257920` (head `01f3455f3ef86d4100c3ae4a26198cb1baf54cc2`):
 - The new UM-GIF trusted-approval integration tests passed; none appear in the failure list.
 - The eight root failures were in Dialogue/MCP, UniExec sandbox, UniBus/UniWatch timeout, self-learning hygiene and UI Designer build-gate areas. They remain unresolved and are not claimed as fixed.
 - P2.4 remains partial due to UPIS `KnowledgeProposalManager` lifecycle linkage, cross-database transactional outbox/reconciliation and legacy actor-label record migration/re-approval.
+
+
+### 12.14 P1 completeness-aware retrieval result — implementation checkpoint
+
+Added `NeighborhoodQueryResult` and `SemanticGraphManager.get_typed_local_neighborhood_result(...)`. The new contract returns immutable typed facts, database identity, valid/transaction-time selectors, requested limits, `complete`, `truncated` and explicit `max_edges` / `max_hops` reasons. The existing `get_typed_local_neighborhood(...)` remains a compatibility wrapper.
+
+New tests cover edge truncation, hop truncation, complete/empty neighborhoods and compatibility behavior. CI for this exact implementation is pending. P1 remains partial because project scope is still implicit in the supplied SQLite connection and a registry-backed scope-bound retrieval factory is not yet enforced.
