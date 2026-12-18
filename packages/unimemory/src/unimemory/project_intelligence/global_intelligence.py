@@ -521,6 +521,8 @@ class GlobalIntelligenceLayer:
             "title": str(row["title"]),
             "description": str(row["description"]),
             "sanitization_passed": bool(row["sanitization_passed"]),
+            "rejection_reasons_json": str(row["rejection_reasons_json"] or "[]"),
+            "audit_provenance_json": str(row["audit_provenance_json"] or "{}"),
         }
         return hashlib.sha256(
             json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -1297,6 +1299,8 @@ class GlobalIntelligenceLayer:
             "title": str(row["title"]),
             "description": str(row["description"]),
             "sanitization_passed": bool(row["sanitization_passed"]),
+            "rejection_reasons_json": str(row["rejection_reasons_json"] or "[]"),
+            "audit_provenance_json": str(row["audit_provenance_json"] or "{}"),
         }
         digest = hashlib.sha256(
             json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
