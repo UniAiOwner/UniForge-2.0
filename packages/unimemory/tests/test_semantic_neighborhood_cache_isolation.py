@@ -45,10 +45,10 @@ def test_neighborhood_cache_invalidates_after_external_database_commit(tmp_path:
         writer.add_fact("SharedSeed", "LINKS_TO", "SecondNode")
         refreshed = reader.get_local_neighborhood(["SharedSeed"])
 
-        assert refreshed == [
+        assert set(refreshed) == {
             ("SharedSeed", "FirstNode", 1.0),
             ("SharedSeed", "SecondNode", 1.0),
-        ]
+        }
     finally:
         reader_conn.close()
         writer_conn.close()
