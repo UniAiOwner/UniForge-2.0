@@ -38,28 +38,23 @@ class ProjectionScope(ContractModel):
     kind: ScopeKind
     project_id: str | None = None
     aggregate_id: str | None = None
-    project_ids: tuple[str, ...] = ()
     approval_reference: str | None = None
 
     @model_validator(mode="after")
     def validate_scope_shape(self) -> "ProjectionScope":
         if self.kind == ScopeKind.GLOBAL:
-            if any((self.project_id, self.aggregate_id, self.project_ids, self.approval_reference)):
+            if any((self.project_id, self.aggregate_id, self.approval_reference)):
                 raise ValueError("GLOBAL scope cannot carry project or aggregate selectors")
         elif self.kind == ScopeKind.PROJECT:
-            if not self.project_id or self.aggregate_id or self.project_ids or self.approval_reference:
+            if not self.project_id or self.aggregate_id or self.approval_reference:
                 raise ValueError("PROJECT scope requires only project_id")
             if not _valid_project_id(self.project_id):
                 raise ValueError("invalid project_id")
         else:
-            if self.project_id or not self.aggregate_id or len(self.project_ids) < 2:
-                raise ValueError("APPROVED_AGGREGATE requires aggregate_id and at least two projects")
+            if self.project_id or not self.aggregate_id:
+                raise ValueError("APPROVED_AGGREGATE requires aggregate_id and no raw project selector")
             if not self.approval_reference or not self.approval_reference.strip():
                 raise ValueError("APPROVED_AGGREGATE requires an approval_reference")
-            if len(set(self.project_ids)) != len(self.project_ids):
-                raise ValueError("aggregate project_ids must be unique")
-            if any(not _valid_project_id(pid) for pid in self.project_ids):
-                raise ValueError("aggregate contains invalid project_id")
         return self
 
 
