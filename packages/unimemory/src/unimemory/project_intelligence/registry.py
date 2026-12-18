@@ -189,6 +189,31 @@ class ProjectRegistry:
 
         return UniMemoryEngine(db_path=Path(record["intelligence_db_path"]), read_only=self.read_only)
 
+    @contextmanager
+    def open_project_semantic_manager(self, project_id: str) -> Iterator[Any]:
+        """Yield a SemanticGraphManager cryptographically-untrusted but path-bound to one registered project DB."""
+        pid = validate_project_id(project_id)
+        record = self.get_project(pid)
+        if not record:
+            raise KeyError(f"Project '{pid}' is not registered in {self.registry_db_path}")
+        expected_path = self.get_project_db_path(pid).resolve()
+        registered_path = Path(record["intelligence_db_path"])
+        if registered_path.is_symlink() or registered_path.resolve() != expected_path:
+            raise PermissionError(f"Registered database path for project '{pid}' is outside its isolated scope")
+
+        from unimemory.engine import UniMemoryEngine
+        from unimemory.semantic import SemanticGraphManager
+
+        engine = UniMemoryEngine(db_path=expected_path, read_only=self.read_only)
+        try:
+            yield SemanticGraphManager(
+                engine.conn,
+                project_scope=pid,
+                expected_database_path=expected_path,
+            )
+        finally:
+            engine.close()
+
     def get_global_intelligence(self, *, min_contributors: int = 3):
         """Return the governed GlobalIntelligenceLayer backed by global_intelligence.db."""
         from unimemory.project_intelligence.global_intelligence import GlobalIntelligenceLayer
