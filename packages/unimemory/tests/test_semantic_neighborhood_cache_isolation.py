@@ -67,3 +67,40 @@ def test_mutating_returned_neighborhood_does_not_poison_cache(tmp_path: Path) ->
         assert second == [("SharedSeed", "StableNode", 1.0)]
     finally:
         conn.close()
+
+
+
+def test_neighborhood_cache_invalidates_when_default_connection_is_reopened(
+    tmp_path: Path, monkeypatch
+) -> None:
+    db_path = tmp_path / "reopened.db"
+    bootstrap = init_db(db_path)
+    bootstrap.close()
+    opened = []
+
+    def open_reader():
+        conn = init_db(db_path)
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(semantic_module, "get_db_connection", open_reader)
+    reader = SemanticGraphManager()
+    writer_conn = init_db(db_path)
+    try:
+        writer = SemanticGraphManager(writer_conn)
+        writer.add_fact("SharedSeed", "LINKS_TO", "FirstNode")
+        assert reader.get_local_neighborhood(["SharedSeed"]) == [
+            ("SharedSeed", "FirstNode", 1.0)
+        ]
+
+        writer.add_fact("SharedSeed", "LINKS_TO", "SecondNode")
+        refreshed = reader.get_local_neighborhood(["SharedSeed"])
+
+        assert set(refreshed) == {
+            ("SharedSeed", "FirstNode", 1.0),
+            ("SharedSeed", "SecondNode", 1.0),
+        }
+    finally:
+        writer_conn.close()
+        for conn in opened:
+            conn.close()
