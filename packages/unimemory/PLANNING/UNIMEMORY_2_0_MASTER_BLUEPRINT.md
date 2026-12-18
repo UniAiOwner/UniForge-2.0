@@ -1,3 +1,5 @@
+> **Repository reconciliation notice (2026-12-18):** This blueprint is the historical UniMemory 2.0 design baseline. Its original phase inventory and implementation-status statements predate the current UM-PIE/UPIS implementation and must not be treated as a live source inventory. For the current repository fit, graph-intelligence placement and revised execution sequence, consult [UM-GIF Repository Fit Audit](UM_GIF_REPOSITORY_FIT_AUDIT.md) and [UM-GIF Master Plan](UM_GIF_MASTER_PLAN.md).
+
 # **UniMemory 2.0 — Master Engineering Blueprint & Execution Plan**
 
 **Design objective:** UniMemory ko ek reliable, deterministic, offline-first Cognitive Memory Engine mein evolve karna — jo information ko sirf store aur search na kare, balki uski provenance, validity, history, relevance aur future usefulness ko bhi manage kare.
