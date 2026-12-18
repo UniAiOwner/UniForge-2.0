@@ -377,20 +377,58 @@ def test_global_pattern_query_fails_closed_when_source_key_is_revoked(tmp_path: 
 def test_legacy_actor_label_sharing_policy_is_disabled_on_migration(tmp_path: Path) -> None:
     registry = ProjectRegistry(tmp_path / "storage")
     layer = registry.get_global_intelligence(min_contributors=3)
+    now = datetime.now(UTC).isoformat()
+    legacy_digest = layer._contributor_digest("legacy-project")
     with layer._connect() as conn:
         conn.execute(
             """
             INSERT INTO global_sharing_policies (
                 project_id, authorized, authorized_by, authorized_at,
-                withdrawn_at, retention_policy
-            ) VALUES ('legacy-project', 1, 'legacy-founder', ?, '', 'REVOKE_UNPUBLISHED_AND_DECREMENT')
+                withdrawn_at, retention_policy, contributor_digest
+            ) VALUES ('legacy-project', 1, 'legacy-founder', ?, '', 'REVOKE_UNPUBLISHED_AND_DECREMENT', ?)
             """,
-            (datetime.now(UTC).isoformat(),),
+            (now, legacy_digest),
+        )
+        conn.execute(
+            """
+            INSERT INTO global_intelligence_contributions (
+                contribution_id, contributor_digest, pattern_key, category, title, description,
+                lifecycle_status, sanitization_passed, rejection_reasons_json, approved_by,
+                approved_at, audit_provenance_json, created_at, updated_at
+            ) VALUES (
+                'legacy-contribution', ?, 'legacy-pattern', 'ARCHITECTURAL_PATTERN',
+                'Legacy pattern', 'Legacy actor-label pattern', 'INDEXED', 1, '[]',
+                'legacy-founder', ?, '{}', ?, ?
+            )
+            """,
+            (legacy_digest, now, now, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO global_architectural_patterns (
+                pattern_key, category, title, description, contributor_count,
+                min_required_contributors, aggregation_revision, status, updated_at
+            ) VALUES (
+                'legacy-pattern', 'ARCHITECTURAL_PATTERN', 'Legacy pattern',
+                'Legacy actor-label pattern', 3, 3, 1, 'INDEXED', ?
+            )
+            """,
+            (now,),
         )
         conn.commit()
 
     migrated = registry.get_global_intelligence(min_contributors=3)
     policy = migrated.get_sharing_policy("legacy-project")
+    with migrated._connect() as conn:
+        contribution = conn.execute(
+            "SELECT lifecycle_status FROM global_intelligence_contributions WHERE contribution_id = 'legacy-contribution'"
+        ).fetchone()
+        pattern = conn.execute(
+            "SELECT status, contributor_count FROM global_architectural_patterns WHERE pattern_key = 'legacy-pattern'"
+        ).fetchone()
     assert policy.authorized is False
     assert policy.governance_provenance_present is False
     assert policy.withdrawn_at == "LEGACY_UNVERIFIED"
+    assert contribution["lifecycle_status"] == "WITHDRAWN"
+    assert pattern["status"] == "WITHDRAWN"
+    assert pattern["contributor_count"] == 0
