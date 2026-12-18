@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from dataclasses import dataclass
 from collections import OrderedDict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,6 +26,21 @@ from unimemory.db import (
     upsert_fts_entry,
 )
 from unimemory.models import SemanticFact
+
+
+@dataclass(frozen=True)
+class NeighborhoodQueryResult:
+    """Bounded typed-neighborhood result with explicit completeness metadata."""
+
+    facts: tuple[SemanticFact, ...]
+    complete: bool
+    truncated: bool
+    truncation_reasons: tuple[str, ...]
+    max_hops: int
+    max_edges: int
+    valid_at: str | None
+    tx_at: str | None
+    database_identity: str
 
 
 class SemanticGraphManager:
@@ -469,7 +485,7 @@ class SemanticGraphManager:
             self._neighborhood_cache.popitem(last=False)
         return list(collected_edges)
 
-    def get_typed_local_neighborhood(
+    def get_typed_local_neighborhood_result(
         self,
         seed_entities: list[str],
         *,
@@ -477,39 +493,44 @@ class SemanticGraphManager:
         max_edges: int = 500,
         valid_at: str | None = None,
         tx_at: str | None = None,
-    ) -> list[SemanticFact]:
-        """Return a bounded incident-edge neighborhood without erasing semantics.
-
-        Discovery expands across both incoming and outgoing edges, but each
-        returned SemanticFact preserves its original subject -> predicate ->
-        object direction, confidence, provenance, authority and bitemporal
-        fields. This is the projection-safe alternative to the legacy PPR
-        tuple representation.
-        """
+    ) -> NeighborhoodQueryResult:
+        """Return typed facts plus explicit scope, temporal and truncation metadata."""
         if max_hops < 1:
             raise ValueError("max_hops must be at least 1")
         if max_edges < 1:
             raise ValueError("max_edges must be at least 1")
 
+        conn = self._get_conn()
+        database_row = conn.execute("PRAGMA database_list").fetchone()
+        raw_database_path = str(database_row[2]) if database_row and database_row[2] else ""
+        database_identity = str(Path(raw_database_path).resolve()) if raw_database_path else f":memory:{id(conn)}"
         resolved = self.resolve_entities(seed_entities, valid_at=valid_at, tx_at=tx_at)
         if not resolved:
-            return []
+            return NeighborhoodQueryResult(
+                facts=(),
+                complete=True,
+                truncated=False,
+                truncation_reasons=(),
+                max_hops=max_hops,
+                max_edges=max_edges,
+                valid_at=valid_at,
+                tx_at=tx_at,
+                database_identity=database_identity,
+            )
 
-        conn = self._get_conn()
         frontier = set(resolved)
         visited: set[str] = set()
         facts_by_id: dict[str, SemanticFact] = {}
+        truncation_reasons: set[str] = set()
 
-        for _ in range(max_hops):
+        for hop_index in range(max_hops):
             batch = sorted(frontier - visited)
-            if not batch or len(facts_by_id) >= max_edges:
+            if not batch:
                 break
             visited.update(batch)
 
             placeholders = ",".join("?" for _ in batch)
-            clauses = [
-                f"(subject IN ({placeholders}) OR object IN ({placeholders}))",
-            ]
+            clauses = [f"(subject IN ({placeholders}) OR object IN ({placeholders}))"]
             params: list[Any] = [*batch, *batch]
             if valid_at is None and tx_at is None:
                 clauses.append("is_current = 1")
@@ -518,7 +539,6 @@ class SemanticGraphManager:
                 known_placeholders = ",".join("?" for _ in known_ids)
                 clauses.append(f"fact_id NOT IN ({known_placeholders})")
                 params.extend(known_ids)
-
             if valid_at is not None:
                 clauses.append("valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)")
                 params.extend([valid_at, valid_at])
@@ -530,7 +550,10 @@ class SemanticGraphManager:
                 params.extend([tx_at, tx_at])
 
             remaining = max_edges - len(facts_by_id)
-            params.append(remaining)
+            if remaining <= 0:
+                truncation_reasons.add("max_edges")
+                break
+            params.append(remaining + 1)
             rows = conn.execute(
                 f"""
                 SELECT fact_id, subject, predicate, object, confidence,
@@ -543,6 +566,9 @@ class SemanticGraphManager:
                 """,
                 params,
             ).fetchall()
+            if len(rows) > remaining:
+                truncation_reasons.add("max_edges")
+                rows = rows[:remaining]
 
             next_frontier: set[str] = set()
             for row in rows:
@@ -552,12 +578,49 @@ class SemanticGraphManager:
                     next_frontier.add(fact.subject)
                 if fact.object not in visited:
                     next_frontier.add(fact.object)
-            frontier = next_frontier
 
-        return sorted(
-            facts_by_id.values(),
-            key=lambda fact: (-fact.confidence, fact.fact_id),
+            if len(facts_by_id) >= max_edges:
+                if next_frontier and hop_index + 1 < max_hops:
+                    truncation_reasons.add("max_edges")
+                break
+            frontier = next_frontier
+            if hop_index + 1 == max_hops and frontier - visited:
+                truncation_reasons.add("max_hops")
+
+        ordered_facts = tuple(
+            sorted(facts_by_id.values(), key=lambda fact: (-fact.confidence, fact.fact_id))
         )
+        reasons = tuple(sorted(truncation_reasons))
+        return NeighborhoodQueryResult(
+            facts=ordered_facts,
+            complete=not reasons,
+            truncated=bool(reasons),
+            truncation_reasons=reasons,
+            max_hops=max_hops,
+            max_edges=max_edges,
+            valid_at=valid_at,
+            tx_at=tx_at,
+            database_identity=database_identity,
+        )
+
+    def get_typed_local_neighborhood(
+        self,
+        seed_entities: list[str],
+        *,
+        max_hops: int = 2,
+        max_edges: int = 500,
+        valid_at: str | None = None,
+        tx_at: str | None = None,
+    ) -> list[SemanticFact]:
+        """Compatibility wrapper returning only typed facts from the richer result."""
+        result = self.get_typed_local_neighborhood_result(
+            seed_entities,
+            max_hops=max_hops,
+            max_edges=max_edges,
+            valid_at=valid_at,
+            tx_at=tx_at,
+        )
+        return list(result.facts)
 
     def compute_hipporag_pagerank(
         self,
