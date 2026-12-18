@@ -89,7 +89,17 @@ jobs:
       - name: Install UniMemory and test tools
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e packages/unibus -e packages/unimemory -e packages/univerify -e packages/uniwatch -e packages/uniexec -e packages/unigov -e . pytest ruff
+          python -m pip install \
+  -e packages/unibus \
+  -e packages/unimemory \
+  -e packages/univerify \
+  -e packages/uniskill \
+  -e packages/uniexec \
+  -e packages/uniwatch \
+  -e packages/unigov \
+  -e packages/triad \
+  -e packages/deliberation \
+  -e ".[all]" pytest ruff
 
       - name: Ruff UniMemory critical syntax and undefined-name gate
         run: python -m ruff check --select E9,F63,F7,F82 packages/unimemory
