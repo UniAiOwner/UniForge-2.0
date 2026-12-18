@@ -877,8 +877,15 @@ class GlobalIntelligenceLayer:
                 surviving = int(
                     conn.execute(
                         """
-                        SELECT count(DISTINCT contributor_digest) FROM global_intelligence_contributions
-                        WHERE pattern_key = ? AND lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                        SELECT count(DISTINCT c.contributor_digest)
+                        FROM global_intelligence_contributions AS c
+                        JOIN global_sharing_policies AS s
+                          ON s.contributor_digest = c.contributor_digest
+                        WHERE c.pattern_key = ?
+                          AND c.lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                          AND c.governance_approval_request_id != '' AND c.credential_sha256 != ''
+                          AND s.authorized = 1 AND s.withdrawn_at = ''
+                          AND s.governance_approval_request_id != '' AND s.credential_sha256 != ''
                         """,
                         (pkey,),
                     ).fetchone()[0]
@@ -1171,8 +1178,17 @@ class GlobalIntelligenceLayer:
             distinct_cnt = int(
                 conn.execute(
                     """
-                    SELECT count(DISTINCT contributor_digest) FROM global_intelligence_contributions
-                    WHERE pattern_key = ? AND lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                    SELECT count(DISTINCT c.contributor_digest)
+                    FROM global_intelligence_contributions AS c
+                    JOIN global_sharing_policies AS s
+                      ON s.contributor_digest = c.contributor_digest
+                    WHERE c.pattern_key = ?
+                      AND c.lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                      AND c.governance_approval_request_id != ''
+                      AND c.credential_sha256 != ''
+                      AND s.authorized = 1 AND s.withdrawn_at = ''
+                      AND s.governance_approval_request_id != ''
+                      AND s.credential_sha256 != ''
                     """,
                     (pkey,),
                 ).fetchone()[0]
@@ -1184,6 +1200,12 @@ class GlobalIntelligenceLayer:
                     UPDATE global_intelligence_contributions
                     SET lifecycle_status = 'INDEXED', updated_at = ?
                     WHERE pattern_key = ? AND lifecycle_status IN ('APPROVED','AGGREGATED')
+                      AND governance_approval_request_id != '' AND credential_sha256 != ''
+                      AND contributor_digest IN (
+                          SELECT contributor_digest FROM global_sharing_policies
+                          WHERE authorized = 1 AND withdrawn_at = ''
+                            AND governance_approval_request_id != '' AND credential_sha256 != ''
+                      )
                     """,
                     (now, pkey),
                 )
