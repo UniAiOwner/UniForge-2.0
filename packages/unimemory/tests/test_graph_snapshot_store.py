@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from unimemory.engine import UniMemoryEngine
 from unimemory.graph_intelligence.contracts import ProjectionScope, ScopeKind
 from unimemory.graph_intelligence.projection.builder import GraphProjectionBuilder
+from unimemory.project_intelligence.registry import ProjectRegistry
 from unimemory.graph_intelligence.projection.snapshot import GraphSnapshotStore
 
 
@@ -48,28 +49,25 @@ def test_snapshot_store_rejects_corrupted_artifact(tmp_path: Path) -> None:
 
 
 def test_snapshot_prune_is_confined_to_selected_scope(tmp_path: Path) -> None:
-    alpha_db = tmp_path / "alpha.db"
-    beta_db = tmp_path / "beta.db"
-    with UniMemoryEngine(db_path=alpha_db) as engine:
+    storage = tmp_path / "storage"
+    writer = ProjectRegistry(storage)
+    writer.register_project("alpha", tmp_path / "alpha-root")
+    writer.register_project("beta", tmp_path / "beta-root")
+
+    with writer.open_project_engine("alpha") as engine:
         engine.store_fact("Alpha", "VERSION", "1")
-    with UniMemoryEngine(db_path=beta_db) as engine:
+    with writer.open_project_engine("beta") as engine:
         engine.store_fact("Beta", "VERSION", "1")
 
-    alpha_first = GraphProjectionBuilder.build_global(alpha_db)
-    alpha_second = GraphProjectionBuilder.build_global(alpha_db)
-    beta_projection = GraphProjectionBuilder.build_global(beta_db)
-    # Rebind the test fixtures to explicit project scopes and recompute IDs
-    # through the same builder's scoped internal path.
-    from unimemory.graph_intelligence.projection.builder import GraphProjectionBuilder as Builder
-
+    reader = ProjectRegistry(storage, read_only=True)
     alpha_scope = ProjectionScope(kind=ScopeKind.PROJECT, project_id="alpha")
     beta_scope = ProjectionScope(kind=ScopeKind.PROJECT, project_id="beta")
-    alpha_first = Builder._build_path(alpha_db, scope=alpha_scope, temporal=alpha_first.manifest.temporal,
-                                      include_inactive=False, max_nodes=100, max_edges=100)
-    alpha_second = Builder._build_path(alpha_db, scope=alpha_scope, temporal=alpha_second.manifest.temporal,
-                                       include_inactive=False, max_nodes=100, max_edges=100)
-    beta_projection = Builder._build_path(beta_db, scope=beta_scope, temporal=beta_projection.manifest.temporal,
-                                          include_inactive=False, max_nodes=100, max_edges=100)
+    alpha_first = GraphProjectionBuilder.build_project(reader, "alpha")
+
+    with writer.open_project_engine("alpha") as engine:
+        engine.store_fact("Alpha", "VERSION", "2")
+    alpha_second = GraphProjectionBuilder.build_project(reader, "alpha")
+    beta_projection = GraphProjectionBuilder.build_project(reader, "beta")
 
     store = GraphSnapshotStore(tmp_path / "derived")
     store.publish(alpha_first)
