@@ -116,7 +116,6 @@ class GraphEdge(ContractModel):
 class GraphProjectionSpec(ContractModel):
     scope: ProjectionScope
     temporal: TemporalSelector = Field(default_factory=TemporalSelector)
-    source_revision: str = Field(min_length=1)
     schema_version: str = GRAPH_SCHEMA_VERSION
     include_inactive: bool = False
     max_nodes: int = Field(default=100_000, ge=1)
@@ -134,6 +133,7 @@ class GraphSnapshotManifest(ContractModel):
     edge_count: int = Field(ge=0)
     content_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
     status: SnapshotStatus = SnapshotStatus.COMPLETE
+    warnings: tuple[str, ...] = ()
 
 
 class GraphProjection(ContractModel):
@@ -195,3 +195,23 @@ def projection_content_digest(nodes: tuple[GraphNode, ...], edges: tuple[GraphEd
 
 def _canonical_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
+
+def stable_snapshot_id(
+    scope: ProjectionScope,
+    temporal: TemporalSelector,
+    source_revision: str,
+    content_digest: str,
+    schema_version: str = GRAPH_SCHEMA_VERSION,
+) -> str:
+    """Content-addressed snapshot identity bound to scope, time and schema."""
+    payload = {
+        "scope": scope.model_dump(mode="json"),
+        "temporal": temporal.model_dump(mode="json"),
+        "source_revision": source_revision,
+        "content_digest": content_digest,
+        "schema_version": schema_version,
+    }
+    digest = hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+    return f"gif_{digest[:24]}"
