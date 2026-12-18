@@ -1358,6 +1358,17 @@ class GlobalIntelligenceLayer:
                 raise KeyError(f"Global contribution '{contribution_id}' not found.")
             if self._contribution_approval_scope_from_row(row) != scope:
                 raise GlobalGovernanceError("Contribution content or lifecycle changed after UniGov approval request")
+            active_consent = conn.execute(
+                """
+                SELECT 1 FROM global_sharing_policies
+                WHERE contributor_digest = ? AND authorized = 1 AND withdrawn_at = ''
+                  AND governance_approval_request_id != '' AND credential_sha256 != ''
+                LIMIT 1
+                """,
+                (str(row["contributor_digest"]),),
+            ).fetchone()
+            if active_consent is None:
+                raise GlobalGovernanceError("Source project sharing consent is not currently authorized")
             if str(row["lifecycle_status"]) in ("REJECTED", "WITHDRAWN") or not bool(row["sanitization_passed"]):
                 raise GlobalGovernanceError(
                     f"Cannot approve '{contribution_id}' with status='{row['lifecycle_status']}'."
