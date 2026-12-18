@@ -111,9 +111,9 @@ Do not move existing modules in the first release. Begin with contracts and read
 
 ## 7. CI evidence and current status
 
-Latest workflow run: [50360546464](https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50360546464)
+Latest workflow run: [50365139114](https://github.com/UniAiOwner/UniForge-2.0/actions/runs/50365139114)
 
-**UniMemory package job:** PASS — 90 passed in 4.84s. Critical Ruff and changed-file Ruff gates also passed.
+**UniMemory package job:** PASS — 97 passed in 4.67s. This includes the graph contract suite, stable identity/digest validation and physical project database isolation test. Critical Ruff and changed-file Ruff gates also passed.
 
 **Monorepo job:** FAILED — 466 passed, 9 failed, 6 skipped. Failures are in UniExec sandbox/timeouts, UniSkill symlink handling and SQLite concurrent initialization, UI Designer build-gate expectation, dialogue orchestration and MCP bridge integration. These are outside UniMemory and are tracked separately.
 
@@ -139,13 +139,14 @@ Critical Ruff gate and full Ruff on changed files passed in this run.
 | Bitemporal entity resolution | Implemented | `semantic.py` |
 | Cardinality and typed traversal tests | PASS | 90/90 UniMemory tests, run 50360546464 |
 | Synthetic graph simulation performance | PASS | Unchanged 2-second assertion passes in run 50360546464 |
-| P2.1 versioned graph contracts | Implemented; CI verification pending | `graph_intelligence/contracts.py` |
-| P2.1 scope, temporal, stable ID and digest contract tests | Added; CI verification pending | `test_graph_intelligence_contracts.py` |
+| P2.1 versioned graph contracts | PASS | 97/97 UniMemory tests, run 50365139114 |
+| P2.1 scope, temporal, stable ID and digest contract tests | PASS | 97/97 UniMemory tests, run 50365139114 |
+| Physical project DB isolation test | PASS | `test_project_registry_databases_are_physically_isolated`, run 50365139114 |
 | Legacy predicate call-site inventory | Partially resolved | `uses_memory_architecture` migrated; broader audit remains |
 | Scope-aware graph traversal contract | Open | P1 adversarial isolation tests and cache/source boundary review |
 | Simulation performance regression | Resolved in latest package CI | SCC optimization; 90/90 tests pass |
 | P2.1 graph contracts | Implemented; CI verification pending | Contract tests and Ruff | 
-| Read-only projection builder (P2.2) | Not started; blocked by scope proof | P1/P2 scope and source immutability tests |
+| Read-only projection builder (P2.2) | Not started; gated | Approved-aggregate authorization and source immutability tests |
 | Engine registry/model adapters | Not started; blocked by P2/P3 | Approved experiments |
 
 ## 9. Audit limitations
