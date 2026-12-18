@@ -50,7 +50,7 @@ class ApprovedAggregateProjectionBuilder:
         *,
         aggregate_id: str,
         approval_reference: str,
-        approval_verifier: Callable[[str], bool] | None,
+        approval_verifier: Callable[[str, str], bool] | None,
         max_nodes: int = 10_000,
     ) -> GraphProjection:
         if not isinstance(global_layer, GlobalIntelligenceLayer) or not global_layer.read_only:
@@ -66,7 +66,7 @@ class ApprovedAggregateProjectionBuilder:
         if max_nodes < 1:
             raise ValueError("max_nodes must be positive")
         try:
-            approved = approval_verifier(approval_reference)
+            approved = approval_verifier(aggregate_id, approval_reference)
         except Exception as exc:
             raise GlobalGovernanceError("UPIS approval verification failed") from exc
         if approved is not True:
