@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -31,8 +30,6 @@ from unimemory.project_intelligence.global_intelligence import (
     GlobalIntelligenceLayer,
 )
 
-_ACTIVE_CONTRIBUTION_STATES = ("APPROVED", "AGGREGATED", "INDEXED")
-
 
 class ApprovedAggregateProjectionBuilder:
     """Build a disposable aggregate projection after independent UPIS approval checks.
@@ -50,7 +47,6 @@ class ApprovedAggregateProjectionBuilder:
         *,
         aggregate_id: str,
         approval_reference: str,
-        approval_verifier: Callable[[str, str], bool] | None,
         max_nodes: int = 10_000,
     ) -> GraphProjection:
         if not isinstance(global_layer, GlobalIntelligenceLayer) or not global_layer.read_only:
@@ -61,16 +57,8 @@ class ApprovedAggregateProjectionBuilder:
             raise ValueError("GlobalIntelligenceLayer and ProjectRegistry must share the same global database")
         if not aggregate_id.strip() or not approval_reference.strip():
             raise ValueError("aggregate_id and approval_reference are required")
-        if approval_verifier is None or not callable(approval_verifier):
-            raise GlobalGovernanceError("A trusted UPIS approval verifier is required; refusing aggregate projection")
         if max_nodes < 1:
             raise ValueError("max_nodes must be positive")
-        try:
-            approved = approval_verifier(aggregate_id, approval_reference)
-        except Exception as exc:
-            raise GlobalGovernanceError("UPIS approval verification failed") from exc
-        if approved is not True:
-            raise GlobalGovernanceError("UPIS approval reference is missing, invalid, inactive, or revoked")
 
         # Build an in-memory allowlist of opaque contributor digests for projects whose
         # sharing policy is currently active. Raw project identifiers never enter output.
@@ -197,17 +185,15 @@ class ApprovedAggregateProjectionBuilder:
 
         # Revisions bind the snapshot to both the approved content and current active
         # consent set. The source IDs/digests are never copied into the projection.
-        source_revision = hashlib.sha256(
-            json.dumps(
-                {
-                    "approval_reference": approval_reference,
-                    "patterns": revision_rows,
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=False,
-            ).encode("utf-8")
-        ).hexdigest()
+        source_revision = global_layer.get_aggregate_source_revision()
+        if not global_layer.verify_aggregate_projection_approval(
+            aggregate_id=aggregate_id,
+            approval_reference=approval_reference,
+            source_revision=source_revision,
+        ):
+            raise GlobalGovernanceError(
+                "UPIS aggregate approval is missing, revoked, stale, or bound to different content"
+            )
         scope = ProjectionScope(
             kind=ScopeKind.APPROVED_AGGREGATE,
             aggregate_id=aggregate_id,
