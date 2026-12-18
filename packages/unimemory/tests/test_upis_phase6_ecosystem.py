@@ -567,7 +567,7 @@ def test_p6_global_intelligence_privacy_threshold_withdrawal_and_isolation(tmp_p
             governance_db_path=governance_db,
             approval_request_id=request_id,
         )
-    assert gil.query_global_patterns(query="Idempotent") == []
+    assert gil.query_global_patterns(query="Idempotent", governance_db_path=governance_db) == []
 
     # After 3rd independent contributor, pattern becomes INDEXED without exposing project names
     c3_scope = gil.contribution_approval_scope(c3.contribution_id)
@@ -582,7 +582,7 @@ def test_p6_global_intelligence_privacy_threshold_withdrawal_and_isolation(tmp_p
         approval_request_id=c3_request,
     )
     assert a3.lifecycle_status == "INDEXED"
-    hits = gil.query_global_patterns(query="Idempotent")
+    hits = gil.query_global_patterns(query="Idempotent", governance_db_path=governance_db)
     assert len(hits) == 1
     assert hits[0].contributor_count == 3
     dumped = json.dumps([h.model_dump() for h in hits])
@@ -601,7 +601,7 @@ def test_p6_global_intelligence_privacy_threshold_withdrawal_and_isolation(tmp_p
         approval_request_id=wd_request,
     )
     assert wd["withdrawn"] is True and wd["patterns_retired_below_threshold"] == 1
-    assert gil.query_global_patterns(query="Idempotent") == []
+    assert gil.query_global_patterns(query="Idempotent", governance_db_path=governance_db) == []
 
     # 6. Global DB outage isolation: corrupt global_intelligence.db -> local project intelligence continues working!
     reg.global_db_path.write_bytes(b"corrupted sqlite header")
