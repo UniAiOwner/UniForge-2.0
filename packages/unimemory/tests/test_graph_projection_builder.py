@@ -113,5 +113,11 @@ def test_projection_limits_return_explicit_incomplete_snapshot(tmp_path: Path) -
 
 
 def test_raw_approved_aggregate_graph_union_is_not_supported() -> None:
-    with pytest.raises(NotImplementedError, match="Raw project graph aggregation is prohibited"):
-        GraphProjectionBuilder.build_approved_aggregate()
+    with pytest.raises(ValueError, match="read-only GlobalIntelligenceLayer"):
+        GraphProjectionBuilder.build_approved_aggregate(
+            None,
+            None,
+            aggregate_id="untrusted",
+            approval_reference="unverified",
+            approval_verifier=lambda aggregate_id, reference: True,
+        )
