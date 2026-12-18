@@ -32,7 +32,7 @@ from unimemory.graph_intelligence.benchmarks.metrics import (
     recall_at_k,
     reciprocal_rank,
 )
-from unimemory.graph_intelligence.contracts import ContractModel, ScopeKind
+from unimemory.graph_intelligence.contracts import ContractModel, ProjectionScope, ScopeKind
 
 
 class BenchmarkQuery(ContractModel):
@@ -77,7 +77,7 @@ class BenchmarkAdapter(Protocol):
         query_text: str,
         *,
         snapshot_id: str,
-        scope: object,
+        scope: ProjectionScope,
         top_k: int,
         seed: int,
     ) -> Sequence[CandidateScore]: ...
