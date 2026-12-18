@@ -82,3 +82,22 @@ def test_empty_typed_neighborhood_is_complete(tmp_path: Path) -> None:
         assert result.facts == ()
     finally:
         conn.close()
+
+
+
+def test_typed_neighborhood_reports_both_limits_when_both_truncate(tmp_path: Path) -> None:
+    conn = init_db(tmp_path / "combined-limits.db")
+    try:
+        manager = SemanticGraphManager(conn)
+        manager.add_fact("A", "LINKS_TO", "B")
+        manager.add_fact("B", "LINKS_TO", "C")
+
+        result = manager.get_typed_local_neighborhood_result(
+            ["A"], max_hops=1, max_edges=1
+        )
+
+        assert result.truncated is True
+        assert result.complete is False
+        assert result.truncation_reasons == ("max_edges", "max_hops")
+    finally:
+        conn.close()
