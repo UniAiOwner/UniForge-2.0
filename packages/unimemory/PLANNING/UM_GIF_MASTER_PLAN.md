@@ -1,217 +1,473 @@
 # UM-GIF-01 — UniMemory Graph Intelligence Fabric
-
-**Version:** 1.0.1 (repository-reconciled)  
-**Status:** APPROVED FOR ARCHITECTURE PLANNING; MODEL INTEGRATION HELD  
+**Master Plan Version:** 1.1.0  
+**Status:** APPROVED — architecture and staged implementation; model runtime remains gated  
+**Working branch:** `feat/um-gif-01-repo-fit-readme`  
 **Parent:** UniForge 2.0 / `packages/unimemory`  
-**Baseline:** `master` @ `c604e47786ec382a3bbe70e00bd069484b791920`
+**Baseline audited:** `master` @ `c604e47786ec382a3bbe70e00bd069484b791920`  
+**Current implementation checkpoint:** `7e4fb1538a940e25feee29e458f837b455f2f7cc` (CI run 50354512234)
 
-## 1. Mission
+---
 
-Build a model-independent Graph Intelligence Fabric that coordinates specialist graph, knowledge-graph, temporal and document-retrieval engines over UniMemory's existing governed knowledge foundation.
+## 0. Executive directive
 
-The objective is not to replace UniMemory or to install every research repository. It is to make each useful capability available through a common contract, with reproducible evidence and safe fallback.
+Build a model-independent **Graph Intelligence Fabric (GIF)** inside UniMemory. GIF will expose typed, directed, bitemporal, project-scoped graph snapshots to replaceable specialist engines, then validate every output against source evidence and governance policy.
 
-## 2. Repository-reconciled architectural placement
+GIF is not a new memory database, not a second ingestion pipeline, and not a model-driven write system.
 
-UniMemory already contains three substantial foundations:
+**Authoritative ownership remains unchanged:**
+- Core UniMemory owns memory storage and deterministic recall.
+- UM-PIE owns project source ingestion, extraction, reconciliation and impact/traceability foundations.
+- UPIS owns source versions, proposals, approvals, signed lifecycle events and governed integration.
+- Uni-GIF owns disposable graph projections, engine orchestration, prediction candidates and benchmark evidence.
+- UniVerify/UniGov and existing approval controls govern downstream use.
 
-1. **Core Memory Substrate:** SQLite/WAL/FTS5, working, episodic, semantic, codebase and procedural memory, Beacon controls, deterministic retrieval and PPR.
-2. **UM-PIE:** project source ingestion, deterministic extraction, source authority, reconciliation, conflict/supersession, project context, impact analysis and traceability.
-3. **UPIS:** immutable source versions, entity-resolution candidates, knowledge proposals, approval records, lifecycle events, signed event envelopes, replay/sequence controls and key revocation.
+**Current decision:** continue P0/P1 hardening. Do not integrate NeoGFM/PyKEEN or other model runtimes into the core package until graph correctness, project isolation, projection reproducibility and benchmark controls pass.
 
-Uni-GIF must be a fourth, optional intelligence layer. It sits after authoritative capture/reconciliation and before evidence-governed result delivery.
+## 1. Mission outcomes
 
-### Authority model
+1. Preserve all current UniMemory capabilities and public API compatibility.
+2. Represent graph relationships without losing predicate, direction, provenance, authority or temporal semantics.
+3. Build deterministic, immutable and rebuildable project-scoped graph snapshots.
+4. Make graph engines optional, replaceable and resource-bounded.
+5. Compare specialist models against task-appropriate deterministic baselines.
+6. Return evidence-linked predictions without silently promoting them into memory.
+7. Retain deterministic retrieval and safe fallback when every optional engine is unavailable.
 
-- Core UniMemory and project stores remain authoritative.
-- UM-PIE owns project source ingestion and knowledge reconciliation.
-- UPIS owns governed proposal/approval and signed event lifecycle.
-- Uni-GIF owns graph projections, engine orchestration, prediction candidates and benchmark evidence.
-- UniVerify/UniGov and existing approval policies govern downstream use.
-- No specialist engine writes authoritative memory.
+### Out of scope for the initial release
+- Replacing SQLite/WAL/FTS5, BM25 or existing PPR.
+- Replacing UM-PIE ingestion or UPIS approval/event security.
+- Automatic entity merges, fact promotion or authoritative writes by models.
+- Mandatory PyTorch/Neo4j/Neo4j Graph Data Science runtime dependencies.
+- Cross-project training or aggregation without explicit consent/policy.
+- Claiming Android/Poco F1 readiness before device-specific measurements.
 
-## 3. Technology capability allocation
+## 2. Repository fit and system placement
 
-| Candidate | Intended task | Status |
+The implementation belongs in `packages/unimemory`, after authoritative capture/reconciliation and before evidence-governed retrieval/result delivery.
+
+```text
+Core UniMemory + UM-PIE + UPIS
+        |
+        v
+Authoritative memory / project knowledge / governed events
+        |
+        v
+Read-only Graph Projection Builder
+        |
+        v
+Immutable, scoped, bitemporal Graph Snapshot
+        |
+        v
+Uni-GIF Capability Registry + Router
+        |
+        +--> Deterministic graph algorithms / existing PPR
+        +--> PyKEEN (KG link prediction experiment)
+        +--> NeoGFM (structural graph model experiment)
+        +--> TLogic / TGN (temporal experiments)
+        +--> GraphPFN (node tasks)
+        +--> LightRAG patterns (document-grounded retrieval study)
+        |
+        v
+Candidate Normalization + Evidence Validation
+        |
+        v
+UniVerify / UniGov / policy checks
+        |
+        +--> Read-only intelligence result
+        |
+        +--> UPIS proposal/approval path (only if explicitly approved)
+```
+
+### Existing subsystem responsibilities
+
+| Subsystem | Owns | GIF integration rule |
 |---|---|---|
-| Existing PPR/BM25 | Deterministic recall baseline and fallback | Existing |
-| Graphiti | Temporal knowledge lifecycle/provenance patterns | Study/reuse selectively |
-| PyKEEN | Typed knowledge-graph link prediction | First ML experiment |
-| NeoGFM | Structural graph prediction and embeddings | First GFM experiment |
-| GraphPFN | Node classification/regression | Later experiment |
-| TLogic | Temporal rule-based link prediction | Temporal experiment |
-| TGN | Dynamic event graph learning | Later event-stream experiment |
-| LightRAG | Document-to-graph retrieval patterns | Selective study/adapter |
+| SQLite/WAL/FTS5 | Authoritative memory and transactions | No model writes |
+| SemanticGraphManager | Semantic facts and current graph traversal | Source for typed projection |
+| UnifiedRetriever | FTS/BM25/PPR recall | Retain as baseline and fallback |
+| UM-PIE | Source ingestion, extraction, authority, reconciliation | Consume reconciled output |
+| UPIS | Versioning, proposals, approvals, event lifecycle/security | Sole governed promotion route |
+| ProjectRegistry | Physically isolated project databases | Preserve DB boundary |
+| GlobalIntelligenceLayer | Consent-governed aggregation | No implicit union or training |
 
-A repository is not automatically a runtime dependency. Every candidate requires source review, license review, Python/PyTorch compatibility review, task-specific benchmark and resource evaluation.
+## 3. Core architectural contracts
 
-## 4. Target logical package structure
+The initial public contract surface should be small, typed and versioned.
+
+| Contract | Required fields / guarantees |
+|---|---|
+| `GraphProjectionSpec` | Source store, project scope, temporal window, relation policy, feature policy, projection schema version |
+| `GraphNode` | Stable entity ID, canonical ID, entity type, scope, source references |
+| `GraphEdge` | Stable fact ID, subject, predicate, object, direction/symmetry policy, confidence, authority, provenance, valid-time, transaction-time |
+| `GraphSnapshotRef` | Snapshot ID, scope, source revision, schema version, build timestamp, deterministic content digest |
+| `EngineCapability` | Supported tasks, graph semantics, dependency profile, runtime profile, resource envelope |
+| `IntelligenceRequest` | Task, query/context, project scope, snapshot reference, execution policy, resource budget |
+| `PredictionCandidate` | Candidate type, subject/relation/object or node label, raw score, calibrated confidence if available, model/version |
+| `EvidenceReference` | Fact/source IDs, source version, provenance, authority and relevant timestamps |
+| `IntelligenceResult` | Engine metadata, task, snapshot, candidates, evidence, metrics, status and failure details |
+| `ExecutionPolicy` | Scope allowlist, data classification, offline/cloud policy, timeout, memory/CPU limits |
+
+**Score semantics must remain separate:** raw model score ≠ calibrated confidence ≠ source authority ≠ evidence quality.
+
+## 4. Graph semantics and isolation rules
+
+Every graph edge must preserve:
+- Subject and object identity, including canonical entity mapping.
+- Predicate/relation type and original direction.
+- Explicit symmetry semantics; never infer symmetry from an undirected algorithm.
+- Valid-time and transaction-time.
+- Confidence, source authority and provenance.
+- Project/database scope.
+- Source revision, projection schema version and snapshot digest.
+
+### Project scope policy
+1. A project database is an isolation boundary.
+2. A projection has exactly one declared scope: global core, one project, or an explicitly approved aggregate.
+3. There is no implicit cross-project union.
+4. Project scope must be enforced in seed resolution, edge expansion, caches, snapshot identity and result evidence.
+5. Global facts may be visible to project retrieval only under an explicit, tested policy.
+6. Cross-project learning/aggregation must use the existing consent and contributor-threshold governance.
+
+### Temporal policy
+- Valid-time answers: what was true at the requested world-time.
+- Transaction-time answers: what the system knew at the requested system-time.
+- Snapshot builders must record both filters and source revision.
+- Historical facts must not leak into current-only retrieval.
+- Time split in benchmarks must prevent future-information leakage.
+
+## 5. Target package structure
+
+Create only the first required namespaces; do not pre-create empty adapters.
 
 ```text
 packages/unimemory/src/unimemory/graph_intelligence/
-    contracts/
+    __init__.py
+    contracts.py
     projection/
+        __init__.py
+        models.py
+        builder.py
+        snapshot.py
     registry/
+        __init__.py
+        capabilities.py
     orchestration/
-    routing/
-    fusion/
+        __init__.py
+        runner.py
     evidence/
-    policies/
+        __init__.py
+        validator.py
     benchmarks/
+        __init__.py
+        datasets.py
+        metrics.py
     adapters/
-        graphiti/
-        pykeen/
-        neogfm/
-        graphpfn/
-        tlogic/
-        tgn/
-        lightrag/
+        # add one adapter only after its experiment is approved
 ```
 
-This is a logical target, not a mandate to create every directory immediately. Start with contracts, projection and benchmark scaffolding. Adapter modules are created only when an experiment is approved.
+Keep optional model code in isolated worker packages/environments. Do not make core UniMemory imports depend on ML frameworks.
 
-## 5. Common contracts
+## 6. Execution plan and phase gates
 
-Initial conceptual interfaces:
+### P0 — Repository reconciliation and reproducible baseline
+**Objective:** establish a truthful source-of-record and test baseline.
 
-- `GraphProjectionSpec`: source store, project scope, temporal window, edge policy, feature policy.
-- `GraphSnapshotRef`: immutable snapshot ID, source commit/revision, schema version, content digest.
-- `EngineCapability`: task types, supported graph semantics, dependency/runtime profile, resource requirements.
-- `IntelligenceRequest`: task, query/context, project scope, snapshot reference, execution policy and resource budget.
-- `PredictionCandidate`: candidate type, subject/relation/object or node label, raw score, calibrated confidence and model version.
-- `EvidenceReference`: source IDs, fact IDs, source versions, timestamps and provenance.
-- `IntelligenceResult`: engine/model metadata, task, candidates, evidence, execution metrics and status.
-- `ExecutionPolicy`: permitted scope, data classification, offline/cloud policy, resource limits and timeout.
+Deliverables:
+- Current package inventory and architecture map.
+- Reconciled README, master plan and historical-spec notices.
+- Defect register with severity, owner/workstream and evidence.
+- Reproducible Python environment and CI commands.
+- Exact commit SHA associated with each test report.
 
-The contract must distinguish **raw model score**, **calibrated confidence**, **source authority** and **evidence quality**. They are not interchangeable.
+Exit gate:
+- Docs link to current implementation and clearly label historical reports.
+- Baseline test and lint outcomes are recorded, including unrelated failures.
+- No unverified certification claims.
 
-## 6. Graph projection rules
+**Status:** documentation and branch reconciliation implemented; CI baseline exposes package and monorepo failures (see §11).
 
-Every projection must preserve or explicitly encode:
+### P1 — Semantic graph correctness and project-scope hardening
+**Objective:** ensure the graph supplied to any model is semantically trustworthy.
 
-- Subject/entity identity and canonical entity mapping.
-- Predicate/relation type.
-- Directionality and symmetry policy.
-- Valid-time and transaction-time.
-- Confidence and source authority.
-- Provenance/source-version references.
-- Project/tenant scope.
-- Snapshot version and content digest.
+Work packages:
+- P1.1 Predicate cardinality: explicit FUNCTIONAL/MULTI policy, safe defaults, migration compatibility and call-site inventory.
+- P1.2 Typed/directed traversal: preserve complete SemanticFact semantics; do not replace legacy PPR behavior prematurely.
+- P1.3 Temporal traversal: valid-time and transaction-time filters, historical seed resolution and current-only defaults.
+- P1.4 Scope contract: explicit global/project policy; scope-aware seed resolution, expansion, caches and adversarial isolation tests.
+- P1.5 Query/index review: inspect EXPLAIN plans and indexes for bounded neighborhood expansion.
+- P1.6 Multilingual retrieval: separately evaluate Unicode tokenization, Hindi/Devanagari and mixed-script queries.
+- P1.7 Performance: investigate existing architecture simulation benchmark regression; optimize algorithm/data access without weakening its assertion.
 
-Do not pass the existing PPR `(subject, object, confidence)` tuple as a general-purpose graph schema. It discards relationship semantics and its current implementation symmetrizes edges.
+Exit gate:
+- All known predicate call sites are classified or intentionally MULTI.
+- Existing compatibility tests pass.
+- Temporal and scope adversarial tests pass.
+- No project-scope leakage in isolated and aggregate fixtures.
+- Package suite and changed-file lint pass.
+- Performance budgets are met on declared fixtures, or a separately approved, evidence-backed budget is recorded.
+- Migration tested against fresh DB and representative v10 DB.
 
-Projection storage should be read-only and disposable/rebuildable. Prefer isolated projection artifacts or sidecar stores; do not add schema migrations to the authoritative database until the projection contract and lifecycle are approved.
+**Status:** first slice implemented (schema v11, policy API, typed neighborhood, temporal resolution and tests). **Not complete:** latest package CI failed 2 tests; see §11.
 
-## 7. Execution model
+### P2 — Read-only graph projection and snapshot lifecycle
+**Objective:** materialize a deterministic, disposable graph view.
 
-- Tier 0: SQLite, FTS5, BM25, bounded PPR and deterministic graph algorithms.
-- Tier 1: lightweight optional graph/embedding algorithms.
-- Tier 2: isolated workers for PyKEEN, NeoGFM, GraphPFN, TLogic and TGN.
-- Tier 3: optional cloud execution only under explicit policy and data authorization.
+Deliverables:
+- Versioned projection schema and validation.
+- Builder from authoritative SQLite/UM-PIE/UPIS sources.
+- Explicit scope and temporal filters.
+- Stable node/edge identity and deterministic ordering.
+- Snapshot digest and source revision binding.
+- Atomic build/publish and incomplete-build handling.
+- Rebuild, retention and garbage-collection policy.
+- No writes to authoritative memory.
 
-Core UniMemory must work when all ML frameworks are absent. Do not force incompatible PyTorch versions into the package environment. Use isolated, reproducible environments and pinned model/dependency manifests.
+Exit gate:
+- Same source state + same spec yields same digest.
+- Different scope or temporal window yields distinct snapshot identity.
+- Snapshot validates all required edge fields.
+- Rebuild is idempotent.
+- Project isolation and provenance tests pass.
+- Authoritative stores unchanged by projection build.
 
-## 8. Mandatory correctness and governance gates
+### P3 — Engine contract, registry and isolated execution
+**Objective:** make engines replaceable without contaminating core runtime.
 
-1. Predicate cardinality policy (functional vs multi-valued).
-2. Typed and directed edge contract.
-3. Valid-time and transaction-time correctness.
-4. Project isolation and approved global sharing only.
-5. Immutable graph snapshot and provenance.
-6. Prediction/fact separation.
-7. No automatic entity merge or memory promotion.
-8. Evidence-backed candidate results.
-9. Resource budgets, timeouts and deterministic fallback.
-10. Model/version/data-split reproducibility.
+Deliverables:
+- Request/result/candidate/evidence dataclasses or Pydantic models.
+- Capability registry and task compatibility validation.
+- Mock adapter and deterministic failure contract.
+- Isolated worker protocol, pinned manifests and health checks.
+- Timeout, memory and CPU budgets.
+- Optional dependency extras only where appropriate.
 
-## 9. Execution phases
+Exit gate:
+- Core package imports and tests pass without ML extras.
+- Missing/failed engine never disables deterministic retrieval.
+- Unsupported task/graph semantics rejected before execution.
+- Every result binds to exact snapshot and engine version.
 
-### GIF-P0 — Repository reconciliation
-- Freeze exact commit and inventory.
-- Reconcile master blueprint, DAG spec, UM-PIE and UPIS docs.
-- Execute package tests and Ruff in the project environment.
-- Record baseline and open defect register.
+### P4 — First link-prediction benchmark (PyKEEN and NeoGFM)
+**Objective:** establish whether specialist graph models add measurable value.
 
-### GIF-P1 — Graph foundation hardening
-- Predicate cardinality registry and regression tests.
-- Typed/directed edge semantics.
-- Project-scope propagation through entity resolution, neighborhood traversal and cache keys.
-- Temporal filtering contract.
-- Query-plan and index review.
-- Multilingual retrieval investigation as a separate workstream.
+Baselines:
+- Common Neighbours, Adamic-Adar and Resource Allocation.
+- Logistic regression / LightGBM over graph features.
+- Existing PPR only where task semantics make it a fair comparator.
 
-### GIF-P2 — Read-only graph projection
-- Projection specification and schema version.
-- Snapshot builder and deterministic digest.
-- Scope and temporal filtering.
-- Rebuild/retention lifecycle.
-- No write path to authoritative memory.
+Candidates:
+- PyKEEN for typed knowledge-graph embedding/link prediction.
+- NeoGFM for structural graph representation and link/node tasks where its assumptions fit.
 
-### GIF-P3 — Engine contract and adapters
-- Typed request/result/candidate/evidence contracts.
-- Capability registry.
-- Dependency isolation and runtime health.
-- Mock adapter tests and failure contracts.
+Benchmark controls:
+- Identical graph snapshots and candidate sets.
+- Temporal train/validation/test split.
+- Curated negatives and hard negatives.
+- Multiple seeds and confidence intervals.
+- No leakage across project scopes.
+- Task-specific scorecards; no one blended ranking.
 
-### GIF-P4 — First controlled link-prediction benchmark
-- Baselines: PPR (only where task-appropriate), Common Neighbours, Adamic-Adar, Resource Allocation, logistic/LightGBM graph features.
-- ML candidates: PyKEEN and NeoGFM.
-- Same graph snapshots, temporal splits and curated/hard negatives.
-- Metrics: MRR, Hits@K, Precision@K, AUPRC, calibration, P50/P95 latency and peak RAM.
+Metrics:
+- MRR, Hits@K, Precision@K, AUPRC.
+- Calibration/error analysis where confidence is emitted.
+- P50/P95 latency, peak RAM and model footprint.
+- Cold-start and small-graph performance.
 
-### GIF-P5 — Temporal intelligence
-- Study Graphiti temporal lifecycle patterns.
-- Evaluate TLogic and TGN on suitable timestamped event data.
-- Measure temporal ranking, time leakage, latency and memory.
+Exit gate:
+- Reproducible experiment manifest and dataset digest.
+- Baseline comparisons complete.
+- Model adoption only if statistically and operationally useful against relevant baseline.
+- Resource profile meets target deployment tier.
 
-### GIF-P6 — Node and document intelligence
-- GraphPFN node classification/regression on labelled datasets.
-- LightRAG pattern evaluation on document-grounded retrieval.
-- Keep node tasks and retrieval tasks on separate scorecards.
+### P5 — Temporal graph intelligence
+**Objective:** evaluate temporal rule and event-graph models.
 
-### GIF-P7 — Router and result fusion
-- Task/capability routing.
-- Single and multi-engine execution.
-- Resource-aware selection, timeouts and fallbacks.
-- Calibrated fusion only after benchmark evidence.
-- Preserve per-engine score and provenance dimensions.
+Candidates: TLogic, TGN; study Graphiti patterns for temporal lifecycle/provenance (not presumed drop-in runtime).
 
-### GIF-P8 — Shadow deployment and governance
-- Prediction-only mode.
-- UniVerify/UniGov evidence checks.
-- Approved UPIS proposal workflow for any candidate promotion.
-- Audit logs, version pinning and rollback.
+Exit gate:
+- Timestamp semantics and event ordering validated.
+- Strict temporal holdout prevents future leakage.
+- Temporal metrics and latency measured.
+- Results compared only against temporal baselines.
 
-### GIF-P9 — Certification
-- Quality, security, isolation, reproducibility, reliability, resource and regression gates.
-- Production approval per engine and per task, not blanket approval.
+### P6 — Node and document intelligence
+**Objective:** evaluate non-link-prediction tasks independently.
 
-## 10. Acceptance criteria
+Candidates:
+- GraphPFN for node classification/regression.
+- LightRAG patterns for document-grounded retrieval.
 
-- Existing deterministic recall remains available and regression-tested.
-- Zero project-scope leakage in adversarial tests.
-- Zero unverified model-driven memory writes.
-- Every candidate binds to a snapshot and evidence references.
-- Optional engine failure cannot disable core recall.
-- Engines are adopted only when they outperform relevant baselines under controlled evaluation.
-- Full package tests, Ruff and monorepo CI pass on the exact release commit.
+Exit gate:
+- Labelled node task and document retrieval task have separate datasets/metrics.
+- Retrieval answers cite source evidence.
+- No model score is treated as fact authority.
 
-## 11. Initial decision
+### P7 — Task router and evidence-preserving fusion
+**Objective:** route each request to the smallest suitable engine set.
 
-**Proceed with GIF-P0 and GIF-P1 planning. Hold model-runtime integration until graph correctness, project scope and projection semantics are certified.**
+Deliverables:
+- Task-to-capability routing matrix.
+- Resource-aware engine selection.
+- Parallel/serial execution policy.
+- Timeout, cancellation and deterministic fallback.
+- Score calibration and fusion only where benchmark evidence supports it.
+- Per-engine raw outputs retained for audit.
 
-The UniForge intelligence architecture owns the contracts and governance; external repositories contribute replaceable specialist capabilities.
+Exit gate:
+- Router never sends incompatible graph/task semantics to an engine.
+- Engine failure is isolated.
+- Fused result retains source engine scores and evidence references.
+- Deterministic baseline remains available.
 
+### P8 — Shadow deployment and governed promotion
+**Objective:** observe predictions without changing authoritative memory.
 
-## 12. Implementation status
+Deliverables:
+- Prediction-only shadow mode.
+- Audit log with request, scope, snapshot, model version and result.
+- UniVerify/UniGov validation hooks.
+- Explicit UPIS proposal creation for candidate promotion.
+- Human/policy approval and rollback.
 
-The first graph-foundation implementation slice is committed on \`feat/um-gif-01-repo-fit-readme\`:
+Exit gate:
+- Zero automatic authoritative writes.
+- Rejected/unverified candidates remain predictions.
+- Approval and revocation paths are tested.
+- Data classification and retention controls pass.
 
-- Schema migration v11 introduces \`semantic_predicate_policies\`.
-- Unknown predicates default to \`MULTI\`; only explicitly \`FUNCTIONAL\` predicates retire previous current values.
-- The historical \`version\` predicate is seeded as \`FUNCTIONAL\` to preserve its established behavior.
-- \`get_typed_local_neighborhood()\` returns complete directed \`SemanticFact\` records, not lossy edge tuples.
-- \`resolve_entities()\` accepts valid-time and transaction-time filters for historical graph traversal.
-- Regression tests cover multi-valued facts, functional replacement, invalid policy rejection, directed/provenance preservation and historical seed resolution.
+### P9 — Certification and release
+**Objective:** certify each engine for a specific task and deployment tier.
 
-**Gate status:** Implemented code is not equivalent to a passed gate. Await full CI, inspect test results and review all existing predicate call sites before closing GIF-P1.
+Gates:
+- Functional correctness and API compatibility.
+- Security, scope isolation and privacy.
+- Temporal correctness and evidence traceability.
+- Reproducibility and model/version pinning.
+- Quality improvement over task-appropriate baseline.
+- P50/P95 latency, peak RAM, disk footprint and failure recovery.
+- Core package operation without optional engines.
+- CI pass on exact release commit.
+
+Certification is per engine + task + runtime tier, never blanket approval for the entire GIF.
+
+## 7. Candidate technology decision matrix
+
+| Candidate | Intended role | Initial disposition |
+|---|---|---|
+| Existing BM25/FTS5 | Lexical recall | Retain |
+| Existing PPR | Associative deterministic baseline | Retain; document lossy/undirected semantics |
+| Common Neighbours / Adamic-Adar / RA | Lightweight graph baselines | Implement in benchmark harness |
+| PyKEEN | Typed KG embedding/link prediction | First optional ML experiment |
+| NeoGFM | Structural graph model | First GFM experiment; isolated |
+| Graphiti | Temporal knowledge lifecycle patterns | Study/reuse selectively |
+| TLogic | Temporal rule-based prediction | P5 experiment |
+| TGN | Dynamic event graph learning | P5 experiment |
+| GraphPFN | Node classification/regression | P6 experiment |
+| LightRAG | Document-to-graph retrieval patterns | P6 study/adapter only if evidence supports |
+
+A candidate repository is not a runtime dependency merely because it is listed here. Before adoption: inspect source, license, maintenance, Python/PyTorch compatibility, model/data provenance, security posture and resource requirements.
+
+## 8. Resource and deployment tiers
+
+| Tier | Execution | Policy |
+|---|---|---|
+| T0 | SQLite, FTS5, BM25, bounded PPR | Always available |
+| T1 | Lightweight deterministic graph algorithms | Optional, low overhead |
+| T2 | Isolated ML workers (PyKEEN/NeoGFM/etc.) | Explicit enablement and resource budget |
+| T3 | Cloud execution | Explicit authorization, classification and data policy |
+
+The previously discussed Poco F1 8GB RAM target is a constrained deployment target, not an assumed capability. Benchmark cold start, resident RAM, latency, storage and thermal behavior before any on-device claim.
+
+## 9. Governance, security and operational controls
+
+- Read-only source access for all graph builders and model workers.
+- No model-generated SQL or direct DB access.
+- Snapshot-scoped inputs; no unbounded live graph traversal in model workers.
+- Strict project and tenant isolation.
+- Allowlisted data fields and source classifications.
+- Signed/pinned model and adapter artifacts where supported.
+- Dependency/SBOM and license review.
+- Timeouts, resource quotas, circuit breakers and kill switch.
+- Structured logs with sensitive content minimization.
+- Reproducible manifests: source revision, snapshot digest, model version, config, seed and dataset split.
+- Rollback to deterministic retrieval without schema rollback or data loss.
+
+## 10. Defect and risk register
+
+| ID | Risk / defect | Severity | Mitigation / closure evidence |
+|---|---|---|---|
+| GIF-R01 | Legacy functional predicate behavior changed by MULTI default | High | Inventory call sites; explicitly seed legacy functional predicates; compatibility tests |
+| GIF-R02 | Typed traversal lacks complete project policy until scope contract lands | Critical | P1.4 scope-aware traversal and adversarial tests before P2 |
+| GIF-R03 | Existing PPR is undirected/lossy | High | Keep it as baseline only; typed projection path |
+| GIF-R04 | Architecture simulation performance regression | High | Profile and optimize; preserve performance test assertion |
+| GIF-R05 | BM25/PPR/model score scales incomparable | High | Keep separate dimensions; calibrate only on labelled holdout |
+| GIF-R06 | ASCII-centric tokenizer excludes Hindi/Devanagari | Medium | Separate multilingual retrieval benchmark |
+| GIF-R07 | Optional ML frameworks destabilize core environment | High | Isolated workers and pinned manifests |
+| GIF-R08 | Project data leakage through aggregation/cache/snapshot reuse | Critical | Scope-bound snapshot IDs, cache keys and adversarial tests |
+| GIF-R09 | Model prediction promoted as authoritative fact | Critical | Prediction/fact separation; UPIS approval only |
+| GIF-R10 | Historical docs mistaken for current truth | Medium | Explicit historical labels and canonical links |
+| GIF-R11 | Model footprint exceeds low-memory Android target | High | Device benchmark; no premature on-device claims |
+| GIF-R12 | CI environment produces unrelated monorepo failures | Medium | Keep package gate independent; track root failures separately |
+
+## 11. Current implementation and CI evidence
+
+### Implemented on feature branch
+- Schema migration v11 creates `semantic_predicate_policies`.
+- Predicate policy API supports FUNCTIONAL and MULTI; unknown predicates default to MULTI.
+- Existing `version` predicate is seeded FUNCTIONAL.
+- Typed local neighborhood returns directed `SemanticFact` records with provenance/authority/time fields.
+- Entity resolution accepts valid-time and transaction-time filters.
+- Regression tests added for cardinality, direction, provenance and historical resolution.
+- Package README, repository-fit audit and master plan updated on feature branch.
+
+### CI run 50354512234 — 18 Dec 2026
+**UniMemory package job:** FAILED — 88 passed, 2 failed.
+1. `test_semantic_graph_and_bitemporal_evolution`: legacy `uses_memory_architecture` predicate expected replacement/retirement; explicit policy classification is missing.
+2. `test_p5_synthetic_graph_performance_benchmarks`: `simulate_architecture_change` took 54,591 ms against a 2,000 ms assertion.
+
+**Lint:** critical Ruff gate and full Ruff on changed files passed in this run.
+
+**Monorepo job:** FAILED — 467 passed, 6 skipped, 8 failed. Failures are outside the UniMemory package and include UniExec sandbox execution/timeouts, self-learning symlink handling, UI designer build-gate expectation and dialogue/MCP integration. These are tracked separately and are not represented as GIF-P1 failures.
+
+**Release interpretation:** neither package nor monorepo certification is green. Do not merge or mark P1 complete.
+
+### Immediate next actions (ordered)
+1. Audit all `add_fact` / `store_fact` call sites and existing compatibility expectations.
+2. Add explicit FUNCTIONAL policy for legacy predicates whose contract is demonstrably single-valued; preserve MULTI default for unknown/new predicates.
+3. Profile `simulate_architecture_change` using the synthetic benchmark; identify repeated scans, query shape and graph traversal complexity.
+4. Optimize the algorithm/query plan and add a focused regression/performance test; do not relax the existing 2-second target without measured justification and explicit approval.
+5. Run focused failing tests locally/CI, then full UniMemory package suite.
+6. Add project-scope contract and adversarial isolation tests before building the projection layer.
+7. Reconcile README/audit/plan status only after CI evidence is current.
+
+## 12. Decision log
+
+| Decision | Rationale | Revisit condition |
+|---|---|---|
+| GIF lives inside UniMemory | Reuses existing governed memory foundation | Revisit only if package boundary becomes operationally necessary |
+| Existing stores remain authoritative | Avoid duplicate memory and governance | Not expected to change |
+| Graph projections are read-only/disposable | Safe experimentation and rebuildability | Revisit only after projection maturity and separate approval |
+| Unknown predicates default MULTI | Prevent silent data loss | Change only with schema-wide predicate contract and migration evidence |
+| PPR remains baseline, not universal graph schema | Existing PPR loses edge semantics | Revisit after typed graph implementation and benchmark |
+| NeoGFM is optional specialist experiment | Not a natural-language embedding or memory replacement | Adopt only after task-specific benchmark and resource gate |
+| ML workers isolated from core | Protect dependency stability | Revisit if a lightweight dependency profile is proven |
+| No automatic model writes | Preserve source authority and governance | No planned exception |
+
+## 13. Working conventions and release discipline
+
+- All implementation continues on `feat/um-gif-01-repo-fit-readme`.
+- Do not merge to master or open a PR unless explicitly requested.
+- Every GitHub file update must use the latest blob SHA.
+- Every implementation milestone updates this plan with commit SHA, tests and known failures.
+- No test is marked passed unless the exact CI/local command and result are available.
+- No feature is called complete based on code presence alone.
+- Keep historical evidence intact; append reconciliation notes instead of rewriting history.
+
+## 14. Canonical links
+
+- [UniMemory README](../README.md)
+- [Repository Fit Audit](./UM_GIF_REPOSITORY_FIT_AUDIT.md)
+- [UniMemory 2.0 DAG Spec — historical](../UNIMEMORY_2_0_DAG_SPEC.md)
+- [UniMemory 2.0 Master Blueprint — historical/reconciled](../UNIMEMORY_2_0_MASTER_BLUEPRINT.md)
+
+**Current release gate:** P1 remains OPEN. P2 projection work is blocked until P1 semantic correctness, scope policy and package tests are green.
