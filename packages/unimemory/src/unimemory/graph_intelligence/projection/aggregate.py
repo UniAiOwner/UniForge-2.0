@@ -6,7 +6,6 @@ It reads only the governed global layer and a read-only project registry.
 from __future__ import annotations
 
 import hashlib
-import json
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -86,7 +85,6 @@ class ApprovedAggregateProjectionBuilder:
             ).fetchall()
 
             nodes: list[GraphNode] = []
-            revision_rows: list[dict[str, Any]] = []
             for pattern in patterns:
                 pkey = str(pattern["pattern_key"])
                 contributions = conn.execute(
@@ -169,17 +167,6 @@ class ApprovedAggregateProjectionBuilder:
                         evidence=(evidence,),
                     )
                 )
-                revision_rows.append(
-                    {
-                        "pattern_key_digest": safe_key,
-                        "category": str(pattern["category"]),
-                        "title": str(pattern["title"]),
-                        "description": str(pattern["description"]),
-                        "contributor_digests": sorted(eligible_digests),
-                        "aggregation_revision": int(pattern["aggregation_revision"]),
-                        "required": required,
-                    }
-                )
 
         if len(nodes) > max_nodes:
             raise GlobalGovernanceError(f"Aggregate projection exceeds max_nodes={max_nodes}")
@@ -220,7 +207,7 @@ class ApprovedAggregateProjectionBuilder:
 
     @staticmethod
     def _require_schema(conn: sqlite3.Connection) -> None:
-        required = {"global_sharing_policies", "global_intelligence_contributions", "global_architectural_patterns"}
+        required = {"global_sharing_policies", "global_intelligence_contributions", "global_architectural_patterns", "global_aggregate_approvals", "global_aggregate_approval_events"}
         existing = {
             str(row[0])
             for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
