@@ -2,7 +2,7 @@
 
 **Plan ID:** UM-GIF-BL-01  
 **Version:** 1.0.0  
-**Status:** BL-M0 contracts and BL-M1 metric library implemented on synthetic fixtures; CI verification pending. Dataset ingestion and aggregate evaluation remain gated.  
+**Status:** BL-M0 contracts, BL-M1 metric library and BL-M2 synthetic-only deterministic runner implemented. Package CI passed 138 tests on implementation commit `6b1071e`; subsequent docs-only checkpoint pending CI. Dataset ingestion and aggregate evaluation remain gated.  
 **Parent:** `packages/unimemory` / UM-GIF-01  
 **Working branch:** `feat/um-gif-01-repo-fit-readme`
 
@@ -167,14 +167,20 @@ The runner is read-only. It receives immutable snapshot and dataset references a
 **Exit:** every metric matches expected fixture values and handles empty inputs explicitly.
 
 ### BL-M2 — Deterministic runner
-- Read-only snapshot loader.
-- Dataset/split loader and validator.
-- Task adapter protocol.
-- Repetition/seed control.
-- Result writer with atomic publish.
-- Failure isolation and timeout recording.
+- [x] Dataset/split manifest validation and digest binding.
+- [x] Task adapter protocol with snapshot ID, explicit scope, top-K and seed.
+- [x] Synthetic-only, single-PROJECT scope restriction; aggregate/global scope denied.
+- [x] Repetition/seed binding through run manifest.
+- [x] Deterministic candidate ordering and macro metric calculation.
+- [x] Per-query failure isolation and safe warning redaction.
+- [x] Latency p50/p95/p99 recording.
+- [ ] Read-only snapshot loader integration.
+- [ ] Atomic result artifact writer and reload/digest validation.
+- [ ] Hard timeout, worker isolation and memory limits.
 
-**Exit:** repeated run over frozen inputs yields identical rankings and metrics.
+**Current evidence:** 138 UniMemory tests passed and package critical Ruff passed on commit `6b1071e`. Repeated synthetic runs reproduce identical rankings and metrics; latency values are measurements and are not expected to be identical.
+
+**Exit:** repeated run over frozen inputs yields identical rankings and quality metrics; result artifacts are atomically published and validated; source access remains read-only; worker timeout/isolation requirements are met before optional/untrusted engines are allowed.
 
 ### BL-M3 — Baseline adapters
 - FTS5/BM25 retrieval adapter.
@@ -279,3 +285,10 @@ Current tests use synthetic data under a single declared PROJECT scope. No real 
 - Verify current package CI on the exact branch head.
 - Implement BL-M2 deterministic read-only runner and atomic result artifact store.
 - Add metric aggregation and confidence interval policy only after the baseline dataset protocol is frozen.
+
+
+### 13. Current BL-M2 implementation notes
+
+The initial runner is deliberately a synchronous in-process baseline harness, not a sandbox. Its adapter protocol receives only the opaque snapshot ID and typed scope; it does not receive a SQLite connection or source DB path. It currently enforces `synthetic_only=True` and `ScopeKind.PROJECT`, so it cannot execute global or approved-aggregate datasets.
+
+Before broadening the runner beyond synthetic fixtures, complete snapshot-store integration, atomic result artifacts, query-level adversarial tests, hard timeouts and isolated worker execution. A model adapter must not be loaded into the core UniMemory process merely because it implements the protocol.
