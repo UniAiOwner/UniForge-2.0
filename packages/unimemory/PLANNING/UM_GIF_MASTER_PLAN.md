@@ -493,7 +493,7 @@ Implementation commits:
 
 **Security qualification:** actor-type checks follow the existing GlobalIntelligence governance convention. They are not cryptographic identity authentication or signed-event verification. A trusted principal/authentication integration and cryptographic event signatures remain a separate security-hardening requirement; do not describe these records as cryptographically signed.
 
-**Verification:** GitHub Actions run `50369556238` was triggered by the approval-ledger/test commits. At the latest check, the UniMemory package job was still running through dependency installation; no passing result is recorded yet. Do not mark P2.4 complete until the UniMemory package suite and Ruff gates pass, and review the monorepo result separately.
+**Verification:** GitHub Actions run `50369556238` reached the UniMemory package suite. Both Ruff gates passed; pytest reported **111 passed, 1 failed**. The sole failure was a stale legacy test still passing the removed `approval_verifier` callback. That test was corrected in commit `e8095ae0d8864bf2f2299d8b5ba1541b75af0783`. Follow-up source hardening commits `b56ebaa48faa2f5fd80ec96e072c50062510cb4d` and `b91d121d0ce4a4afd798270bdfe5abff09e7b55a` clarify ledger verification and require the approval-ledger schema. No CI run for the corrected head has been returned yet; do not claim a green package gate. The monorepo job from run `50369556238` was still in progress at last check.
 
 ## 11C. Phase 3 benchmark planning checkpoint
 
