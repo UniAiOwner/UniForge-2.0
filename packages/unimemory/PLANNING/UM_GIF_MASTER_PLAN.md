@@ -484,14 +484,14 @@ Implementation commits:
 
 - Added `global_aggregate_approvals` and `global_aggregate_approval_events` to the existing `global_intelligence.db` governance store. This is a cross-project GlobalIntelligence approval extension aligned with UPIS lifecycle rules; it is not yet wired through `KnowledgeProposalManager` / project-scoped `approval_records`.
 - Approval records bind an opaque approval reference to an exact `aggregate_id` and a deterministic digest of current approved aggregate content, contribution approval state, aggregation revisions and active sharing consent.
-- Added actor-type-gated `approve_aggregate_projection(...)` and `revoke_aggregate_projection_approval(...)` operations using the current GlobalIntelligence governance convention. Actor ID/type are not cryptographically authenticated; do not treat this as a trusted identity boundary.
+- Replaced actor-string-only aggregate approval/revocation with UniGov-backed operations. The GlobalIntelligence layer now requires a persisted UniGov `HUMAN_APPROVED` request with exact operation/scope binding, credential digest, consumed nonce, expiry and non-revoked principal/key provenance.
 - Added append-only database triggers for approval lifecycle events. Approval records transition from APPROVED to REVOKED; lifecycle history is retained.
-- Added read-only `verify_aggregate_projection_approval(...)`. It recomputes the current revision and verifies aggregate identity, approval reference, revision and active decision using the same read transaction.
+- Added read-only `verify_aggregate_projection_approval(...)`. It recomputes the current revision and verifies aggregate identity, approval reference, revision, active decision and linked UniGov credential provenance. Aggregate projection build now requires the UniGov governance DB path.
 - Aggregate projection no longer accepts an injectable approval callback. The adapter verifies against the authoritative global governance ledger directly.
 - Approval issuance checks the caller's expected revision inside the same SQLite connection used to write the approval, avoiding a revision-check/write race.
 - Added tests for human actor gating, stale revision rejection, approval absence, revocation, append-only events, consent invalidation, deterministic projection, scope binding, privacy and source immutability.
 
-**Security qualification:** actor-type checks follow the existing GlobalIntelligence governance convention and can be spoofed by a caller that can supply actor fields. Lifecycle events are append-only at the SQLite trigger level, but are not cryptographically signed. This is not yet a trusted UPIS principal boundary. Integration with an authenticated principal service, actual UPIS approval lifecycle and cryptographic event signatures remains required before this ledger can authorize sensitive cross-project actions.
+**Security qualification (updated 2026-12-19):** UniGov already provides the trusted human principal and credential chain (Ed25519 principal/issuer keys, role binding, signed credentials, nonce consumption, expiry and revocation). The new adapter consumes that verified state rather than accepting actor strings. However, the integration is not yet a complete UPIS proposal lifecycle, and GlobalIntelligence project-sharing consent plus contribution approval still accept actor labels. Those upstream admission paths must also be bound to UniGov before aggregate data can be treated as fully governed. SQLite event append-only triggers are not cryptographic signatures; persisted credential provenance is the current evidence.
 
 **Verification:** GitHub Actions run `50369556238` reached the UniMemory package suite. Both Ruff gates passed; pytest reported **111 passed, 1 failed**. The sole failure was a stale legacy test still passing the removed `approval_verifier` callback. That test was corrected in commit `e8095ae0d8864bf2f2299d8b5ba1541b75af0783`. Follow-up source hardening commits `b56ebaa48faa2f5fd80ec96e072c50062510cb4d` and `b91d121d0ce4a4afd798270bdfe5abff09e7b55a` clarify ledger verification and require the approval-ledger schema. No CI run for the corrected head has been returned yet; do not claim a green package gate. The monorepo job from run `50369556238` was still in progress at last check.
 
@@ -550,7 +550,7 @@ This section supersedes any earlier phase-status wording in this document where 
 - The branch remains isolated; no merge or pull request is authorized.
 - P2.1 contracts, P2.2 read-only projection builder, and P2.3 snapshot store are implemented.
 - P2.4 aggregate approval ledger code exists, including revision binding, revocation, and append-only SQLite event rows. This is an implementation slice, not a trusted-principal security certification.
-- The aggregate approval actor identity is currently caller-supplied. Actor type strings are not cryptographic authentication, and approval ledger events are not cryptographically signed. The current ledger is not yet integrated into the actual UPIS proposal decision lifecycle.
+- The aggregate approval API now verifies linked UniGov credential provenance and requires a separate authenticated UniGov revocation decision. The remaining P2.4 blockers are KnowledgeProposalManager lifecycle linkage and cryptographic UniGov binding for project-sharing consent and contribution approvals.
 - Consequently, APPROVED_AGGREGATE projections remain restricted to sanitized, threshold-approved GlobalIntelligence records and are not an authorization boundary for sensitive cross-project operations.
 - The Benchmark Lab plan is published. BL-M0 contracts, BL-M1 metrics and BL-M2 synthetic-only deterministic runner are implemented; real datasets and aggregate evaluation remain gated by P2.4 and dataset-governance controls.
 
@@ -569,7 +569,7 @@ The CI workflow has been adjusted to preserve the package-wide critical Ruff gat
 | P2.1 graph contracts | IMPLEMENTED | Contract and validation regression tests exist. |
 | P2.2 read-only projection builder | IMPLEMENTED | GLOBAL and PROJECT read-only builders, temporal filters, deterministic identity, bounded output. |
 | P2.3 snapshot lifecycle | IMPLEMENTED | Atomic publish, digest validation, idempotence, scope-confined retention. |
-| P2.4 aggregate governance | PARTIAL / SECURITY BLOCKED | Approval/revocation ledger implemented; trusted principal binding, cryptographic signatures and real UPIS lifecycle integration remain open. |
+| P2.4 aggregate governance | PARTIAL / SECURITY BLOCKED | Aggregate approval/revocation now consume verified UniGov credential records; UPIS proposal linkage and authenticated source-consent/contribution approval remain open. |
 | P3 benchmark lab | PARTIAL — BL-M0/M1/M2 IMPLEMENTED | Contracts, metric library and synthetic-only deterministic retrieval runner exist; current package CI evidence is 138/138 passing on commit `6b1071e`. No real dataset or model result is claimed. |
 | P4+ specialist models | NOT STARTED / GATED | No ML runtime or model adoption before baseline evidence. |
 
@@ -663,3 +663,24 @@ The first executable Benchmark Lab slice is now implemented under `src/unimemory
 - Compare status after synchronization: feature branch is 124 commits ahead and 0 behind master.
 - Master ref remains `d3a4336265fc184ebf5fbe41afea2f283e63acbe`; no commit was pushed to master.
 - CI for the merge commit is running; package status must be checked before treating the synchronized head as verified.
+
+ 
+### 12.9 P2.4 trusted UniGov integration — implementation checkpoint
+
+**Repository discovery correction:** the earlier P2.4 audit assumed the trusted human-principal subsystem was missing. That was inaccurate. The feature branch already contains `unigov.auth_provider`, `credential_issuer`, `credential_verifier`, `governance_approvals` and the interactive `operator_cli`. The audit was corrected in `UM_GIF_P2_4_TRUSTED_APPROVAL_SECURITY_AUDIT.md` v1.1.0. No second identity system is being introduced.
+
+**Implemented on the feature branch:**
+- `packages/unigov/src/unigov/aggregate_approvals.py`: creates exact-revision aggregate approval/revocation requests in the existing UniGov state DB and finalizes them only after the existing credential-backed decision flow has recorded `HUMAN_APPROVED`.
+- `GlobalIntelligenceLayer.approve_aggregate_projection(... governance_db_path, approval_request_id)`: validates UniGov operation type, operation ID, canonical scope, HUMAN_APPROVED state, credential ID/hash, key ID, authentication method, consumed nonce, expiry and revocation state before writing the aggregate approval record.
+- `GlobalIntelligenceLayer.revoke_aggregate_projection_approval(... governance_db_path, revocation_request_id)`: requires a separate verified UniGov revocation approval.
+- `verify_aggregate_projection_approval` and `ApprovedAggregateProjectionBuilder` now require and validate the UniGov governance DB reference before producing an approved aggregate projection.
+- The aggregate ledger records the originating UniGov request, operation ID, credential digest and key ID; legacy actor-string-only method calls no longer satisfy the API.
+- Added root integration tests that use actual Ed25519 principal/issuer credentials and cover approval, projection, tampered principal provenance and authenticated revocation.
+- Added package tests for the fail-closed UniGov record contract and old aggregate schema.
+
+**Still open / do not overstate:**
+- Full `KnowledgeProposalManager` proposal lifecycle linkage and atomic reconciliation.
+- UniGov credential binding for `authorize_project_sharing` and `approve_and_aggregate`; those upstream GlobalIntelligence actions still use actor labels and can affect source eligibility.
+- Same-UID process compromise and external protected key custody remain host-level risks.
+
+**CI:** run `50378122964` was triggered on implementation commit `ca117758e44f10a2a20301a0c3194c03db831faa`; its package and monorepo jobs were still running when the audit checkpoint was written. Do not mark this implementation verified until the exact current head has green package Ruff/pytest and the root integration tests pass. The previous synchronized baseline run `50373498719` had UniMemory package CI PASS (147 tests, 6.05s; critical Ruff PASS) and monorepo CI FAIL (8 failures, 467 passed, 6 skipped), with failures in Dialogue/MCP, UniExec sandbox, UniBus/UniWatch timeout, self-learning hygiene and UI Designer build-gate areas.
