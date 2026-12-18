@@ -546,13 +546,13 @@ This section supersedes any earlier phase-status wording in this document where 
 ### 12.1 Verified repository state
 
 - Working branch: `feat/um-gif-01-repo-fit-readme`.
-- Latest inspected head before this addendum: `d12eb015257e3059eaad57eb1c9abc2df08625f9`.
+- Latest inspected implementation head before this addendum: `6b1071ed7255ced3fb54d3531513b5a4808efd87`.
 - The branch remains isolated; no merge or pull request is authorized.
 - P2.1 contracts, P2.2 read-only projection builder, and P2.3 snapshot store are implemented.
 - P2.4 aggregate approval ledger code exists, including revision binding, revocation, and append-only SQLite event rows. This is an implementation slice, not a trusted-principal security certification.
 - The aggregate approval actor identity is currently caller-supplied. Actor type strings are not cryptographic authentication, and approval ledger events are not cryptographically signed. The current ledger is not yet integrated into the actual UPIS proposal decision lifecycle.
 - Consequently, APPROVED_AGGREGATE projections remain restricted to sanitized, threshold-approved GlobalIntelligence records and are not an authorization boundary for sensitive cross-project operations.
-- The benchmark plan is a design artifact only until the P2.4 and dataset-governance prerequisites pass.
+- The Benchmark Lab plan is published. BL-M0 contracts, BL-M1 metrics and BL-M2 synthetic-only deterministic runner are implemented; real datasets and aggregate evaluation remain gated by P2.4 and dataset-governance controls.
 
 ### 12.2 Current CI evidence and correction
 
@@ -570,7 +570,7 @@ The CI workflow has been adjusted to preserve the package-wide critical Ruff gat
 | P2.2 read-only projection builder | IMPLEMENTED | GLOBAL and PROJECT read-only builders, temporal filters, deterministic identity, bounded output. |
 | P2.3 snapshot lifecycle | IMPLEMENTED | Atomic publish, digest validation, idempotence, scope-confined retention. |
 | P2.4 aggregate governance | PARTIAL / SECURITY BLOCKED | Approval/revocation ledger implemented; trusted principal binding, cryptographic signatures and real UPIS lifecycle integration remain open. |
-| P3 benchmark lab | PLAN FIRST | Plan is maintained separately; no benchmark result may be claimed before reproducible execution. |
+| P3 benchmark lab | PARTIAL — BL-M0/M1/M2 IMPLEMENTED | Contracts, metric library and synthetic-only deterministic retrieval runner exist; current package CI evidence is 138/138 passing on commit `6b1071e`. No real dataset or model result is claimed. |
 | P4+ specialist models | NOT STARTED / GATED | No ML runtime or model adoption before baseline evidence. |
 
 ### 12.4 Next execution sequence and acceptance gates
@@ -618,3 +618,24 @@ The CI workflow has been adjusted to preserve the package-wide critical Ruff gat
 - No automatic promotion of prediction candidates.
 - No Android/Poco F1 performance claims without device measurements.
 - No merge, PR, or master update without explicit user authorization.
+
+
+### 12.6 Benchmark implementation checkpoint — 2026-12-19
+
+The first executable Benchmark Lab slice is now implemented under `src/unimemory/graph_intelligence/benchmarks/`:
+
+- **BL-M0:** immutable dataset/split/run/query/result contracts, digest binding, split overlap checks, result accounting and latency-order validation.
+- **BL-M1:** Recall@K, Precision@K, MRR, nDCG@K, Hits@K and tie-safe AUPRC, with hand-calculated fixtures and explicit invalid-input semantics.
+- **BL-M2:** deterministic read-only retrieval runner. It binds the run to the dataset, split, snapshot, scope and adapter identity; accepts only synthetic datasets in one explicit PROJECT scope; rejects aggregate/global scope; records failed queries without copying exception text into results; emits macro metrics and latency percentiles.
+- No authoritative database handle is passed to the adapter. The runner does not write memory or promote predictions.
+- The runner is intentionally synchronous and does not yet claim worker isolation, hard timeouts or memory enforcement. Those remain future BL-M2 hardening requirements before untrusted/optional model execution.
+
+**CI evidence:** run `50371843903`, head `6b1071ed7255ced3fb54d3531513b5a4808efd87`: package-wide critical Ruff gate passed and UniMemory pytest reported **138 passed in 7.16s**. The monorepo job was still running at the time this update was prepared; no monorepo success is claimed.
+
+**Next execution order:**
+1. Add runner adversarial tests for duplicate adapter outputs, all-query failure, and split/dataset tampering.
+2. Implement BL-M2 atomic result artifact publication and reload validation.
+3. Keep dataset loading synthetic-only until privacy/consent and split governance are implemented.
+4. Continue P2.4 trusted principal integration design; do not enable aggregate dataset access.
+5. Revisit P1 scope-aware retrieval/cache isolation before any production graph engine.
+
