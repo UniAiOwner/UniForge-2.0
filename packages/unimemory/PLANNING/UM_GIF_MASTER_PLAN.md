@@ -741,3 +741,18 @@ Run `50384257920` (head `01f3455f3ef86d4100c3ae4a26198cb1baf54cc2`):
 Added `NeighborhoodQueryResult` and `SemanticGraphManager.get_typed_local_neighborhood_result(...)`. The new contract returns immutable typed facts, database identity, valid/transaction-time selectors, requested limits, `complete`, `truncated` and explicit `max_edges` / `max_hops` reasons. The existing `get_typed_local_neighborhood(...)` remains a compatibility wrapper.
 
 New tests cover edge truncation, hop truncation, complete/empty neighborhoods and compatibility behavior. CI for this exact implementation is pending. P1 remains partial because project scope is still implicit in the supplied SQLite connection and a registry-backed scope-bound retrieval factory is not yet enforced.
+
+
+### 12.15 P1 registry-bound retrieval factory — implementation checkpoint
+
+Added `ProjectRegistry.open_project_semantic_manager(project_id)`, a context-managed factory that:
+- resolves the registered project's exact `intelligence.db` path;
+- opens the project engine through `ProjectRegistry`;
+- yields a `SemanticGraphManager` carrying `project_scope` and `expected_database_path`;
+- checks the actual SQLite main database path on each manager connection access;
+- rejects a foreign connection or a registry record whose path escapes the expected project database path;
+- closes the engine when the context exits.
+
+`NeighborhoodQueryResult` now carries the optional project scope.
+
+**Remaining P1 work:** migrate production retrieval call sites to the registry factory, retain generic raw-connection construction only for low-level/test contexts, add alias/database-replacement/WAL-checkpoint adversarial tests and complete exact-head CI. The generic manager constructor still permits an unscoped connection by design, so P1 is not complete.
