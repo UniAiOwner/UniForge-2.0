@@ -1,4 +1,4 @@
-# UniForge Pillar Qualification Gates (9.8/10 Standard)
+# UniForge Pillar Qualification Gates (10/10 Standard)
 
 **Status:** LOCKED CONSTITUTIONAL STANDARD
 **Scope:** All 11 current pillars and every future (`11 + N`) pillar in the UniForge Sovereign Monorepo.
@@ -41,15 +41,24 @@ A capability qualifies as a UniForge Pillar **only** if it passes all 7 gates:
 
 ---
 
-## 3. Minimum Justification Threshold
+## 3. Incubation -> Promotion Gate (Rule of Three)
 
-Do **not** create a new pillar for small utilities or thin wrappers:
-- Must own **distinct persistent state / lifecycle** OR serve **2+ independent consumers** across the monorepo.
-- No 100-line helper packages: small shared helpers belong in an existing pillar (e.g., `univerify`, `unigov`) or `src/uniforge/` until they reach standalone domain complexity.
+New capabilities **MUST NOT** be promoted to `packages/<pillar>/` prematurely:
+1. Incubate inside `src/uniforge/` or an existing pillar while the domain boundary is still evolving.
+2. Graduate to a standalone `packages/<pillar>/` package only after being proven across **>= 2 real workflows or projects** with a stable, typed public contract.
 
 ---
 
-## 4. Sunset / Merge-Back Rule
+## 4. Automated Size, Coupling & Blast-Radius Thresholds
+
+1. **Minimum Size & Surface**: Non-test Python source inside `packages/<pillar>/src/` must be **>= 150 LOC** and export **>= 2 public symbols** (classes or functions). No 100-line helper packages.
+2. **Maximum Cross-Pillar Coupling**: A single pillar's non-test source may import from **<= 4 other `packages/*` pillars** (`unigov`, `unimemory`, etc.). Higher fan-out belongs in `src/uniforge/` orchestration, not inside a pillar.
+3. **Failure-Blast-Radius Isolation**: Failure or unavailability of one pillar must never crash unrelated callers without graceful fallback (enforced via dependency injection, optional runtime probes, and fail-closed contracts).
+4. **Minimum Justification Threshold**: Must own **distinct persistent state / lifecycle** OR serve **2+ independent consumers** across the monorepo.
+
+---
+
+## 5. Sunset / Merge-Back Rule
 
 When a pillar is superseded, redundant, or falls below the justification threshold:
 1. Mark the package `DEPRECATED` in its `README.md` and `pyproject.toml` with a target removal version.
