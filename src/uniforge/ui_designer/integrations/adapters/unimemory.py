@@ -15,7 +15,10 @@ from uniforge.ui_designer.integrations.errors import IntegrationErrorCode
 
 
 class UniMemoryAdapter(BasePillarAdapter):
-    """Connects strictly via unimemory.engine.get_engine(), blocking unapproved/draft writes."""
+    """Connects to global memory or an explicitly registry-bound project database."""
+
+    def __init__(self, project_registry: Any | None = None) -> None:
+        self.project_registry = project_registry
 
     pillar_id = "unimemory"
     adapter_id = "unimemory-knowledge-adapter"
@@ -42,20 +45,45 @@ class UniMemoryAdapter(BasePillarAdapter):
         except (ImportError, OSError, RuntimeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"UniMemory unavailable: {exc}")
 
+        scope_value = request.payload.get("project_scope")
+        scope = str(scope_value).strip() if scope_value is not None else ""
+        if scope and self.project_registry is None:
+            return self._error(
+                request,
+                IntegrationErrorCode.POLICY_REJECTED,
+                "Project-scoped UniMemory access requires an explicitly configured ProjectRegistry.",
+            )
+        if scope_value is not None and not scope:
+            return self._error(
+                request,
+                IntegrationErrorCode.CONTRACT_INVALID,
+                "project_scope must be a non-empty registered project identifier.",
+            )
+
+        def open_target():
+            return (
+                self.project_registry.open_project_engine(scope)
+                if scope
+                else get_engine()
+            )
+
         if request.operation == "recall":
             query = str(request.payload.get("query", "")).strip()
             if not query:
                 return self._error(request, IntegrationErrorCode.CONTRACT_INVALID, "query is required")
             top_k = int(request.payload.get("top_k", 5))
-            scope = request.payload.get("project_scope")
-            engine = get_engine()
-            res = engine.recall(query, project_scope=scope, top_k=top_k)
-            items = getattr(res, "items", None) or getattr(res, "facts", None) or []
-            return self._ok(
-                request,
-                result={"query": query, "hit_count": len(items)},
-                evidence_refs=[f"unimemory:recall:{len(items)}"],
-            )
+            engine = open_target()
+            try:
+                res = engine.recall(query, project_scope=scope or None, top_k=top_k)
+                items = getattr(res, "items", None) or getattr(res, "facts", None) or []
+                return self._ok(
+                    request,
+                    result={"query": query, "hit_count": len(items)},
+                    evidence_refs=[f"unimemory:recall:{len(items)}"],
+                )
+            finally:
+                if scope:
+                    engine.close()
 
         # submit_approved_knowledge — strict approval + provenance gate
         approval_status = str(request.policy_context.get("approval_status", "PENDING")).upper()
@@ -83,11 +111,20 @@ class UniMemoryAdapter(BasePillarAdapter):
                 "subject, predicate, and target_object are required.",
             )
 
-        engine = get_engine()
-        stored: Dict[str, Any] = engine.store_fact(subject, predicate, target_obj, confidence=float(request.payload.get("confidence", 1.0)))
-        return self._ok(
-            request,
-            result={"stored": stored, "provenance": prov_source},
-            result_ref=f"unimemory:fact:{subject}",
-            evidence_refs=[f"unimemory:fact:{subject}"],
-        )
+        engine = open_target()
+        try:
+            stored: Dict[str, Any] = engine.store_fact(
+                subject,
+                predicate,
+                target_obj,
+                confidence=float(request.payload.get("confidence", 1.0)),
+            )
+            return self._ok(
+                request,
+                result={"stored": stored, "provenance": prov_source},
+                result_ref=f"unimemory:fact:{subject}",
+                evidence_refs=[f"unimemory:fact:{subject}"],
+            )
+        finally:
+            if scope:
+                engine.close()
