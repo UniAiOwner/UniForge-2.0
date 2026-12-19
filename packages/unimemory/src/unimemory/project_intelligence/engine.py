@@ -92,6 +92,22 @@ class ProjectIntelligenceEngine:
             return self._conn
         return get_db_connection()
 
+    def _new_reconciler(self, conn: sqlite3.Connection | None = None) -> KnowledgeReconciler:
+        return KnowledgeReconciler(
+            conn if conn is not None else self._get_conn(),
+            project_scope=self.project_scope,
+            expected_database_path=self.expected_database_path,
+        )
+
+    def _new_proposal_manager(self):
+        from unimemory.project_intelligence.proposals import KnowledgeProposalManager
+
+        return KnowledgeProposalManager(
+            self._get_conn(),
+            project_scope=self.project_scope,
+            expected_database_path=self.expected_database_path,
+        )
+
     def sync_project_knowledge(
         self,
         project_path: Path | str,
@@ -110,11 +126,7 @@ class ProjectIntelligenceEngine:
             raise ValueError(f"Project root does not exist or is not a directory: {project_path}")
 
         conn = self._get_conn()
-        reconciler = KnowledgeReconciler(
-            conn,
-            project_scope=self.project_scope,
-            expected_database_path=self.expected_database_path,
-        )
+        reconciler = self._new_reconciler(conn)
         run_id = f"run-{uuid.uuid4().hex[:12]}"
         now = datetime.now(UTC).isoformat()
 
