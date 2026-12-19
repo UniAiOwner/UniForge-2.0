@@ -1972,3 +1972,23 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-20 — UM-GIF-01 Offline P0–P9 Completion & 11-Pillar Certification
+
+### 🚀 Major Achievements:
+- **11-Pillar Extraction & Qualification Gates (`1e3112b`)**: Extracted `packages/ui_designer` (#10) and `packages/unireview` (#11) with backward-compatibility shims, `PLANNING/PILLAR_QUALIFICATION_GATES.md`, `tests/test_pillar_gates.py`, and dynamic `packages/*` CI matrix.
+- **P2.4 UPIS Lifecycle Linkage & Ed25519 Approval Binding (`e7d7164`)**: Bound `KnowledgeProposalManager.approve_with_unigov` to verified UniGov Ed25519 `HUMAN_APPROVED` records and preserved `lifecycle_status` / `source_version` in graph projections.
+- **P3 Engine Contracts, Registry & Isolated Worker Runtime (`3bbb881`)**: Implemented `DeterministicGraphEngine` and `IsolatedWorkerManager` (`python -I` stdio JSON-RPC, `RLIMIT_AS`/`RLIMIT_CPU`, timeout kill + deterministic fallback).
+- **P4–P6 Benchmarks & Multi-Modal Intelligence (`23ee8ba`, `a1f70c3`, `3c0969f`)**: Implemented anti-leakage link-prediction dataset & 5 deterministic baselines (`CommonNeighbors` `MRR=0.4325`), temporal event reconstruction & `TemporalRuleReasoner` (`MRR=1.0`), Node (`NeighborhoodNodeBaseline` `macro_f1=1.0`), and Document (`LightRAGPatternRetriever` `recall@3=1.0`, `traceability=1.0`), with optional `PyKEEN`/`NeoGFM`/`TGN`/`GraphPFN` honestly gated as `ENGINE_UNAVAILABLE`.
+- **P7–P9 Router, Fusion, Shadow Promotion & Certification (`6a3d375`, `cb41886`, P9)**: Implemented `IntelligenceRouter`, `fuse_engine_results`, zero-write `ShadowPredictionStore`, `GovernedPromotionPipeline` (Ed25519 promotion + rollback token), and 10-category `certify_engine_for_task_tier`.
+
+### 🧪 Verification:
+- `python3 -m ruff check --select E9,F63,F7,F82 src/ packages/ tests/` — **All checks passed!**
+- `PYTHONPATH=packages/unimemory/src:packages/unigov/src python3 -m pytest packages/unimemory/tests -q` — **209 passed**
+- `tests/test_pillar_gates.py` — **3 passed** (11/11 pillars pass structure, Gate 3 zero-`uniforge`-imports, Gate 7 CI discovery)
+
+### 📌 Current State:
+- Offline branch `feat/um-gif-01-repo-fit-readme` in `UniForge-2.0-offline`: T0/T1 deterministic engines `CERTIFIED_OFFLINE`; T2 ML engines (`PyKEEN`, `NeoGFM`, `TGN`, `GraphPFN`) honestly `GATED / ENGINE_UNAVAILABLE`.
+
+---
+*Signed by: Shoeb Ahmad*

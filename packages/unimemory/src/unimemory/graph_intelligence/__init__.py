@@ -59,6 +59,17 @@ from unimemory.graph_intelligence.temporal import (
     reconstruct_historical_graph,
     run_temporal_comparison,
 )
+from unimemory.graph_intelligence.certification import (
+    POCO_F1_MAX_RAM_MB,
+    CategoryGateResult,
+    CertificationCategory,
+    CertificationVerdict,
+    EngineCertificationReport,
+    EngineTaskTierCertRequest,
+    ReleaseCertificationSummary,
+    build_release_certification_summary,
+    certify_engine_for_task_tier,
+)
 
 from unimemory.graph_intelligence.contracts import (
     GRAPH_SCHEMA_VERSION,
@@ -130,6 +141,15 @@ __all__ = [
     "GraphProjection",
     "GraphProjectionSpec",
     "GraphSnapshotManifest",
+    "POCO_F1_MAX_RAM_MB",
+    "CategoryGateResult",
+    "CertificationCategory",
+    "CertificationVerdict",
+    "EngineCertificationReport",
+    "EngineTaskTierCertRequest",
+    "ReleaseCertificationSummary",
+    "build_release_certification_summary",
+    "certify_engine_for_task_tier",
     "ProjectionScope",
     "ScopeKind",
     "SnapshotStatus",
