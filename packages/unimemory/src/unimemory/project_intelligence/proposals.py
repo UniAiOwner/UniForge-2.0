@@ -89,10 +89,20 @@ def _confine_relative_path(project_root: Path, relative_path: str) -> Path:
 class KnowledgeProposalManager:
     """Manages UPIS Phase 3 proposal staging, validation, governance, and atomic integration."""
 
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        project_scope: str | None = None,
+        expected_database_path: Path | str | None = None,
+    ) -> None:
         self.conn = conn
         self.comparator = PlanComparator(conn)
-        self.semantic = SemanticGraphManager(conn)
+        self.semantic = SemanticGraphManager(
+            conn,
+            project_scope=project_scope,
+            expected_database_path=expected_database_path,
+        )
 
     def _record_transition(
         self,
