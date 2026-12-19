@@ -88,8 +88,17 @@ class UniGovReadOnlyAdapter:
         intelligence_conn: sqlite3.Connection,
         project_root: Path | str,
         project_scope: str,
+        expected_database_path: Path | str | None = None,
     ) -> dict[str, Any]:
         """Extract UniGov governance snapshot read-only and ingest into UM-PIE."""
+        if expected_database_path is not None:
+            rows = intelligence_conn.execute("PRAGMA database_list").fetchall()
+            actual = next((str(row[2]) for row in rows if str(row[1]) == "main"), "")
+            expected = Path(expected_database_path).resolve()
+            if not actual or Path(actual).resolve() != expected:
+                raise PermissionError(
+                    f"UniGov intelligence connection for scope '{project_scope}' is bound to a different database"
+                )
         snapshot = self.read_unigov_snapshot(project_root)
         items: list[ExtractedKnowledge] = []
         relations: list[ExtractedRelation] = []
@@ -185,7 +194,11 @@ class UniGovReadOnlyAdapter:
         sid = f"src-{hashlib.sha256(f'{project_scope}|.unigov/state.db'.encode()).hexdigest()[:16]}"
         now = datetime.now(UTC).isoformat()
 
-        reconciler = KnowledgeReconciler(intelligence_conn)
+        reconciler = KnowledgeReconciler(
+            intelligence_conn,
+            project_scope=project_scope,
+            expected_database_path=expected_database_path,
+        )
         with db_transaction(intelligence_conn, immediate=True):
             existing = intelligence_conn.execute(
                 "SELECT content_hash FROM project_sources WHERE source_id = ?",
