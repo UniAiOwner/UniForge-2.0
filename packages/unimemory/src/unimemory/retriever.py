@@ -12,6 +12,7 @@ import json
 import re
 import sqlite3
 import time
+from pathlib import Path
 from typing import Any
 
 from unimemory.codebase_vfs import CodebaseVFSManager
@@ -40,7 +41,7 @@ class UnifiedRetriever:
         db_conn: sqlite3.Connection | None = None,
         *,
         project_scope: str | None = None,
-        expected_database_path: str | None = None,
+        expected_database_path: Path | str | None = None,
     ):
         self._conn = db_conn or get_db_connection()
         self.working_mgr = WorkingMemoryManager(self._conn)
