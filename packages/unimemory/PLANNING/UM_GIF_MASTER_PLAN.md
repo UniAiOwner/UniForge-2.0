@@ -816,3 +816,22 @@ A deeper audit found that old actor-label-only consent and contribution rows cou
 **Verification state:** Code and test are committed. The earlier workflow `50477584734` still reports UniMemory package success and monorepo job in progress at the last poll. A workflow run for the latest adapter commits has not yet appeared in the commit-run lookup. No pass claim is made for the new integration test.
 
 **P1 status remains OPEN.** This closes one identified production integration gap, not the complete cross-repository call-site audit. Remaining work includes auditing all other UniMemory entry points and project-scope consumers, validating scope semantics and call-site migration, and completing the adversarial P1 exit-gate review.
+
+
+### 12.19 P1 UniExec composition bridge scope-routing checkpoint — 2026-12-19
+
+**Additional production bypass found:** src/uniforge/composition.py wired UniExec memory RPC handlers directly to unimemory.engine.get_engine() for recall, fact writes, beacon reads and drift checks. This bypass remained even after the UI Designer adapter was made registry-aware. In addition, packages/uniexec/src/uniexec/adapters.py dropped project_scope from memory.store_fact arguments, and its prelude helpers did not expose scope for fact writes or beacon operations.
+
+**Changes committed on the feature branch:**
+- Composition memory handlers now accept an explicitly injected UPIS ProjectRegistry.
+- Requests with project_scope are routed through ProjectRegistry.open_project_engine() for recall, approved fact writes, beacon reads and drift checks; the scoped engine is closed after each operation.
+- Scoped requests fail closed if the scope is empty/invalid or if no registry was injected. They never fall back to the process-global engine.
+- Unscoped legacy calls retain the existing global-engine behavior.
+- UniExec now preserves project_scope through the memory.store_fact handler payload and exposes optional project_scope in the memory_store_fact, get_beacon and check_drift prelude helpers.
+- Added composition tests for missing-registry rejection, empty-scope rejection and physical isolation between two registered project databases.
+
+**Known remaining review boundary:** the project-intelligence event adapters are connection-injected and inherit their database boundary from the caller; their composition sites still require call-site review to ensure the supplied connection originates from ProjectRegistry.open_project_engine(). Global CLI/singleton commands remain intentionally global unless explicitly invoked through project-aware CLI commands.
+
+**Verification:** commits 3fe9418, 681ecb3, dc2ec6f and acc53ee are on feat/um-gif-01-repo-fit-readme. GitHub Actions run 50478143754 was queued for head acc53ee907a0e49df19f418b2c3bcbda07ae27c1 at checkpoint time. No test pass is claimed until the exact-head run completes.
+
+**P1 remains PARTIAL / OPEN.** No NeoGFM/PyKEEN runtime or P2.4 advancement is authorized by this checkpoint.
