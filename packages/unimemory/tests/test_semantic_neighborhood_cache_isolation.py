@@ -131,3 +131,55 @@ def test_registry_scoped_semantic_manager_rejects_foreign_database(tmp_path: Pat
                 manager.get_local_neighborhood(["ScopedSeed"])
     finally:
         wrong_conn.close()
+
+
+
+def test_registry_open_project_engine_binds_all_semantic_retrieval_managers(
+    tmp_path: Path,
+) -> None:
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    registry = ProjectRegistry(tmp_path / "storage")
+    project_root = tmp_path / "project-root"
+    project_root.mkdir()
+    registry.register_project("project-a", project_root)
+
+    wrong_conn = init_db(tmp_path / "foreign-engine.db")
+    engine = registry.open_project_engine("project-a")
+    try:
+        expected_path = registry.get_project_db_path("project-a").resolve()
+        assert engine.semantic.project_scope == "project-a"
+        assert engine.semantic._expected_database_path == expected_path
+        assert engine.retriever.semantic_mgr.project_scope == "project-a"
+        assert engine.retriever.semantic_mgr._expected_database_path == expected_path
+
+        engine.semantic.add_fact("ScopedSeed", "LINKS_TO", "ProjectAOnly")
+        assert engine.semantic.get_local_neighborhood(["ScopedSeed"]) == [
+            ("ScopedSeed", "ProjectAOnly", 1.0)
+        ]
+
+        engine.semantic._conn = wrong_conn
+        with pytest.raises(PermissionError, match="bound to a different database"):
+            engine.semantic.get_local_neighborhood(["ScopedSeed"])
+
+        engine.retriever.semantic_mgr._conn = wrong_conn
+        with pytest.raises(PermissionError, match="bound to a different database"):
+            engine.retriever.semantic_mgr.get_local_neighborhood(["ScopedSeed"])
+    finally:
+        engine.close()
+        wrong_conn.close()
+
+
+def test_project_scoped_engine_rejects_mismatched_expected_database_path(
+    tmp_path: Path,
+) -> None:
+    from unimemory.engine import UniMemoryEngine
+
+    actual_path = tmp_path / "project-a.db"
+    wrong_path = tmp_path / "project-b.db"
+    with pytest.raises(ValueError, match="must use its expected database path"):
+        UniMemoryEngine(
+            db_path=actual_path,
+            project_scope="project-a",
+            expected_database_path=wrong_path,
+        )
