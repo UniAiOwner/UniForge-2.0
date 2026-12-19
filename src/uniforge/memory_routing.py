@@ -43,4 +43,10 @@ def open_project_memory_engine(
             raise PermissionError(
                 f"Project '{project_id}' is registered to '{registered_root}', not '{root}'"
             )
-    return registry.open_project_engine(project_id)
+    engine = registry.open_project_engine(project_id)
+    if getattr(engine, "project_root", None) != root:
+        engine.close()
+        raise PermissionError(
+            f"Project '{project_id}' registry binding changed while opening its engine"
+        )
+    return engine
