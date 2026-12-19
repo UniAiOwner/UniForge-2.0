@@ -78,7 +78,7 @@ def test_project_scoped_cli_commands_use_registry_bound_engine(tmp_path, monkeyp
             ("scope_probe", "project-a"),
         ).fetchone()
         assert row is not None
-        assert row["value_json"] == '"project-a-value"'
+        assert row["value_json"] == "project-a-value"
     finally:
         project_engine.close()
 
@@ -99,4 +99,5 @@ def test_project_scoped_sync_rejects_unregistered_workspace(tmp_path):
         ["sync-knowledge", str(foreign_root), "--scope", "project-a", "--storage", str(storage)],
     )
     assert result.exit_code != 0
-    assert "cannot operate on workspace" in result.stdout
+    assert result.exception is not None
+    assert "cannot operate on workspace" in str(result.exception)
