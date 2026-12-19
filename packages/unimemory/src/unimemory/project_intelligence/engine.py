@@ -88,9 +88,21 @@ class ProjectIntelligenceEngine:
             raise ValueError("project-scoped ProjectIntelligenceEngine requires an expected database path")
 
     def _get_conn(self) -> sqlite3.Connection:
-        if self._conn is not None:
-            return self._conn
-        return get_db_connection()
+        conn = (
+            self._conn
+            if self._conn is not None
+            else get_db_connection(self.expected_database_path)
+            if self.expected_database_path is not None
+            else get_db_connection()
+        )
+        if self.expected_database_path is not None:
+            row = conn.execute("PRAGMA database_list").fetchone()
+            actual_path = str(row[2]) if row and row[2] else ""
+            if not actual_path or Path(actual_path).resolve() != self.expected_database_path:
+                raise PermissionError(
+                    f"ProjectIntelligenceEngine scope '{self.project_scope}' is bound to a different database"
+                )
+        return conn
 
     def _new_reconciler(self, conn: sqlite3.Connection | None = None) -> KnowledgeReconciler:
         return KnowledgeReconciler(
