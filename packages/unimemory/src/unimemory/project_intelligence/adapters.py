@@ -54,6 +54,13 @@ def _validate_adapter_binding(
     return scope, expected_path
 
 
+def _assert_project_id(project_id: str, project_scope: str | None) -> None:
+    if project_scope is not None and project_id != project_scope:
+        raise PermissionError(
+            f"UPIS event project '{project_id}' does not match adapter scope '{project_scope}'"
+        )
+
+
 def _assert_event_scope(envelope: UpisEventEnvelope, project_scope: str | None) -> None:
     if project_scope is not None and envelope.project_id != project_scope:
         raise PermissionError(
@@ -103,6 +110,7 @@ class UniWatchAdapter:
         sequence_number: int | None = None,
     ) -> UpisEventEnvelope:
         """Build a signed UPIS event directly from a real `UniWatch` `FileWatchAuditResult`."""
+        _assert_project_id(project_id, self.project_scope)
         root = Path(project_root).resolve()
         rel = _confined_relpath(root, audit_result.file_path)
         fpath = root / rel
@@ -193,6 +201,7 @@ class UniVerifyAdapter:
         sequence_number: int | None = None,
     ) -> UpisEventEnvelope:
         """Build a signed UPIS event directly from `Gatekeeper.verify_code_with_evidence()`."""
+        _assert_project_id(project_id, self.project_scope)
         ver_id = str(getattr(gate_result, "verification_id", None) or "uv-unknown")
         decision_status = str(
             getattr(gate_result, "decision_status", None)
@@ -283,6 +292,7 @@ class UniExecAdapter:
         sequence_number: int | None = None,
     ) -> UpisEventEnvelope:
         """Build a signed UPIS event directly from `UniExecEngine.execute()`."""
+        _assert_project_id(project_id, self.project_scope)
         status_str = str(getattr(execution_result.status, "value", execution_result.status)).upper()
         evt_map = {
             "SUCCESS": "exec.completed",
@@ -384,6 +394,7 @@ class UniBusAdapter:
 
     def publish_signed_envelope(self, envelope: UpisEventEnvelope, *, priority: str = "NORMAL") -> str:
         """Publish a signed UPIS event envelope onto UniBus without replacing UniBus transport."""
+        _assert_event_scope(envelope, self.project_scope)
         from unibus.models import EventPriority
 
         prio = getattr(EventPriority, priority.upper(), EventPriority.NORMAL)
