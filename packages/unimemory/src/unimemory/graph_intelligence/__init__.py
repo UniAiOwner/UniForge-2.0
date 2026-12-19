@@ -8,6 +8,13 @@ from unimemory.graph_intelligence.engines import (
     IsolatedWorkerManager,
     WorkerExecutionError,
 )
+from unimemory.graph_intelligence.temporal import (
+    GraphitiPatternAdapter,
+    TGNTemporalAdapter,
+    TemporalRuleReasoner,
+    reconstruct_historical_graph,
+    run_temporal_comparison,
+)
 
 from unimemory.graph_intelligence.contracts import (
     GRAPH_SCHEMA_VERSION,
@@ -34,8 +41,13 @@ __all__ = [
     "DeterministicGraphEngine",
     "EngineCapabilityRegistry",
     "GraphSnapshotStore",
+    "GraphitiPatternAdapter",
     "IsolatedWorkerManager",
+    "TGNTemporalAdapter",
+    "TemporalRuleReasoner",
     "WorkerExecutionError",
+    "reconstruct_historical_graph",
+    "run_temporal_comparison",
     "EvidenceReference",
     "GraphEdge",
     "GraphNode",
