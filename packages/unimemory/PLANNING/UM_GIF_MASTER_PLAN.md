@@ -771,3 +771,31 @@ A deeper audit found that old actor-label-only consent and contribution rows cou
 - Tests cover source-key revocation, legacy consent/pattern retirement, source approval scope, contribution-content integrity and aggregate approval gates.
 
 **Security qualification:** this closes the legacy source-eligibility bypass at the GlobalIntelligence query/projection boundary. It does not complete UPIS `KnowledgeProposalManager` lifecycle integration or atomic cross-database reconciliation. Exact-head CI is pending.
+
+
+### 12.17 P1 scope-propagation and multilingual hardening checkpoint — 2026-12-19
+
+**Production call-site inventory (UniMemory package):**
+- Reviewed all 43 Python source files under `packages/unimemory/src/unimemory/` for `SemanticGraphManager`, `UniMemoryEngine`, registry factories and project-intelligence construction paths.
+- Found two indirect project-scoped construction paths that were not inheriting registry authority: `KnowledgeReconciler` and `KnowledgeProposalManager`, both created by `ProjectIntelligenceEngine`.
+- `UniMemoryEngine` now passes its project scope and expected database path into `ProjectIntelligenceEngine`.
+- `ProjectIntelligenceEngine` now routes reconciler and proposal-manager creation through scope-aware factories. Both managers pass the scope/path binding into their internal `SemanticGraphManager`.
+- The project CLI already opens project engines through `ProjectRegistry`. Global singleton retrieval and the historical global-database migrator remain intentionally unscoped; low-level raw-connection construction remains available for tests and explicit global contexts.
+- Added regression coverage proving that proposal and reconciliation semantic managers reject a foreign database connection.
+
+**Registry path-boundary hardening:**
+- Reject symlinks at the projects root, project-directory and database-file boundaries.
+- Require the registered database to exist and resolve inside the projects root.
+- Added adversarial tests for symlinked project directories and symlinked database files.
+
+**P1 cache and multilingual slices:**
+- Added cache regressions for WAL checkpoint and database-file replacement.
+- Replaced ASCII-only query tokenization with NFKC-normalized Unicode token extraction that preserves combining marks and underscore identifiers.
+- Added Hindi/Devanagari, Arabic, mixed-script, case-fold deduplication, token-limit and direct Unicode61 FTS5 matching tests.
+
+**Verification:**
+- UniMemory package critical Ruff gate and full package pytest passed on run `50458456208`, exact head `6ce3dc1e74e0fc81c32516beb6f01fabe0ead832`.
+- The monorepo root job was still running when this checkpoint was prepared; no monorepo pass is claimed.
+- Earlier intermediate commits in this implementation sequence had expected transient CI failures while constructor signatures and call sites were being migrated. The latest package checkpoint is green.
+
+**Status discipline:** P1 remains PARTIAL / OPEN. The package-local construction paths above are now registry-bound, but a final cross-repository call-site review and complete P1 exit-gate audit are still required. Temporal PPR is not supported and must not be implied. No model runtime is unblocked by this checkpoint.
