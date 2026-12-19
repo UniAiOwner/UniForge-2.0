@@ -764,18 +764,26 @@ def audit_skill_hygiene(
 
     entries: List[Tuple[str, str, set[str], float]] = []
     broken_symlinks: List[str] = []
-    for skill_md in sorted(root.glob("*/SKILL.md")):
+    for skill_dir in sorted(root.iterdir()):
+        if skill_dir.is_symlink() and not skill_dir.exists():
+            broken_symlinks.append(skill_dir.name)
+            continue
+        if not skill_dir.is_dir():
+            continue
+        skill_md = skill_dir / "SKILL.md"
+        if skill_md.is_symlink() and not skill_md.exists():
+            broken_symlinks.append(skill_dir.name)
+            continue
         if not skill_md.exists():
-            broken_symlinks.append(skill_md.parent.name)
             continue
         try:
             text = skill_md.read_text(encoding="utf-8", errors="ignore")
             mtime = skill_md.stat().st_mtime
         except OSError:
-            broken_symlinks.append(skill_md.parent.name)
+            broken_symlinks.append(skill_dir.name)
             continue
         tokens = _tokenize_skill_text(text[:4000])
-        entries.append((skill_md.parent.name, text[:4000], tokens, mtime))
+        entries.append((skill_dir.name, text[:4000], tokens, mtime))
 
     duplicate_pairs: List[Dict[str, Any]] = []
     conflict_pairs: List[Dict[str, Any]] = []

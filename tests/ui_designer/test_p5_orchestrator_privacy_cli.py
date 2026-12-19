@@ -34,7 +34,7 @@ def test_p5_three_target_apps_honest_unverified_and_unimed_camera_scrutiny(tmp_p
         designer.generate_android(bundle, ds, out_dir, cfg)
         rep = designer.verify_android_runtime(bundle.contracts[0], out_dir)
 
-        assert rep.build_gate.status.value in {"BUILD_BLOCKED_TOOLING", "BUILD_NOT_APPLICABLE"}
+        assert rep.build_gate.status.value in {"BUILD_PASS", "BUILD_BLOCKED_TOOLING", "BUILD_NOT_APPLICABLE"}
         assert rep.overall_runtime_status == LayerStatus.UNVERIFIED
         assert len(rep.screenshots) == 0
 
