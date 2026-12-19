@@ -229,3 +229,41 @@ def test_p6_cli_integrations_and_workflow_commands(tmp_path: Path) -> None:
     res_stat = runner.invoke(ui_app, ["workflow", "status", "--workflow-id", wf_id, "--state-dir", str(state_dir), "--json"])
     assert res_stat.exit_code == 0, res_stat.output
     assert json.loads(res_stat.output)["overall_status"] == "PASS"
+
+
+def test_unimemory_adapter_requires_registry_for_project_scope(tmp_path: Path) -> None:
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    from uniforge.ui_designer.integrations.adapters.unimemory import UniMemoryAdapter
+
+    request = IntegrationRequest(
+        request_id="req-memory-scope",
+        correlation_id="corr-memory-scope",
+        target_pillar="unimemory",
+        operation="submit_approved_knowledge",
+        payload={
+            "project_scope": "project-a",
+            "subject": "ScopedSubject",
+            "predicate": "RELATES_TO",
+            "target_object": "ScopedObject",
+        },
+        policy_context={"approval_status": "APPROVED"},
+        provenance={"source_ref": "test:approved-evidence"},
+    )
+
+    unbound = UniMemoryAdapter().invoke(request)
+    assert unbound.success is False
+    assert unbound.error_code == IntegrationErrorCode.POLICY_REJECTED
+
+    registry = ProjectRegistry(storage_root=tmp_path / "upis")
+    registry.register_project("project-a", tmp_path / "project-a")
+    adapter = UniMemoryAdapter(project_registry=registry)
+    stored = adapter.invoke(request)
+    assert stored.success is True
+
+    project_engine = registry.open_project_engine("project-a")
+    try:
+        facts = project_engine.semantic.get_local_neighborhood(["ScopedSubject"])
+        assert facts == [("ScopedSubject", "ScopedObject", 1.0)]
+    finally:
+        project_engine.close()
