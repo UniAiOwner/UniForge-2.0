@@ -180,37 +180,39 @@ class ProjectRegistry:
             ).fetchall()
             return [dict(r) for r in rows]
 
-    def open_project_engine(self, project_id: str) -> UniMemoryEngine:
-        """Open a UniMemoryEngine strictly bound to the registered project's isolated DB."""
-        record = self.get_project(project_id)
-        if not record:
-            raise KeyError(f"Project '{project_id}' is not registered in {self.registry_db_path}")
-        from unimemory.engine import UniMemoryEngine
-
-        return UniMemoryEngine(db_path=Path(record["intelligence_db_path"]), read_only=self.read_only)
-
-    @contextmanager
-    def open_project_semantic_manager(self, project_id: str) -> Iterator[Any]:
-        """Yield a SemanticGraphManager pinned to one registered project database path."""
+    def _resolve_registered_project_database(self, project_id: str) -> tuple[str, Path]:
+        """Resolve and verify the one database path authorized for a project."""
         pid = validate_project_id(project_id)
         record = self.get_project(pid)
         if not record:
             raise KeyError(f"Project '{pid}' is not registered in {self.registry_db_path}")
+
         expected_path = self.get_project_db_path(pid).resolve()
         registered_path = Path(record["intelligence_db_path"])
         if registered_path.is_symlink() or registered_path.resolve() != expected_path:
-            raise PermissionError(f"Registered database path for project '{pid}' is outside its isolated scope")
-
-        from unimemory.engine import UniMemoryEngine
-        from unimemory.semantic import SemanticGraphManager
-
-        engine = UniMemoryEngine(db_path=expected_path, read_only=self.read_only)
-        try:
-            yield SemanticGraphManager(
-                engine.conn,
-                project_scope=pid,
-                expected_database_path=expected_path,
+            raise PermissionError(
+                f"Registered database path for project '{pid}' is outside its isolated scope"
             )
+        return pid, expected_path
+
+    def open_project_engine(self, project_id: str) -> UniMemoryEngine:
+        """Open an engine whose semantic and hybrid retrieval managers are registry-bound."""
+        pid, expected_path = self._resolve_registered_project_database(project_id)
+        from unimemory.engine import UniMemoryEngine
+
+        return UniMemoryEngine(
+            db_path=expected_path,
+            read_only=self.read_only,
+            project_scope=pid,
+            expected_database_path=expected_path,
+        )
+
+    @contextmanager
+    def open_project_semantic_manager(self, project_id: str) -> Iterator[Any]:
+        """Yield the registry-bound semantic manager for one project database."""
+        engine = self.open_project_engine(project_id)
+        try:
+            yield engine.semantic
         finally:
             engine.close()
 
