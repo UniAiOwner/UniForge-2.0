@@ -126,3 +126,31 @@ def test_stale_file_detection(tmp_path: Path) -> None:
         assert "Main.kt" in stale["stale_files"]
     finally:
         eng.close()
+
+
+def test_project_scoped_evidence_rag_requires_registry(tmp_path: Path) -> None:
+    import pytest
+
+    with pytest.raises(PermissionError, match="explicitly configured ProjectRegistry"):
+        EvidenceIntelligenceEngine(project_scope="project-a")
+
+
+def test_project_scoped_evidence_rag_rejects_other_project_query(tmp_path: Path) -> None:
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    project_root = tmp_path / "project-a"
+    project_root.mkdir()
+    registry = ProjectRegistry(storage_root=tmp_path / ".uniforge")
+    registry.register_project("project-a", project_root)
+
+    engine = EvidenceIntelligenceEngine(
+        project_registry=registry,
+        project_scope="project-a",
+    )
+    try:
+        import pytest
+
+        with pytest.raises(PermissionError, match="does not match bound project"):
+            engine.query_intelligence("test", project_scope="project-b")
+    finally:
+        engine.close()
