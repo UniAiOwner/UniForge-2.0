@@ -862,3 +862,39 @@ A deeper audit found that old actor-label-only consent and contribution rows cou
 - The separate UniExec workflow at earlier head failed 5 trusted-runtime package metadata checks (185 passed, 21 skipped); this is not a scope-routing test failure but remains a red workflow and must be tracked separately.
 
 **Decision: P1 remains OPEN pending exact-head CI.** The connection-injection audit has a concrete production callsite and adapter boundary fix, but P1 cannot be closed until run 50478734178 completes successfully and any failures in the new regression tests are resolved. No P2.4 advancement and no NeoGFM/PyKEEN runtime benchmarking.
+
+
+### 12.21 P1 expanded consumer audit — project-aware global-engine bypasses — 2026-12-19
+
+**Second-pass repository-wide consumer audit expanded beyond direct UPIS adapters.** Additional project-aware consumers had been opening the process-global UniMemory engine while attaching a project label or workspace root. Those are now routed through the shared project registry helper or explicit registry injection:
+
+- src/uniforge/memory_routing.py adds open_project_memory_engine(): resolve one project root and ID, verify the registry record is bound to that exact root, and open the registered isolated DB. Missing projects fail closed unless the caller explicitly opts into registration.
+- src/uniforge/activator.py and src/uniforge/change_tracker.py now open a project-local .uniforge registry engine for project knowledge sync; no process-global engine fallback.
+- src/uniforge/task_engine.py routes Antigravity handoff recall through the target repository's registered project engine.
+- src/uniforge/repo_anatomy.py routes RAG sync through a project-bound engine and rejects caller-injected engines without a project scope and expected database path.
+- src/uniforge/evidence_rag.py supports explicit ProjectRegistry-bound operation; project-labelled indexing and querying reject the default process-global engine. UF-RAG CLI index/verify use the target repository registry; query with --project opens the registered project's database. Global status remains global and unscoped.
+- src/uniforge/skill_runtime.py uses a project-bound engine when workspace_root is provided; an explicitly supplied db_path remains a caller-directed database; the no-workspace platform experience ledger remains intentionally global.
+- packages/unigov/src/unigov/unified_invocation.py now loads Progressive Context retrieval from the invocation workspace's project registry, not UniMemoryEngine().
+- packages/unimemory/src/unimemory/cli.py routes recall --project through ProjectRegistry; no-project recall and other unscoped maintenance commands remain global by contract.
+
+**Previously reviewed routing remains in force**
+- UniForge UI Designer UniMemoryAdapter and UniExec composition handlers route explicit project_scope through injected ProjectRegistry and reject missing registry configuration.
+- UPIS UniWatch/UniVerify/UniExec/UniBus event adapters validate the injected connection's physical DB path, enforce bound event project IDs, and reject ambiguous multi-project adapters unless one explicit scope is selected.
+- The production soak observer explicitly passes its registry engine scope and database path.
+- UniGov source DB reads remain strictly read-only; its intelligence write connection is checked against the scoped project DB.
+
+**Intentionally global consumers / boundaries**
+- UniGov doctor checks the installation-wide UniMemory substrate health.
+- UniWatch sentinel's check_unibeacon_drift() reads the system-wide active mission beacon; its API carries no project scope and remains a global sentinel check.
+- UniMemory CLI commands without --project and UniForge memory bridges without project_scope are unscoped legacy/global operations. Explicit project scopes are never silently routed to these global paths.
+- Low-level migrator operations use an explicitly supplied target database connection; they are not singleton-engine lookups.
+
+**Regression coverage added:** project helper database binding, registry root mismatch, missing-registration fail-closed behavior, UPIS foreign event rejection, adapter DB mismatch, and Evidence RAG registry-required/project mismatch behavior.
+
+**Exact-head CI status**
+- Earlier exact head dfa22f7: UniMemory package passed.
+- Earlier exact head aeb2e5c: UniMemory package passed 175 tests and Ruff; full monorepo root suite failed 8 existing unrelated tests (Dialogue/AiForge, MCP BrokenPipe, UniExec sandbox, UniBus/UniWatch timeout, UniSkill hygiene, UI Designer P5 tooling).
+- Exact head de5b621: UniMemory package passed its Ruff gate and all 175 package tests; monorepo root suite was still running when last inspected.
+- Current code head at checkpoint: ba37c0d63da68d0eab59eecc31795de39989abd5. Exact-head Monorepo CI run 50479381348 is in progress; no pass is claimed.
+
+**Decision: P1 remains OPEN.** Scope routing has been extended across the newly identified project-aware consumers, but no closure until exact-head CI completes, all new regression tests pass, and the known unrelated monorepo failures are distinguished from any new regressions. P2.4 and NeoGFM/PyKEEN benchmarking remain blocked.
