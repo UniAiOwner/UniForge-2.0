@@ -799,3 +799,20 @@ A deeper audit found that old actor-label-only consent and contribution rows cou
 - Earlier intermediate commits in this implementation sequence had expected transient CI failures while constructor signatures and call sites were being migrated. The latest package checkpoint is green.
 
 **Status discipline:** P1 remains PARTIAL / OPEN. The package-local construction paths above are now registry-bound, but a final cross-repository call-site review and complete P1 exit-gate audit are still required. Temporal PPR is not supported and must not be implied. No model runtime is unblocked by this checkpoint.
+
+
+### 12.18 P1 cross-package integration scope-binding checkpoint — 2026-12-19
+
+**Finding:** The UniForge UI Designer integration adapter at `src/uniforge/ui_designer/integrations/adapters/unimemory.py` accepted a `project_scope` in recall requests but routed both recall and approved-knowledge writes through the process-global `get_engine()`. This did not use UPIS project database isolation and could route a project-labelled request to the global UniMemory database.
+
+**Changes committed on the feature branch:**
+- `UniMemoryAdapter` now accepts an explicitly injected `ProjectRegistry`.
+- Requests with a non-empty `project_scope` are routed through `ProjectRegistry.open_project_engine(project_id)`, and the scoped engine is closed after the operation.
+- Project-scoped requests fail closed when no registry is configured; there is no fallback to the global engine.
+- Unscoped legacy requests retain the global engine path.
+- `build_default_integration_registry(project_registry=...)` supports explicit registry injection without changing existing no-argument callers.
+- Added an integration regression test for fail-closed behavior and isolated project-database persistence.
+
+**Verification state:** Code and test are committed. The earlier workflow `50477584734` still reports UniMemory package success and monorepo job in progress at the last poll. A workflow run for the latest adapter commits has not yet appeared in the commit-run lookup. No pass claim is made for the new integration test.
+
+**P1 status remains OPEN.** This closes one identified production integration gap, not the complete cross-repository call-site audit. Remaining work includes auditing all other UniMemory entry points and project-scope consumers, validating scope semantics and call-site migration, and completing the adversarial P1 exit-gate review.
