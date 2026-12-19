@@ -438,3 +438,25 @@ def test_unigov_ingestion_rejects_foreign_intelligence_connection(tmp_path):
             )
     finally:
         conn.close()
+
+
+def test_registry_bound_engine_defaults_and_enforces_project_scope(tmp_path):
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    registry = ProjectRegistry(storage_root=tmp_path / ".uniforge")
+    registry.register_project("project-a", tmp_path / "project-a")
+    engine = registry.open_project_engine("project-a")
+    try:
+        engine.set_working("bound-key", {"ok": True})
+        row = engine.conn.execute(
+            "SELECT project_scope FROM working_context WHERE key = ?",
+            ("bound-key",),
+        ).fetchone()
+        assert row["project_scope"] == "project-a"
+        assert engine._resolve_project_scope(None) == "project-a"
+        with pytest.raises(PermissionError, match="cannot access project_scope"):
+            engine.recall("bound-key", project_scope="project-b")
+        with pytest.raises(PermissionError, match="cannot access project_scope"):
+            engine.get_project_state("project-b")
+    finally:
+        engine.close()
