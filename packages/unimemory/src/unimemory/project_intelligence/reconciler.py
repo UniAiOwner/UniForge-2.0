@@ -53,9 +53,19 @@ def _looks_contradictory(desc_a: str, desc_b: str) -> bool:
 class KnowledgeReconciler:
     """Reconciles extracted knowledge items and relations into SQLite + FTS5 + Semantic Graph."""
 
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        project_scope: str | None = None,
+        expected_database_path: str | None = None,
+    ):
         self.conn = conn
-        self.semantic = SemanticGraphManager(conn)
+        self.semantic = SemanticGraphManager(
+            conn,
+            project_scope=project_scope,
+            expected_database_path=expected_database_path,
+        )
 
     def reconcile_source_knowledge(
         self,
