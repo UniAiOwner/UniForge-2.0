@@ -219,7 +219,7 @@ class EvidenceIntelligenceEngine:
     def ingest_campaign_evidence(self, repo_root: Path, project_id: str | None = None) -> dict[str, Any]:
         """Ingest UF-REM-2026-01 reports and P12 real-device evaluation evidence."""
         abs_root = repo_root.resolve()
-        pid = project_id or abs_root.name
+        pid = self._resolve_project_id(project_id, abs_root.name)
         camp_dir = abs_root / "PLANNING" / "remediation_campaign"
         if not camp_dir.is_dir():
             return {"status": "SKIPPED", "reason": "No PLANNING/remediation_campaign"}
@@ -271,7 +271,7 @@ class EvidenceIntelligenceEngine:
     def ingest_wiring_graph(self, repo_root: Path, project_id: str | None = None) -> dict[str, Any]:
         """Ingest `.unigov/wiring_graph.json` vertical edges into UniMemory semantic graph."""
         abs_root = repo_root.resolve()
-        pid = project_id or abs_root.name
+        pid = self._resolve_project_id(project_id, abs_root.name)
         wg_path = abs_root / ".unigov" / "wiring_graph.json"
         if not wg_path.is_file():
             return {"status": "SKIPPED", "reason": "No .unigov/wiring_graph.json"}
@@ -314,7 +314,7 @@ class EvidenceIntelligenceEngine:
     def ingest_change_log(self, repo_root: Path, project_id: str | None = None) -> dict[str, Any]:
         """Ingest `.unigov/change_log.jsonl` commits & working-tree diffs into UniMemory."""
         abs_root = repo_root.resolve()
-        pid = project_id or abs_root.name
+        pid = self._resolve_project_id(project_id, abs_root.name)
         log_path = abs_root / ".unigov" / "change_log.jsonl"
         if not log_path.is_file():
             return {"status": "SKIPPED", "reason": "No .unigov/change_log.jsonl"}
@@ -356,7 +356,7 @@ class EvidenceIntelligenceEngine:
     def detect_stale_files(self, repo_root: Path, project_id: str | None = None) -> dict[str, Any]:
         """Detect files modified on disk whose SHA-256 differs from UniMemory `vfs_file_hashes`."""
         abs_root = repo_root.resolve()
-        pid = project_id or abs_root.name
+        pid = self._resolve_project_id(project_id, abs_root.name)
         self.engine.vfs._ensure_hash_table(self.engine.conn)
         rows = self.engine.conn.execute(
             "SELECT rel_path, sha256 FROM vfs_file_hashes WHERE project = ?",
@@ -376,7 +376,7 @@ class EvidenceIntelligenceEngine:
     def index_all(self, repo_root: Path, project_id: str | None = None) -> dict[str, Any]:
         """Run full idempotent UF-RAG-01 ingestion for a repository."""
         abs_root = repo_root.resolve()
-        pid = project_id or abs_root.name
+        pid = self._resolve_project_id(project_id, abs_root.name)
         return {
             "project_id": pid,
             "unigov": self.ingest_unigov_readonly(abs_root, pid),
