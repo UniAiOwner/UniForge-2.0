@@ -41,6 +41,7 @@ class UniMemoryEngine:
     ):
         env_db = os.environ.get("UNICORTEX_BRAIN_MEMORY_DB")
         self.db_path = Path(db_path) if db_path is not None else (Path(env_db) if env_db else BRAIN_MEMORY_DB)
+        self.project_scope = project_scope
         expected_path = (
             Path(expected_database_path).resolve()
             if expected_database_path is not None
@@ -75,6 +76,18 @@ class UniMemoryEngine:
         if not read_only:
             self.project_intelligence.recover_incomplete_runs()
 
+    def _resolve_project_scope(self, requested: str | None) -> str | None:
+        """Prevent a registry-bound engine from escaping its project namespace."""
+        if self.project_scope is None:
+            return requested
+        if requested is None or requested == "GLOBAL":
+            return self.project_scope
+        if requested != self.project_scope:
+            raise PermissionError(
+                f"UniMemory engine scope '{self.project_scope}' cannot access project_scope '{requested}'"
+            )
+        return self.project_scope
+
     def close(self) -> None:
         """Closes the underlying SQLite connection cleanly."""
         if getattr(self, "conn", None) is not None:
@@ -93,7 +106,11 @@ class UniMemoryEngine:
         top_k: int = 5
     ) -> MemoryRecallResult:
         """Sub-15ms multi-tier hybrid recall."""
-        return self.retriever.recall(query=query, project_scope=project_scope, top_k=top_k)
+        return self.retriever.recall(
+            query=query,
+            project_scope=self._resolve_project_scope(project_scope),
+            top_k=top_k,
+        )
 
     def store_fact(
         self,
@@ -134,7 +151,7 @@ class UniMemoryEngine:
         priority: int = 1
     ) -> dict[str, Any]:
         """Sets working memory context."""
-        item = self.working.set(key, value, project_scope, priority)
+        item = self.working.set(key, value, self._resolve_project_scope(project_scope) or project_scope, priority)
         return item.model_dump()
 
     def sync_project(self, project_path: Path, project_name: str | None = None) -> dict[str, Any]:
@@ -239,12 +256,12 @@ class UniMemoryEngine:
         """Synchronize project plans, ADRs, reports, and source files via UM-PIE."""
         return self.project_intelligence.sync_project_knowledge(
             project_path=project_path,
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             target_files=target_files,
         )
 
     def get_project_state(self, project_scope: str = "GLOBAL"):
-        return self.project_intelligence.get_project_state(project_scope=project_scope)
+        return self.project_intelligence.get_project_state(project_scope=self._resolve_project_scope(project_scope))
 
     def query_project_state_at(
         self,
@@ -253,7 +270,7 @@ class UniMemoryEngine:
         tx_at: str | None = None,
     ):
         return self.project_intelligence.query_state_at(
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             valid_at=valid_at,
             tx_at=tx_at,
         )
@@ -264,19 +281,19 @@ class UniMemoryEngine:
         relative_path: str | None = None,
     ):
         return self.project_intelligence.get_document_versions(
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             relative_path=relative_path,
         )
 
     def resolve_project_entity(self, project_scope: str, name: str, *, fuzzy_threshold: float = 0.72):
         return self.project_intelligence.resolve_entity_name(
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             name=name,
             fuzzy_threshold=fuzzy_threshold,
         )
 
     def list_entity_candidates(self, project_scope: str, status: str = "PENDING"):
-        return self.project_intelligence.list_entity_candidates(project_scope=project_scope, status=status)
+        return self.project_intelligence.list_entity_candidates(project_scope=self._resolve_project_scope(project_scope), status=status)
 
     def accept_entity_candidate(self, candidate_id: str):
         return self.project_intelligence.accept_entity_candidate(candidate_id)
@@ -285,7 +302,7 @@ class UniMemoryEngine:
         return self.project_intelligence.reject_entity_candidate(candidate_id)
 
     def sync_unigov_plan(self, project_root: Path | str, project_scope: str = "GLOBAL"):
-        return self.project_intelligence.sync_unigov_plan(project_root=project_root, project_scope=project_scope)
+        return self.project_intelligence.sync_unigov_plan(project_root=project_root, project_scope=self._resolve_project_scope(project_scope))
 
     def stage_knowledge_proposal(
         self,
@@ -298,7 +315,7 @@ class UniMemoryEngine:
         as_of_tx_at: str | None = None,
     ):
         return self.project_intelligence.stage_knowledge_proposal(
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             project_root=project_root,
             relative_path=relative_path,
             actor_id=actor_id,
@@ -318,7 +335,7 @@ class UniMemoryEngine:
     ):
         return self.project_intelligence.decide_knowledge_proposal(
             proposal_id=proposal_id,
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             decision=decision,
             actor_id=actor_id,
             actor_type=actor_type,
@@ -335,7 +352,7 @@ class UniMemoryEngine:
     ):
         return self.project_intelligence.reopen_deferred_proposal(
             proposal_id=proposal_id,
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             actor_id=actor_id,
             note=note,
         )
@@ -353,7 +370,7 @@ class UniMemoryEngine:
     ):
         return self.project_intelligence.integrate_knowledge_proposal(
             proposal_id=proposal_id,
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             project_root=project_root,
             expected_revision=expected_revision,
             expected_content_hash=expected_content_hash,
@@ -362,11 +379,11 @@ class UniMemoryEngine:
         )
 
     def get_knowledge_proposal(self, proposal_id: str, *, project_scope: str | None = None):
-        return self.project_intelligence.get_knowledge_proposal(proposal_id, project_scope=project_scope)
+        return self.project_intelligence.get_knowledge_proposal(proposal_id, project_scope=self._resolve_project_scope(project_scope))
 
     def list_knowledge_proposals(self, project_scope: str, *, lifecycle_status: str | None = None):
         return self.project_intelligence.list_knowledge_proposals(
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             lifecycle_status=lifecycle_status,
         )
 
@@ -383,7 +400,7 @@ class UniMemoryEngine:
     ):
         """Phase 4: Assemble structured, evidence-backed ProjectContext via 7 deterministic layers."""
         return self.project_intelligence.recall_project_context(
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             query=query,
             top_k=top_k,
             as_of_valid_at=as_of_valid_at,
@@ -395,7 +412,7 @@ class UniMemoryEngine:
     def explain_project_decision(self, project_scope: str, entity_name: str) -> dict[str, Any]:
         """Reconstruct decision & supersession timeline for an entity ('Why did X change?')."""
         return self.project_intelligence.explain_decision_history(
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             entity_name=entity_name,
         )
 
@@ -413,7 +430,7 @@ class UniMemoryEngine:
     ) -> Any:
         """Analyze deterministic direct/indirect change impact across 10 canonical UPIS dimensions."""
         return self.project_intelligence.analyze_change_impact(
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             input_type=input_type,
             input_reference=input_reference,
             raw_content=raw_content,
@@ -431,7 +448,7 @@ class UniMemoryEngine:
     ) -> Any:
         """Run a non-mutating DRY_RUN architecture compatibility simulation on a project snapshot."""
         return self.project_intelligence.simulate_architecture_change(
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             proposed_changes=proposed_changes,
         )
 
@@ -444,7 +461,7 @@ class UniMemoryEngine:
     ) -> Any:
         """Compute verifiable requirement -> architecture -> code -> test traceability report."""
         return self.project_intelligence.analyze_requirement_traceability(
-            project_scope=project_scope,
+            project_scope=self._resolve_project_scope(project_scope),
             project_root=project_root,
             stale_after_hours=stale_after_hours,
         )
@@ -535,7 +552,7 @@ class UniMemoryEngine:
         return counts
 
     def get_project_conflicts(self, project_scope: str = "GLOBAL", status: str = "OPEN"):
-        return self.project_intelligence.list_conflicts(project_scope=project_scope, status=status)
+        return self.project_intelligence.list_conflicts(project_scope=self._resolve_project_scope(project_scope), status=status)
 
     def resolve_project_conflict(self, conflict_id: str, resolved_by: str, resolution_note: str):
         return self.project_intelligence.resolve_conflict(conflict_id, resolved_by, resolution_note)
