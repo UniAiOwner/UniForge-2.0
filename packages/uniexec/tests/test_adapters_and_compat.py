@@ -124,3 +124,32 @@ def test_live_compat_engine_with_prelude_rpc_adapters() -> None:
     doc = compat.doctor()
     assert doc["is_healthy"] is True
     assert doc["sandbox_micro_execution"] is True
+
+
+def test_memory_store_fact_adapter_preserves_project_scope() -> None:
+    from uniexec.adapters import (
+        _default_memory_store_fact,
+        register_memory_action_handlers,
+    )
+
+    received: dict[str, object] = {}
+
+    def capture(args):
+        received.update(args)
+        return {"accepted": True}
+
+    register_memory_action_handlers(store_fact=capture)
+    try:
+        result = _default_memory_store_fact(
+            {
+                "subject": "ScopedSubject",
+                "predicate": "RELATES_TO",
+                "target_object": "ScopedObject",
+                "project_scope": "project-a",
+            }
+        )
+    finally:
+        register_memory_action_handlers()
+
+    assert result == {"accepted": True}
+    assert received["project_scope"] == "project-a"
