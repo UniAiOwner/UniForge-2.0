@@ -623,13 +623,7 @@ class ProjectIntelligenceEngine:
         as_of_valid_at: str | None = None,
         as_of_tx_at: str | None = None,
     ) -> dict[str, Any]:
-        from unimemory.project_intelligence.proposals import KnowledgeProposalManager
-
-        return KnowledgeProposalManager(
-            self._get_conn(),
-            project_scope=self.project_scope,
-            expected_database_path=self.expected_database_path,
-        ).stage_document_proposal(
+        return self._new_proposal_manager().stage_document_proposal(
             project_scope=project_scope,
             project_root=project_root,
             relative_path=relative_path,
@@ -648,9 +642,7 @@ class ProjectIntelligenceEngine:
         actor_type: str,
         rationale: str = "",
     ) -> dict[str, Any]:
-        from unimemory.project_intelligence.proposals import KnowledgeProposalManager
-
-        return KnowledgeProposalManager(self._get_conn()).decide_proposal(
+        return self._new_proposal_manager().decide_proposal(
             proposal_id=proposal_id,
             project_scope=project_scope,
             decision=decision,
@@ -667,9 +659,7 @@ class ProjectIntelligenceEngine:
         actor_id: str,
         note: str = "Reopened deferred proposal for review",
     ) -> dict[str, Any]:
-        from unimemory.project_intelligence.proposals import KnowledgeProposalManager
-
-        return KnowledgeProposalManager(self._get_conn()).reopen_deferred_proposal(
+        return self._new_proposal_manager().reopen_deferred_proposal(
             proposal_id=proposal_id,
             project_scope=project_scope,
             actor_id=actor_id,
@@ -687,9 +677,7 @@ class ProjectIntelligenceEngine:
         auto_index: bool = True,
         fail_at_stage: str | None = None,
     ) -> dict[str, Any]:
-        from unimemory.project_intelligence.proposals import KnowledgeProposalManager
-
-        return KnowledgeProposalManager(self._get_conn()).integrate_proposal(
+        return self._new_proposal_manager().integrate_proposal(
             proposal_id=proposal_id,
             project_scope=project_scope,
             project_root=project_root,
@@ -700,9 +688,7 @@ class ProjectIntelligenceEngine:
         )
 
     def get_knowledge_proposal(self, proposal_id: str, *, project_scope: str | None = None) -> dict[str, Any]:
-        from unimemory.project_intelligence.proposals import KnowledgeProposalManager
-
-        return KnowledgeProposalManager(self._get_conn()).get_proposal(proposal_id, project_scope=project_scope)
+        return self._new_proposal_manager().get_proposal(proposal_id, project_scope=project_scope)
 
     def list_knowledge_proposals(
         self,
@@ -710,9 +696,7 @@ class ProjectIntelligenceEngine:
         *,
         lifecycle_status: str | None = None,
     ) -> list[dict[str, Any]]:
-        from unimemory.project_intelligence.proposals import KnowledgeProposalManager
-
-        return KnowledgeProposalManager(self._get_conn()).list_proposals(
+        return self._new_proposal_manager().list_proposals(
             project_scope=project_scope,
             lifecycle_status=lifecycle_status,
         )
