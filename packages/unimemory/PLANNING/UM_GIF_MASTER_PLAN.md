@@ -930,3 +930,39 @@ A final CLI review identified four commands that accepted an explicit project sc
 2. Preserve the intentional global exceptions documented in §12.21; do not convert installation-wide health, beacon or explicitly unscoped maintenance operations into project operations.
 3. Run the focused UniMemory package tests and exact-head monorepo workflow again after any audit-driven fixes; capture all package jobs, not only the root suite.
 4. Reassess P1 only after the call-site inventory and exact-head CI evidence are complete. P2.4 and P4 remain blocked until that decision.
+
+
+### 12.24 P1 exact-head CI and final consumer-review checkpoint — 2026-12-19
+
+**Documentation head:** `e3b4a333efe9129209d8589a6ccac83847d0ca90`.
+
+**Exact-head workflow run 50482768974 (run 337):**
+- UniMemory package: PASS — critical Ruff gate and **180 tests passed**.
+- Architecture & Dependency DAG gate: PASS.
+- Monorepo critical Ruff gate: PASS.
+- Root suite: **480 passed, 9 failed, 6 skipped**.
+- All 9 package suites were skipped because the root suite failed; no complete monorepo package-matrix pass is claimed.
+
+**Root failures (9):**
+1. Dialogue Orchestrator live UniForge/AiForge challenge flow — RAM/budget assertion.
+2. UniForge–AiForge MCP bridge — BrokenPipe.
+3. UniExec sandbox execution — backend error.
+4. UniExec secret-isolation sandbox — backend error.
+5. UniExec timeout contract — FAILED instead of TIMED_OUT.
+6. UniBus/UniWatch timeout propagation — FAILED instead of TIMED_OUT.
+7. UniSkill dangling-symlink hygiene — expected finding absent.
+8. UF-MA-02 P5 concurrent sync/TOCTOU test — SQLite database locked.
+9. UI Designer P5 Android build-gate expectation — BUILD_PASS expectation differs from BUILD_BLOCKED_TOOLING/BUILD_NOT_APPLICABLE.
+
+The eighth failure is newly visible relative to the preceding root run and is a concurrency/locking failure in the UF-MA-02 P5 test. It is outside the UniMemory package, but it must remain tracked rather than silently called harmless.
+
+**Final consumer-review observations (exact feature-branch files):**
+- Rechecked the scoped entry points in `memory_routing.py`, `activator.py`, `change_tracker.py`, `task_engine.py`, `repo_anatomy.py`, `evidence_rag.py`, `skill_runtime.py`, `composition.py`, `soak_observer.py`, the UI Designer UniMemory adapter, UniGov unified invocation, the UniMemory project registry/engine/CLI, and `SemanticGraphManager`.
+- Explicitly scoped UI Designer, composition, UniGov invocation and project-aware CLI paths route through a project registry or reject missing registry configuration. The intentionally global CLI commands (store/episode/status/doctor/global VFS sync/migration) do not accept a project scope and remain global by contract.
+- `EvidenceIntelligenceEngine` has a legacy direct-`db_path` mode used by existing root tests. That mode can be queried with a project label, but its database identity is caller-directed rather than registry-proven. Current production project-aware CLI construction uses registry-bound mode; direct-path mode must be documented and treated as a low-level compatibility/test boundary, not as proof of registered project isolation. A future tightening should require an explicit opt-in for direct-path project-labelled queries or migrate those callers to ProjectRegistry.
+- `SkillRuntime` similarly retains an explicitly supplied `db_path` path as a caller-directed database mode; workspace-root mode routes through `open_project_memory_engine`. Do not represent the direct-path mode as registry-authenticated isolation.
+- The source review was a focused consumer recheck, not a mechanically exhaustive proof over every Python call graph. Keep the audit open until a structured inventory of all constructors/call sites is checked against production-vs-test classification.
+
+**Decision:** P1 remains **OPEN / NOT CLOSED**. UniMemory's own exact-head package suite is green (180 tests), but the monorepo root gate remains red, the package matrix was skipped, and two explicit direct-database compatibility boundaries still require a documented policy and call-site classification.
+
+**Blocked:** P2.4 UPIS lifecycle advancement and NeoGFM/PyKEEN model benchmarking remain blocked. No model runtime, merge, PR or master update is authorized.
