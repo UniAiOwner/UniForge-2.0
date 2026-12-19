@@ -461,12 +461,20 @@ class TaskEngine:
 
         memory_hits = []
         try:
-            from unimemory.engine import get_engine
-            mem = get_engine()
-            if hasattr(mem, "recall"):
-                memory_hits = mem.recall(task_info["title"], top_k=3)
-        except (ImportError, OSError, sqlite3.Error, RuntimeError) as exc:
-            logger.warning("UniMemory recall unavailable for %s: %s", task_id, exc)
+            from uniforge.memory_routing import open_project_memory_engine
+
+            mem = open_project_memory_engine(self.repo_root, register_if_missing=True)
+            try:
+                if hasattr(mem, "recall"):
+                    memory_hits = mem.recall(
+                        task_info["title"],
+                        project_scope=self.repo_root.name,
+                        top_k=3,
+                    )
+            finally:
+                mem.close()
+        except (ImportError, OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
+            logger.warning("Project-scoped UniMemory recall unavailable for %s: %s", task_id, exc)
 
         deliberation_summary = {}
         try:
