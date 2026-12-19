@@ -59,12 +59,42 @@ def classify_query_intent(query: str) -> str:
 class EvidenceIntelligenceEngine:
     """Idempotent, provenance-aware ingestion & retrieval orchestrator over UniMemory."""
 
-    def __init__(self, db_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        db_path: Path | None = None,
+        *,
+        project_registry=None,
+        project_scope: str | None = None,
+    ) -> None:
         from unimemory.engine import UniMemoryEngine
 
-        self.db_path = db_path
-        self.engine = UniMemoryEngine(db_path=db_path)
+        self.project_scope = project_scope.strip() if project_scope is not None else None
+        if project_scope is not None and not self.project_scope:
+            raise ValueError("project_scope must be a non-empty project ID")
+        if self.project_scope is not None:
+            if project_registry is None:
+                raise PermissionError(
+                    "Project-scoped evidence RAG requires an explicitly configured ProjectRegistry"
+                )
+            self.engine = project_registry.open_project_engine(self.project_scope)
+            self.db_path = self.engine.db_path
+        else:
+            self.db_path = db_path
+            self.engine = UniMemoryEngine(db_path=db_path)
         self._ensure_evidence_tables()
+
+    def _resolve_project_id(self, requested: str | None, default: str) -> str:
+        if self.project_scope is not None:
+            if requested is not None and requested != self.project_scope:
+                raise PermissionError(
+                    f"Evidence RAG scope '{requested}' does not match bound project '{self.project_scope}'"
+                )
+            return self.project_scope
+        if self.db_path is None and requested is not None:
+            raise PermissionError(
+                "Project-labelled evidence cannot use the process-global UniMemory engine; open a registry-bound project engine"
+            )
+        return requested or default
 
     def close(self) -> None:
         self.engine.close()
@@ -151,7 +181,7 @@ class EvidenceIntelligenceEngine:
     def ingest_unigov_readonly(self, repo_root: Path, project_id: str | None = None) -> dict[str, Any]:
         """Read-only snapshot ingestion of UniGov tasks & dependencies into UniMemory."""
         abs_root = repo_root.resolve()
-        pid = project_id or abs_root.name
+        pid = self._resolve_project_id(project_id, abs_root.name)
         state_db = abs_root / ".unigov" / "state.db"
         if not state_db.is_file():
             return {"status": "SKIPPED", "reason": "No .unigov/state.db"}
@@ -366,6 +396,16 @@ class EvidenceIntelligenceEngine:
     ) -> dict[str, Any]:
         """Execute unified retrieval across UniMemory + evidence ledger + stale check."""
         intent = classify_query_intent(query)
+        if self.project_scope is not None:
+            if project_scope is not None and project_scope != self.project_scope:
+                raise PermissionError(
+                    f"Evidence RAG scope '{project_scope}' does not match bound project '{self.project_scope}'"
+                )
+            project_scope = self.project_scope
+        elif self.db_path is None and project_scope is not None:
+            raise PermissionError(
+                "Project-scoped evidence query requires a registry-bound UniMemory engine"
+            )
         recall_res = self.engine.recall(query=query, project_scope=project_scope, top_k=top_k)
 
         tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9_]+", query) if len(t) >= 3][:8]
