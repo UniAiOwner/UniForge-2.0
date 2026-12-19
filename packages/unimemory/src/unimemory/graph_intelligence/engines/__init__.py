@@ -10,6 +10,12 @@ from unimemory.graph_intelligence.engines.contracts import (
     WorkerHealthStatus,
 )
 from unimemory.graph_intelligence.engines.deterministic import DeterministicGraphEngine
+from unimemory.graph_intelligence.engines.neogfm_adapter import NeoGFMAdapter
+from unimemory.graph_intelligence.engines.pykeen_adapter import (
+    EngineUnavailableError,
+    OptionalRuntimeProbe,
+    PyKEENAdapter,
+)
 from unimemory.graph_intelligence.engines.registry import (
     CompatibilityError,
     EngineCapabilityRegistry,
@@ -31,11 +37,15 @@ __all__ = [
     "EngineCapability",
     "EngineCapabilityRegistry",
     "EngineTaskKind",
+    "EngineUnavailableError",
     "ExecutionPolicy",
     "IntelligenceRequest",
     "IntelligenceResult",
     "IsolatedWorkerManager",
+    "NeoGFMAdapter",
+    "OptionalRuntimeProbe",
     "PredictionCandidate",
+    "PyKEENAdapter",
     "WorkerExecutionError",
     "WorkerHealthStatus",
     "WorkerMethod",
