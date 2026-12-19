@@ -367,3 +367,53 @@ def test_project_intelligence_engine_accepts_its_bound_database_connection(
         assert engine._get_conn() is conn
     finally:
         conn.close()
+
+
+def test_upis_event_adapter_rejects_foreign_project_event(tmp_path):
+    from unimemory.models import UpisEventEnvelope
+    from unimemory.project_intelligence.adapters import UniVerifyAdapter
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    registry = ProjectRegistry(storage_root=tmp_path / ".uniforge")
+    registry.register_project("project-a", tmp_path / "project-a")
+    engine = registry.open_project_engine("project-a")
+    try:
+        adapter = UniVerifyAdapter(
+            engine.conn,
+            project_scope="project-a",
+            expected_database_path=engine.db_path,
+        )
+        envelope = UpisEventEnvelope(
+            event_id="evt-foreign",
+            event_type="verify.passed",
+            source_module="univerify",
+            source_instance="test",
+            project_id="project-b",
+            occurred_at="2026-12-19T00:00:00+00:00",
+            emitted_at="2026-12-19T00:00:00+00:00",
+            idempotency_key="evt-foreign",
+            payload={"verification_id": "v-1", "target": "T", "decision_status": "PASS"},
+        )
+        with pytest.raises(PermissionError, match="does not match adapter scope"):
+            adapter.handle_event(envelope)
+    finally:
+        engine.close()
+
+
+def test_upis_event_adapter_rejects_mismatched_database_binding(tmp_path):
+    import sqlite3
+
+    from unimemory.project_intelligence.adapters import UniVerifyAdapter
+
+    actual = tmp_path / "actual.db"
+    expected = tmp_path / "expected.db"
+    conn = sqlite3.connect(actual)
+    try:
+        with pytest.raises(PermissionError, match="does not match its expected project database"):
+            UniVerifyAdapter(
+                conn,
+                project_scope="project-a",
+                expected_database_path=expected,
+            )
+    finally:
+        conn.close()
