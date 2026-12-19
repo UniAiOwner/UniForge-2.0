@@ -478,7 +478,7 @@ class TaskEngine:
 
         deliberation_summary = {}
         try:
-            from deliberation.frontal_lobe import UniCortexFrontalLobe
+            from councils.deliberation.frontal_lobe import UniCortexFrontalLobe
             decision = UniCortexFrontalLobe(repo_root=str(self.repo_root)).deliberate(
                 topic=task_info["title"],
                 spec_or_code=task_info["description"],

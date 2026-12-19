@@ -1,13 +1,13 @@
 # UniForge Pillar Qualification Gates (10/10 Standard)
 
 **Status:** LOCKED CONSTITUTIONAL STANDARD
-**Scope:** All 11 current pillars and every future (`11 + N`) pillar in the UniForge Sovereign Monorepo.
+**Scope:** All 10 current pillars and every future (`10 + N`) pillar in the UniForge Sovereign Monorepo.
 
 ---
 
-## 1. The 11 + N Future-Proof Rule
+## 1. The 10 + N Future-Proof Rule
 
-Every current (**11**) and future (**12+**) sovereign pillar **MUST** live as an isolated, installable package under `packages/<pillar>/`:
+Every current (**10**) and future (**11+**) sovereign pillar **MUST** live as an isolated, installable package under `packages/<pillar>/`:
 
 1. `unigov` — Governance, Task DAG, Invariant Locking
 2. `uniskill` — Surgical Skills Router & Learning Lifecycle
@@ -16,10 +16,9 @@ Every current (**11**) and future (**12+**) sovereign pillar **MUST** live as an
 5. `uniexec` — Sandboxed Bubblewrap / Cgroup v2 Micro-Execution
 6. `unibus` — Real-Time Unix Domain Socket IPC & Blackboard
 7. `uniwatch` — Inotify Sentinel & AST Syntax Watchdog
-8. `triad` — Sovereign Coding Triad (Python / Kotlin / Security)
-9. `deliberation` — Frontal Lobe Deliberative Councils & MCTS
-10. `ui_designer` — Sovereign UI/UX Intelligence & Android Compose Compiler
-11. `unireview` — Multi-Dimensional Code Quality Review & Auto-Fix Loop
+8. `councils` — Unified Sovereign Councils (Specialists, Structural AST/Taint, 5 Living Councils, MCTS & Sandbox PoC Verifier — merged from legacy `triad` + `deliberation`)
+9. `ui_designer` — Sovereign UI/UX Intelligence & Android Compose Compiler
+10. `unireview` — Multi-Dimensional Code Quality Review & Auto-Fix Loop
 
 `src/uniforge/` is strictly the **composition & CLI shell** (`cli.py`, `doctor.py`, adapters, and backward-compatibility shims). New domain engines must never be added directly into `src/uniforge/`.
 

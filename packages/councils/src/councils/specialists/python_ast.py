@@ -1,11 +1,7 @@
 """
 Python Systems & Engineering Prime Specialist.
-Implements:
-  - PEP 703 No-GIL / CPython 3.14 standards
-  - Strict AST static invariant analysis
-  - Blocking I/O detection inside async event loops
-  - Law-000 zero silent error suppression detection
-  - Isolated Bubblewrap sandbox test execution
+Implements strict AST static invariant analysis, async blocking detection,
+Law-000 zero silent error suppression, and UniExec Bubblewrap sandbox execution.
 """
 
 import ast
@@ -15,15 +11,14 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
-from .models import (
-    TriadLanguage,
-    FindingSeverity,
-    CodeFinding,
+from ..contracts.models import (
     CodeAuditReport,
+    CodeFinding,
+    FindingSeverity,
     TriadExecutionResult,
+    TriadLanguage,
 )
 
-# UniExec sandbox integration
 try:
     from uniexec.runtime import build_default_compat_engine
     UNIEXEC_AVAILABLE = True
@@ -40,7 +35,7 @@ class PythonAsyncVisitor(ast.NodeVisitor):
         self._in_async_func = False
         self._current_func_name = ""
 
-    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef):
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         prev_async = self._in_async_func
         prev_name = self._current_func_name
         self._in_async_func = True
@@ -49,9 +44,8 @@ class PythonAsyncVisitor(ast.NodeVisitor):
         self._in_async_func = prev_async
         self._current_func_name = prev_name
 
-    def visit_Call(self, node: ast.Call):
+    def visit_Call(self, node: ast.Call) -> None:
         if self._in_async_func:
-            # Check for time.sleep()
             if isinstance(node.func, ast.Attribute):
                 if isinstance(node.func.value, ast.Name) and node.func.value.id == "time" and node.func.attr == "sleep":
                     self.findings.append(CodeFinding(
@@ -60,9 +54,9 @@ class PythonAsyncVisitor(ast.NodeVisitor):
                         file_path=self.file_path,
                         line_number=node.lineno,
                         message=f"Blocking 'time.sleep()' called inside async function '{self._current_func_name}'. Use 'await asyncio.sleep()' instead.",
-                        snippet=f"time.sleep(...) in async {self._current_func_name}"
+                        snippet=f"time.sleep(...) in async {self._current_func_name}",
+                        source_engine="python_ast",
                     ))
-                # Check for requests.get/post etc.
                 elif isinstance(node.func.value, ast.Name) and node.func.value.id == "requests":
                     self.findings.append(CodeFinding(
                         rule_id="PY-ASYNC-BLOCKING-002",
@@ -70,7 +64,8 @@ class PythonAsyncVisitor(ast.NodeVisitor):
                         file_path=self.file_path,
                         line_number=node.lineno,
                         message=f"Synchronous 'requests.{node.func.attr}' called inside async function '{self._current_func_name}'. Use httpx.AsyncClient.",
-                        snippet=f"requests.{node.func.attr} in async {self._current_func_name}"
+                        snippet=f"requests.{node.func.attr} in async {self._current_func_name}",
+                        source_engine="python_ast",
                     ))
             elif isinstance(node.func, ast.Name) and node.func.id == "open":
                 self.findings.append(CodeFinding(
@@ -79,7 +74,8 @@ class PythonAsyncVisitor(ast.NodeVisitor):
                     file_path=self.file_path,
                     line_number=node.lineno,
                     message=f"Synchronous file 'open()' called inside async function '{self._current_func_name}'. Consider aiofiles or asyncio.to_thread.",
-                    snippet=f"open(...) in async {self._current_func_name}"
+                    snippet=f"open(...) in async {self._current_func_name}",
+                    source_engine="python_ast",
                 ))
 
         if isinstance(node.func, ast.Name) and node.func.id in ("eval", "exec"):
@@ -88,14 +84,14 @@ class PythonAsyncVisitor(ast.NodeVisitor):
                 severity=FindingSeverity.CRITICAL,
                 file_path=self.file_path,
                 line_number=node.lineno,
-                message=f"Unsafe dynamic execution '{node.func.id}()' violates Sovereign Triad security invariants.",
-                snippet=f"{node.func.id}(...)"
+                message=f"Unsafe dynamic execution '{node.func.id}()' violates Sovereign Councils security invariants.",
+                snippet=f"{node.func.id}(...)",
+                source_engine="python_ast",
             ))
 
         self.generic_visit(node)
 
-    def visit_ExceptHandler(self, node: ast.ExceptHandler):
-        # Law-000: Zero silent suppression (bare except with pass or empty body)
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
         if len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
             self.findings.append(CodeFinding(
                 rule_id="LAW-000-SILENT-PASS",
@@ -103,7 +99,8 @@ class PythonAsyncVisitor(ast.NodeVisitor):
                 file_path=self.file_path,
                 line_number=node.lineno,
                 message="Silent error suppression detected: 'except: pass' violates Constitutional Law-000.",
-                snippet="except: pass"
+                snippet="except: pass",
+                source_engine="python_ast",
             ))
         self.generic_visit(node)
 
@@ -127,14 +124,15 @@ class PythonSpecialist:
                 file_path=file_path,
                 line_number=e.lineno or 1,
                 message=f"Python AST SyntaxError: {e.msg}",
-                snippet=e.text
+                snippet=e.text,
+                source_engine="python_ast",
             ))
             return CodeAuditReport(
                 language=TriadLanguage.PYTHON,
                 target_path=file_path,
                 passed=False,
                 findings=findings,
-                summary=f"Failed AST parsing: {e.msg}"
+                summary=f"Failed AST parsing: {e.msg}",
             )
 
         visitor = PythonAsyncVisitor(file_path=file_path)
@@ -149,7 +147,8 @@ class PythonSpecialist:
                     file_path=file_path,
                     line_number=line_no,
                     message="Inline lint/type suppression comment detected under Law-000.",
-                    snippet=raw_line.strip()[:120]
+                    snippet=raw_line.strip()[:120],
+                    source_engine="python_ast",
                 ))
 
         crit_count = sum(1 for f in findings if f.severity == FindingSeverity.CRITICAL)
@@ -158,7 +157,7 @@ class PythonSpecialist:
             target_path=file_path,
             passed=(crit_count == 0),
             findings=findings,
-            summary=f"Python audit: {len(findings)} findings ({crit_count} critical)"
+            summary=f"Python audit: {len(findings)} findings ({crit_count} critical)",
         )
 
     def audit_file(self, full_path: Path) -> CodeAuditReport:
@@ -172,7 +171,7 @@ class PythonSpecialist:
             with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
                 code_text = f.read()
             return self.audit_code(code_text=code_text, file_path=rel_path)
-        except Exception as e:
+        except OSError as e:
             return CodeAuditReport(
                 language=TriadLanguage.PYTHON,
                 target_path=rel_path,
@@ -182,9 +181,10 @@ class PythonSpecialist:
                     severity=FindingSeverity.CRITICAL,
                     file_path=rel_path,
                     line_number=1,
-                    message=f"Failed to read file: {e}"
+                    message=f"Failed to read file: {e}",
+                    source_engine="python_ast",
                 )],
-                summary=f"I/O error during audit: {e}"
+                summary=f"I/O error during audit: {e}",
             )
 
     def execute_sandboxed_test(self, test_script: str, timeout_sec: int = 15) -> TriadExecutionResult:
@@ -205,16 +205,16 @@ class PythonSpecialist:
                 stderr=exec_res.stderr or (exec_res.error or ""),
                 sandbox_used=True,
                 duration_ms=duration_ms,
-                truncated=len(exec_res.stdout) > 2000 or len(exec_res.stderr) > 2000
+                truncated=len(exec_res.stdout) > 2000 or len(exec_res.stderr) > 2000,
             )
-        else:
-            duration_ms = (time.perf_counter() - start_t) * 1000.0
-            return TriadExecutionResult(
-                command="uniexec_bwrap_unavailable",
-                exit_code=1,
-                stdout="",
-                stderr="FAIL-CLOSED: UniExec Bubblewrap sandbox is unavailable; unsandboxed host subprocess fallback is forbidden.",
-                sandbox_used=False,
-                duration_ms=duration_ms,
-                truncated=False,
-            )
+
+        duration_ms = (time.perf_counter() - start_t) * 1000.0
+        return TriadExecutionResult(
+            command="uniexec_bwrap_unavailable",
+            exit_code=1,
+            stdout="",
+            stderr="FAIL-CLOSED: UniExec Bubblewrap sandbox is unavailable; unsandboxed host subprocess fallback is forbidden.",
+            sandbox_used=False,
+            duration_ms=duration_ms,
+            truncated=False,
+        )

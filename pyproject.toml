@@ -26,8 +26,7 @@ dependencies = [
 all = [
     "uniexec>=2.0.0",
     "uniskill>=2026.1.0",
-    "sovereign-triad>=2026.1.0",
-    "deliberation>=2026.1.0",
+    "councils>=2026.2.0",
 ]
 
 [project.scripts]

@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from deliberation.frontal_lobe import UniCortexFrontalLobe
-from sovereign_triad.triad_orchestrator import SovereignTriadOrchestrator
+from councils.deliberation.frontal_lobe import UniCortexFrontalLobe
+from councils.specialists.orchestrator import SovereignTriadOrchestrator
 from unibus.bus import EventPriority, UniBus
 from uniforge.cli import app
 from uniforge.doctor import check_dependency_dag

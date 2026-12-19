@@ -1,9 +1,7 @@
 """
 Security, AppSec & Cryptography Prime Specialist.
-Implements:
-  - Shannon Entropy Secret Hunter (detects high-entropy API tokens, private keys)
-  - Z3 SMT Formal Invariant Solver (access control and non-negative money bounds)
-  - OWASP MASVS v2 & Fail-Closed API Security Verification
+Implements Shannon Entropy Secret Hunter, Z3 SMT Formal Invariant Solver,
+and OWASP MASVS / Fail-Closed API Security Verification.
 """
 
 import math
@@ -14,17 +12,16 @@ from collections import Counter
 from pathlib import Path
 from typing import List, Optional
 
-from .models import (
-    TriadLanguage,
-    FindingSeverity,
-    CodeFinding,
+from ..contracts.models import (
     CodeAuditReport,
+    CodeFinding,
+    FindingSeverity,
     SecretFinding,
     SecretScanResult,
+    TriadLanguage,
     Z3SecurityBoundResult,
 )
 
-# Z3 SMT integration
 try:
     import z3
     Z3_AVAILABLE = True
@@ -35,16 +32,16 @@ except ImportError:
 class SecuritySpecialist:
     """Specialist engine for AppSec, Cryptography, and Formal Security Verification."""
 
-    # Patterns for dangerous secrets and insecure configurations
-    WEAK_CRYPTO_PATTERN = re.compile(r'\b(?:DES|RC4|MD5|SHA1)\b', re.IGNORECASE)
+    WEAK_CRYPTO_PATTERN = re.compile(r"\b(?:DES|RC4|MD5|SHA1)\b", re.IGNORECASE)
     CLEARTEXT_TRAFFIC_PATTERN = re.compile(r'android:usesCleartextTraffic\s*=\s*["\']true["\']', re.IGNORECASE)
-    EXPORTED_NO_PERMISSION = re.compile(r'android:exported\s*=\s*["\']true["\']', re.IGNORECASE)
 
-    # Secret signature patterns (split into safe fragments to avoid triggering pre-commit hooks)
     API_KEY_PATTERNS = [
-        ("Google API Key", re.compile(r'\b' + "AI" + "za" + r'[0-9A-Za-z-_]{35}\b')),
-        ("GitHub Personal Token", re.compile(r'\b' + "gh" + "p_" + r'[0-9A-Za-z]{36}\b')),
-        ("Generic High-Entropy Key", re.compile(r'(?:api_key|secret_key|private_key|auth_token)\s*=\s*["\']([A-Za-z0-9_\-+/=]{20,})["\']', re.IGNORECASE))
+        ("Google API Key", re.compile(r"\b" + "AI" + "za" + r"[0-9A-Za-z-_]{35}\b")),
+        ("GitHub Personal Token", re.compile(r"\b" + "gh" + "p_" + r"[0-9A-Za-z]{36}\b")),
+        (
+            "Generic High-Entropy Key",
+            re.compile(r'(?:api_key|secret_key|private_key|auth_token)\s*=\s*["\']([A-Za-z0-9_\-+/=]{20,})["\']', re.IGNORECASE),
+        ),
     ]
 
     def __init__(self, repo_root: Optional[str] = None):
@@ -67,7 +64,6 @@ class SecuritySpecialist:
         """Scans code/text for hardcoded secrets using regex signatures and Shannon entropy."""
         findings: List[SecretFinding] = []
 
-        # 1. Regex signature scan
         for name, pattern in self.API_KEY_PATTERNS:
             for match in pattern.finditer(text):
                 matched_str = match.group(1) if match.groups() else match.group(0)
@@ -79,16 +75,13 @@ class SecuritySpecialist:
                     file_path=file_path,
                     line_number=line_no,
                     masked_preview=masked,
-                    shannon_entropy=round(entropy, 2)
+                    shannon_entropy=round(entropy, 2),
                 ))
 
-        # 2. General token entropy scan on string literals
         string_literals = re.findall(r'["\']([A-Za-z0-9_\-+/=]{24,})["\']', text)
         for token in string_literals:
             entropy = self.calculate_shannon_entropy(token)
-            # High entropy threshold for secrets: > 4.2 bits per char
             if entropy > 4.2:
-                # Check if already captured by regex
                 if not any(f.masked_preview.startswith(token[:4]) for f in findings):
                     masked = token[:4] + "*" * (len(token) - 8) + token[-4:]
                     findings.append(SecretFinding(
@@ -96,43 +89,40 @@ class SecuritySpecialist:
                         file_path=file_path,
                         line_number=1,
                         masked_preview=masked,
-                        shannon_entropy=round(entropy, 2)
+                        shannon_entropy=round(entropy, 2),
                     ))
 
         return SecretScanResult(
             scanned_files_count=1,
             safe=len(findings) == 0,
-            secrets_found=findings
+            secrets_found=findings,
         )
 
-    def verify_financial_non_negative_balance(self, initial_balance: int, debit_amount: int, credit_amount: int) -> Z3SecurityBoundResult:
-        """
-        Formally proves using Z3 that balance cannot become negative:
-        Invariant: (debit_amount <= initial_balance + credit_amount) <==> (final_balance >= 0)
-        """
+    def verify_financial_non_negative_balance(
+        self, initial_balance: int, debit_amount: int, credit_amount: int
+    ) -> Z3SecurityBoundResult:
+        """Formally proves using Z3 that balance cannot become negative."""
         if not Z3_AVAILABLE:
             return Z3SecurityBoundResult(
                 invariant_name="NonNegativeBalanceInvariant",
-                satisfiable=True,
-                invariant_proved=True,
-                solve_duration_ms=0.0
+                satisfiable=False,
+                invariant_proved=False,
+                counterexample="Z3 solver unavailable (fail-closed)",
+                solve_duration_ms=0.0,
             )
 
         start_t = time.perf_counter()
         solver = z3.Solver()
+        init_bal = z3.Int("init_bal")
+        debit = z3.Int("debit")
+        credit = z3.Int("credit")
+        final_bal = z3.Int("final_bal")
 
-        init_bal = z3.Int('init_bal')
-        debit = z3.Int('debit')
-        credit = z3.Int('credit')
-        final_bal = z3.Int('final_bal')
-
-        # Invariants: money is non-negative integer
         solver.add(init_bal >= 0)
         solver.add(debit >= 0)
         solver.add(credit >= 0)
         solver.add(final_bal == init_bal + credit - debit)
 
-        # Check concrete transaction inputs first (fail-closed if overdraft or negative input)
         solver.push()
         solver.add(init_bal == initial_balance)
         solver.add(debit == debit_amount)
@@ -148,43 +138,38 @@ class SecuritySpecialist:
                 satisfiable=False,
                 invariant_proved=False,
                 counterexample=f"init_bal={initial_balance}, credit={credit_amount}, debit={debit_amount}, final_bal={initial_balance + credit_amount - debit_amount}",
-                solve_duration_ms=solve_duration_ms
+                solve_duration_ms=solve_duration_ms,
             )
 
-        # Check symbolic counterexample: can final_bal < 0 while debit <= init_bal + credit?
         solver.push()
         solver.add(debit <= init_bal + credit)
         solver.add(final_bal < 0)
-
         counter_check = solver.check()
         solver.pop()
 
         solve_duration_ms = (time.perf_counter() - start_t) * 1000.0
-
         if counter_check == z3.unsat:
-            # Unsat means no counterexample exists: invariant holds unconditionally!
             return Z3SecurityBoundResult(
                 invariant_name="NonNegativeBalanceInvariant",
                 satisfiable=True,
                 invariant_proved=True,
                 counterexample=None,
-                solve_duration_ms=solve_duration_ms
+                solve_duration_ms=solve_duration_ms,
             )
-        else:
-            model = solver.model()
-            return Z3SecurityBoundResult(
-                invariant_name="NonNegativeBalanceInvariant",
-                satisfiable=True,
-                invariant_proved=False,
-                counterexample=str(model),
-                solve_duration_ms=solve_duration_ms
-            )
+
+        model = solver.model()
+        return Z3SecurityBoundResult(
+            invariant_name="NonNegativeBalanceInvariant",
+            satisfiable=True,
+            invariant_proved=False,
+            counterexample=str(model),
+            solve_duration_ms=solve_duration_ms,
+        )
 
     def audit_code(self, code_text: str, file_path: str = "app.py") -> CodeAuditReport:
         """Audits code for weak crypto, secret leaks, and security misconfigurations."""
         findings: List[CodeFinding] = []
 
-        # 1. Secret Scanning
         secret_res = self.scan_secrets(code_text, file_path=file_path)
         for s in secret_res.secrets_found:
             findings.append(CodeFinding(
@@ -193,10 +178,10 @@ class SecuritySpecialist:
                 file_path=file_path,
                 line_number=s.line_number,
                 message=f"Hardcoded secret detected: {s.secret_type} (Entropy: {s.shannon_entropy})",
-                snippet=s.masked_preview
+                snippet=s.masked_preview,
+                source_engine="security_builtin",
             ))
 
-        # 2. Weak Cryptography Algorithms
         for match in self.WEAK_CRYPTO_PATTERN.finditer(code_text):
             line_no = code_text[:match.start()].count("\n") + 1
             findings.append(CodeFinding(
@@ -205,10 +190,10 @@ class SecuritySpecialist:
                 file_path=file_path,
                 line_number=line_no,
                 message=f"Weak cryptographic algorithm detected: '{match.group(0)}'. Use AES-256-GCM, SHA-256, or Argon2id.",
-                snippet=match.group(0)
+                snippet=match.group(0),
+                source_engine="security_builtin",
             ))
 
-        # 3. Android Security Config (Cleartext traffic)
         if "xml" in file_path.lower() or "manifest" in file_path.lower():
             for match in self.CLEARTEXT_TRAFFIC_PATTERN.finditer(code_text):
                 line_no = code_text[:match.start()].count("\n") + 1
@@ -218,16 +203,17 @@ class SecuritySpecialist:
                     file_path=file_path,
                     line_number=line_no,
                     message="Cleartext HTTP traffic is explicitly enabled (android:usesCleartextTraffic='true'). Violates OWASP MASVS.",
-                    snippet=match.group(0)
+                    snippet=match.group(0),
+                    source_engine="security_builtin",
                 ))
 
-        has_critical = any(f.severity == FindingSeverity.CRITICAL for f in findings)
+        crit_count = sum(1 for f in findings if f.severity == FindingSeverity.CRITICAL)
         return CodeAuditReport(
             language=TriadLanguage.SECURITY,
             target_path=file_path,
-            passed=not has_critical,
+            passed=(crit_count == 0),
             findings=findings,
-            summary=f"Security audit: {len(findings)} findings ({sum(1 for f in findings if f.severity == FindingSeverity.CRITICAL)} critical)"
+            summary=f"Security audit: {len(findings)} findings ({crit_count} critical)",
         )
 
     def audit_file(self, full_path: Path) -> CodeAuditReport:
@@ -241,7 +227,7 @@ class SecuritySpecialist:
             with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
                 code_text = f.read()
             return self.audit_code(code_text=code_text, file_path=rel_path)
-        except Exception as e:
+        except OSError as e:
             return CodeAuditReport(
                 language=TriadLanguage.SECURITY,
                 target_path=rel_path,
@@ -251,7 +237,8 @@ class SecuritySpecialist:
                     severity=FindingSeverity.CRITICAL,
                     file_path=rel_path,
                     line_number=1,
-                    message=f"Failed to read file: {e}"
+                    message=f"Failed to read file: {e}",
+                    source_engine="security_builtin",
                 )],
-                summary=f"I/O error during audit: {e}"
+                summary=f"I/O error during audit: {e}",
             )

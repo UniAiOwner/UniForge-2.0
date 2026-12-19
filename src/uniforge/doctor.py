@@ -166,7 +166,7 @@ def _collect_package_edges(
     """Collect cross-package AST import edges and upward uniforge imports excluding tests."""
     edges: Dict[str, set[str]] = {p: set() for p in pkg_names}
     reverse_imports: List[str] = []
-    alias_map = {"sovereign_triad": "triad"} if "triad" in edges else {}
+    alias_map: Dict[str, str] = {}
 
     for p in pkg_names:
         for py_file in (packages_dir / p).rglob("*.py"):

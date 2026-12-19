@@ -9,8 +9,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PACKAGES_DIR = REPO_ROOT / "packages"
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "monorepo-ci.yml"
 
-# Legacy flat-layout packages predating src/<pkg>/ + README.md standardization
-_LEGACY_FLAT_PACKAGES = {"deliberation", "triad"}
+# All pillars follow standard src/<pkg>/ + README.md layout
+_LEGACY_FLAT_PACKAGES: set[str] = set()
 
 
 def _iter_pillar_dirs() -> list[Path]:
@@ -22,7 +22,7 @@ def _iter_pillar_dirs() -> list[Path]:
 
 def test_all_pillars_have_required_package_structure() -> None:
     pillars = _iter_pillar_dirs()
-    assert len(pillars) >= 11, f"Expected >= 11 pillars, found {[p.name for p in pillars]}"
+    assert len(pillars) >= 10, f"Expected >= 10 pillars, found {[p.name for p in pillars]}"
 
     for pkg_dir in pillars:
         assert (pkg_dir / "pyproject.toml").is_file(), f"{pkg_dir.name}: missing pyproject.toml"
@@ -98,9 +98,9 @@ def test_minimum_pillar_size_and_public_symbols() -> None:
         assert len(public_symbols) >= 2, f"{pkg_dir.name}: public symbols={len(public_symbols)} < 2 minimum"
 
 
-# Legacy multi-organ pillars (`triad`: 5, `unigov`: 6 via organ_adapters, `ui_designer`: 10 via
-# optional integrations/adapters). All new pillars (12+) are strictly capped at <= 4.
-_LEGACY_COUPLING_ALLOWLIST = {"triad": 5, "unigov": 6, "ui_designer": 10}
+# Legacy multi-organ pillars (`unigov`: 6 via organ_adapters, `ui_designer`: 10 via
+# optional integrations/adapters). `councils` and all new pillars are strictly capped at <= 4.
+_LEGACY_COUPLING_ALLOWLIST = {"unigov": 6, "ui_designer": 10}
 
 
 def test_maximum_cross_pillar_coupling() -> None:
