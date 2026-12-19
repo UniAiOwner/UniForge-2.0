@@ -90,9 +90,9 @@ class EvidenceIntelligenceEngine:
                     f"Evidence RAG scope '{requested}' does not match bound project '{self.project_scope}'"
                 )
             return self.project_scope
-        if self.db_path is None and requested is not None:
+        if self.db_path is None:
             raise PermissionError(
-                "Project-labelled evidence cannot use the process-global UniMemory engine; open a registry-bound project engine"
+                "Project evidence ingestion cannot use the process-global UniMemory engine; open a registry-bound project engine"
             )
         return requested or default
 
