@@ -538,9 +538,20 @@ class UnifiedInvocationDispatcher:
             retriever: Any = None
             mem_eng: Any = None
             try:
-                from unimemory.engine import UniMemoryEngine
+                from unimemory.project_intelligence.registry import ProjectRegistry
 
-                mem_eng = UniMemoryEngine()
+                project_id = self.project_root.name
+                memory_registry = ProjectRegistry(
+                    storage_root=self.project_root / ".uniforge"
+                )
+                registered = memory_registry.get_project(project_id)
+                if registered is None:
+                    memory_registry.register_project(project_id, self.project_root)
+                elif Path(str(registered["project_root"])).resolve() != self.project_root:
+                    raise PermissionError(
+                        f"UniMemory project '{project_id}' is registered to another workspace"
+                    )
+                mem_eng = memory_registry.open_project_engine(project_id)
                 retriever = mem_eng.retriever
             except Exception:
                 retriever = None
