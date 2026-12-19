@@ -835,3 +835,30 @@ A deeper audit found that old actor-label-only consent and contribution rows cou
 **Verification:** commits 3fe9418, 681ecb3, dc2ec6f and acc53ee are on feat/um-gif-01-repo-fit-readme. GitHub Actions run 50478143754 was queued for head acc53ee907a0e49df19f418b2c3bcbda07ae27c1 at checkpoint time. No test pass is claimed until the exact-head run completes.
 
 **P1 remains PARTIAL / OPEN.** No NeoGFM/PyKEEN runtime or P2.4 advancement is authorized by this checkpoint.
+
+
+### 12.20 P1 connection-injection audit and CI gate — 2026-12-19
+
+**Connection-injection audit findings**
+- ProjectIntelligenceEngine._get_conn() validates the live PRAGMA database_list main path against expected_database_path whenever a scoped engine is configured. ProjectRegistry.open_project_engine() supplies the validated registered project DB path and scope. Scoped KnowledgeProposalManager and KnowledgeReconciler instances inherit those bindings.
+- UPIS UniWatchAdapter, UniVerifyAdapter, UniExecAdapter, and UniBusAdapter accept injected SQLite connections. Before this checkpoint, the adapters trusted the caller's connection and event project_id independently; a caller could bind a connection to one project's DB and dispatch an event for another project.
+- Added connection-path binding and event-scope enforcement to the four UPIS event adapters. UniBusAdapter derives a single-project scope from a singleton authorized_projects set when not explicitly supplied, and propagates its scope/database binding to all three event handlers. Cross-project event creation, publishing, and handling now reject when a scope is bound.
+- Updated the production src/uniforge/soak_observer.py callsite to pass the exact registry engine scope and eng.db_path explicitly.
+- UniGovReadOnlyAdapter continues opening .unigov/state.db strictly read-only. Its write-side intelligence_conn is now checked against the expected project DB path supplied by the scoped ProjectIntelligenceEngine; the resulting KnowledgeReconciler inherits the same scope/path binding.
+- Added regressions for foreign project event rejection and mismatched SQLite database binding.
+
+**Call-site classification**
+- Production event-adapter composition found: src/uniforge/soak_observer.py; it now explicitly uses ProjectRegistry.open_project_engine() and passes scope/path.
+- The other UniBusAdapter references found by repository search are test fixtures; their single-project authorized_projects values now establish the adapter scope automatically.
+- Standalone event-builder instances in tests do not persist events; their resulting envelopes are scope-checked by the bound UniBusAdapter at publish/dispatch.
+- src/uniforge/composition.py and UI Designer UniMemoryAdapter are the only reviewed global-engine bridges. Both retain global access only for unscoped legacy calls; any request explicitly carrying project_scope uses the UPIS registry and fails closed if registry configuration is absent.
+- UniGovReadOnlyAdapter source reads are isolated to the selected project's .unigov/state.db in read-only mode; the separate intelligence write connection is bound to the project's registered UniMemory database.
+- Global UniMemory CLI/singleton commands remain deliberately global; project-aware UPIS CLI commands obtain engines through ProjectRegistry.
+
+**Verification status**
+- Exact-head UniMemory package CI at earlier head dfa22f7ef6df28a81f06aa4dcbe243b136cb717d: passed (install, Ruff critical gate, UniMemory suite).
+- That earlier head's monorepo CI was still running when inspected, so no full-monorepo pass is claimed.
+- Current audited head after connection-binding changes: 5e9cced835151992be4ccf79cb053b6689156bc1. Exact-head Monorepo CI run 50478734178 was queued at checkpoint time. No result is claimed until it completes.
+- The separate UniExec workflow at earlier head failed 5 trusted-runtime package metadata checks (185 passed, 21 skipped); this is not a scope-routing test failure but remains a red workflow and must be tracked separately.
+
+**Decision: P1 remains OPEN pending exact-head CI.** The connection-injection audit has a concrete production callsite and adapter boundary fix, but P1 cannot be closed until run 50478734178 completes successfully and any failures in the new regression tests are resolved. No P2.4 advancement and no NeoGFM/PyKEEN runtime benchmarking.
