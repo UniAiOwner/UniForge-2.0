@@ -55,6 +55,8 @@ def _execute_soak_bus_cycle(
             key_provider=lfp,
             project_root=repo_dir,
             authorized_projects={"soak_pilot"},
+            project_scope="soak_pilot",
+            expected_database_path=eng.db_path,
         )
         env = sign_event_envelope(
             event_type="watch.source_changed",
