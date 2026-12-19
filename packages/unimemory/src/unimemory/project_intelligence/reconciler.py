@@ -12,6 +12,7 @@ import hashlib
 import json
 import sqlite3
 import uuid
+from pathlib import Path
 from datetime import UTC, datetime
 from typing import Any
 
@@ -58,7 +59,7 @@ class KnowledgeReconciler:
         conn: sqlite3.Connection,
         *,
         project_scope: str | None = None,
-        expected_database_path: str | None = None,
+        expected_database_path: Path | str | None = None,
     ):
         self.conn = conn
         self.semantic = SemanticGraphManager(
