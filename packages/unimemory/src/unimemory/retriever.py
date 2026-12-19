@@ -35,11 +35,21 @@ from unimemory.working import WorkingMemoryManager
 
 class UnifiedRetriever:
 
-    def __init__(self, db_conn: sqlite3.Connection | None = None):
+    def __init__(
+        self,
+        db_conn: sqlite3.Connection | None = None,
+        *,
+        project_scope: str | None = None,
+        expected_database_path: str | None = None,
+    ):
         self._conn = db_conn or get_db_connection()
         self.working_mgr = WorkingMemoryManager(self._conn)
         self.episodic_mgr = EpisodicMemoryManager(self._conn)
-        self.semantic_mgr = SemanticGraphManager(self._conn)
+        self.semantic_mgr = SemanticGraphManager(
+            self._conn,
+            project_scope=project_scope,
+            expected_database_path=expected_database_path,
+        )
         self.vfs_mgr = CodebaseVFSManager(self._conn)
 
     @staticmethod
