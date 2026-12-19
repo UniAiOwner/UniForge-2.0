@@ -23,12 +23,25 @@ console = Console()
 @app.command()
 def recall(
     query: str = typer.Argument(..., help="Query text to search across memory tiers"),
-    project: str | None = typer.Option(None, "--project", "-p", help="Scope recall to specific project"),
+    project: str | None = typer.Option(None, "--project", "-p", help="Registered project ID for isolated recall"),
+    storage: Path = typer.Option(Path(".uniforge"), "--storage", "-s", help="UPIS project registry storage"),
     top_k: int = typer.Option(5, "--top-k", "-k", help="Maximum results per tier"),
 ):
-    """Sub-millisecond multi-tier hybrid memory recall."""
-    engine = get_engine()
-    res = engine.recall(query=query, project_scope=project, top_k=top_k)
+    """Sub-millisecond hybrid recall; project-filtered requests use their isolated UPIS database."""
+    if project:
+        from unimemory.project_intelligence.registry import ProjectRegistry
+
+        registry = ProjectRegistry(storage_root=storage)
+        if registry.get_project(project) is None:
+            raise typer.BadParameter(f"Project '{project}' is not registered in {storage}")
+        engine = registry.open_project_engine(project)
+        try:
+            res = engine.recall(query=query, project_scope=project, top_k=top_k)
+        finally:
+            engine.close()
+    else:
+        engine = get_engine()
+        res = engine.recall(query=query, top_k=top_k)
     console.print(Panel(res.to_readable_summary(), title="🧠 UniMemory Recall Engine", border_style="cyan"))
 
 
