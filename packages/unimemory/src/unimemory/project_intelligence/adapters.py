@@ -367,8 +367,13 @@ class UniBusAdapter:
     ) -> None:
         self.conn = conn
         inferred_scope = project_scope
-        if inferred_scope is None and authorized_projects is not None and len(authorized_projects) == 1:
-            inferred_scope = next(iter(authorized_projects))
+        if inferred_scope is None and authorized_projects is not None:
+            if len(authorized_projects) == 1:
+                inferred_scope = next(iter(authorized_projects))
+            elif len(authorized_projects) > 1:
+                raise ValueError(
+                    "Multi-project UniBusAdapter requires an explicit project_scope and one registry-bound database per adapter"
+                )
         self.project_scope, self.expected_database_path = _validate_adapter_binding(
             conn, project_scope=inferred_scope, expected_database_path=expected_database_path
         )
