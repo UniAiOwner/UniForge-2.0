@@ -61,7 +61,11 @@ class UniMemoryEngine:
         )
         self.vfs = CodebaseVFSManager(self.conn)
         self.procedural = ProceduralMemoryManager(self.conn)
-        self.project_intelligence = ProjectIntelligenceEngine(self.conn)
+        self.project_intelligence = ProjectIntelligenceEngine(
+            self.conn,
+            project_scope=project_scope,
+            expected_database_path=expected_path,
+        )
         self.retriever = UnifiedRetriever(
             self.conn,
             project_scope=project_scope,
