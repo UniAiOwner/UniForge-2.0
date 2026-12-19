@@ -275,19 +275,21 @@ def test_e2e_10_acceptance_scenarios_and_operational_demo(tmp_path: Path):
     eng2.close()
 
 
-def test_cli_um_pie_commands(tmp_path: Path, monkeypatch):
+def test_cli_um_pie_commands(tmp_path: Path):
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
     proj = tmp_path / "cli_proj"
     proj.mkdir()
     (proj / "plan.md").write_text("# Plan\nFeature: CliFeature — CLI check.\n", encoding="utf-8")
-
-    db_path = tmp_path / "cli_mem.db"
-    monkeypatch.setattr("unimemory.cli.get_engine", lambda: UniMemoryEngine(db_path=db_path))
+    storage = tmp_path / ".uniforge"
+    registry = ProjectRegistry(storage_root=storage)
+    registry.register_project("CLI_P", proj)
 
     runner = CliRunner()
-    r1 = runner.invoke(app, ["sync-knowledge", str(proj), "--scope", "CLI_P"])
+    r1 = runner.invoke(app, ["sync-knowledge", str(proj), "--scope", "CLI_P", "--storage", str(storage)])
     assert r1.exit_code == 0
     assert "UM-PIE Sync" in r1.output
 
-    r2 = runner.invoke(app, ["project-state", "--scope", "CLI_P"])
+    r2 = runner.invoke(app, ["project-state", "--scope", "CLI_P", "--storage", str(storage)])
     assert r2.exit_code == 0
     assert "CliFeature" in r2.output
