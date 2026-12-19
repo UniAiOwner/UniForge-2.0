@@ -417,3 +417,24 @@ def test_upis_event_adapter_rejects_mismatched_database_binding(tmp_path):
             )
     finally:
         conn.close()
+
+
+def test_unigov_ingestion_rejects_foreign_intelligence_connection(tmp_path):
+    import sqlite3
+
+    from unimemory.project_intelligence.unigov_adapter import UniGovReadOnlyAdapter
+
+    actual = tmp_path / "actual-intelligence.db"
+    expected = tmp_path / "expected-intelligence.db"
+    conn = sqlite3.connect(actual)
+    try:
+        adapter = UniGovReadOnlyAdapter()
+        with pytest.raises(PermissionError, match="bound to a different database"):
+            adapter.sync_into_project_intelligence(
+                intelligence_conn=conn,
+                project_root=tmp_path / "source-project",
+                project_scope="project-a",
+                expected_database_path=expected,
+            )
+    finally:
+        conn.close()
