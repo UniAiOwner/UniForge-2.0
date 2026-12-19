@@ -257,3 +257,74 @@ def test_registry_project_intelligence_factories_preserve_scope_binding(
     finally:
         engine.close()
         wrong_conn.close()
+
+
+def test_neighborhood_cache_refreshes_after_wal_checkpoint(tmp_path: Path) -> None:
+    db_path = tmp_path / "checkpoint.db"
+    reader_conn = init_db(db_path)
+    writer_conn = init_db(db_path)
+    try:
+        reader = SemanticGraphManager(reader_conn)
+        writer = SemanticGraphManager(writer_conn)
+        writer.add_fact("CheckpointSeed", "LINKS_TO", "BeforeCheckpoint")
+        assert reader.get_local_neighborhood(["CheckpointSeed"]) == [
+            ("CheckpointSeed", "BeforeCheckpoint", 1.0)
+        ]
+
+        writer.add_fact("CheckpointSeed", "LINKS_TO", "AfterCheckpoint")
+        checkpoint = writer_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        assert checkpoint is not None and int(checkpoint[0]) == 0
+
+        assert set(reader.get_local_neighborhood(["CheckpointSeed"])) == {
+            ("CheckpointSeed", "BeforeCheckpoint", 1.0),
+            ("CheckpointSeed", "AfterCheckpoint", 1.0),
+        }
+    finally:
+        reader_conn.close()
+        writer_conn.close()
+
+
+def test_neighborhood_cache_does_not_survive_database_file_replacement(
+    tmp_path: Path, monkeypatch
+) -> None:
+    db_path = tmp_path / "replaceable.db"
+    bootstrap = init_db(db_path)
+    bootstrap.close()
+
+    opened = []
+
+    def open_database():
+        conn = init_db(db_path)
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(semantic_module, "get_db_connection", open_database)
+    manager = SemanticGraphManager()
+
+    original_writer = init_db(db_path)
+    original_writer_manager = SemanticGraphManager(original_writer)
+    original_writer_manager.add_fact("ReplacementSeed", "LINKS_TO", "OldDatabase")
+    original_writer.close()
+    assert manager.get_local_neighborhood(["ReplacementSeed"]) == [
+        ("ReplacementSeed", "OldDatabase", 1.0)
+    ]
+    opened[-1].close()
+
+    replacement_path = tmp_path / "replacement.db"
+    replacement_writer = init_db(replacement_path)
+    SemanticGraphManager(replacement_writer).add_fact(
+        "ReplacementSeed", "LINKS_TO", "NewDatabase"
+    )
+    replacement_writer.close()
+
+    for suffix in ("-wal", "-shm"):
+        sidecar = Path(f"{db_path}{suffix}")
+        if sidecar.exists():
+            sidecar.unlink()
+    db_path.unlink()
+    replacement_path.replace(db_path)
+
+    assert manager.get_local_neighborhood(["ReplacementSeed"]) == [
+        ("ReplacementSeed", "NewDatabase", 1.0)
+    ]
+    opened[-1].close()
