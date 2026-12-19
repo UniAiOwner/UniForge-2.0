@@ -250,6 +250,17 @@ def ingest_repo_anatomy(
 
             memory_engine = open_project_memory_engine(proj, register_if_missing=True)
             owned_memory_engine = True
+        else:
+            bound_scope = getattr(getattr(memory_engine, "semantic", None), "project_scope", None)
+            bound_path = getattr(
+                getattr(memory_engine, "project_intelligence", None),
+                "expected_database_path",
+                None,
+            )
+            if bound_scope != proj.name or bound_path is None:
+                raise PermissionError(
+                    "Repository anatomy sync requires a project-registry-bound UniMemory engine"
+                )
         try:
             rag_sync = memory_engine.sync_project_knowledge(
                 project_path=proj,
