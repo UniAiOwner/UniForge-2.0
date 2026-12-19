@@ -75,11 +75,12 @@ def _build_memory_handlers(project_registry=None):
 
 def wire_execution_memory_bridge(*, project_registry=None) -> None:
     """Wire memory RPC handlers with optional, explicit UPIS project routing."""
+    recall, store_fact, get_beacon, check_drift = _build_memory_handlers(project_registry)
     register_memory_action_handlers(
-        recall=_build_memory_handlers(project_registry)[0],
-        store_fact=_build_memory_handlers(project_registry)[1],
-        get_beacon=_build_memory_handlers(project_registry)[2],
-        check_drift=_build_memory_handlers(project_registry)[3],
+        recall=recall,
+        store_fact=store_fact,
+        get_beacon=get_beacon,
+        check_drift=check_drift,
     )
 
 
