@@ -460,3 +460,30 @@ def test_registry_bound_engine_defaults_and_enforces_project_scope(tmp_path):
             engine.get_project_state("project-b")
     finally:
         engine.close()
+
+
+def test_registry_bound_engine_rejects_foreign_workspace_root(tmp_path):
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    root_a = tmp_path / "project-a"
+    root_b = tmp_path / "project-b"
+    root_a.mkdir()
+    root_b.mkdir()
+    registry = ProjectRegistry(storage_root=tmp_path / ".uniforge")
+    registry.register_project("project-a", root_a)
+    engine = registry.open_project_engine("project-a")
+    try:
+        with pytest.raises(PermissionError, match="cannot operate on workspace"):
+            engine.sync_project_knowledge(root_b, project_scope="project-a")
+        with pytest.raises(PermissionError, match="cannot operate on workspace"):
+            engine.sync_unigov_plan(root_b, project_scope="project-a")
+        with pytest.raises(PermissionError, match="cannot record episode"):
+            engine.record_episode(
+                project="project-b",
+                goal="foreign workspace",
+                steps_taken=[],
+                errors_encountered=[],
+                root_cause_lesson="must be rejected",
+            )
+    finally:
+        engine.close()
