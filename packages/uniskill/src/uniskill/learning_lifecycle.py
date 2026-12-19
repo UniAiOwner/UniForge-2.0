@@ -19,6 +19,8 @@ import hashlib
 import json
 import re
 import sqlite3
+import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from enum import StrEnum
@@ -267,11 +269,40 @@ def _detect_conflict(existing_lesson: str, new_lesson: str) -> bool:
     return False
 
 
+_DB_INIT_LOCKS_GUARD = threading.Lock()
+_DB_INIT_LOCKS: Dict[str, threading.RLock] = {}
+
+
+def _get_db_lock(db_path: Path) -> threading.RLock:
+    key = str(Path(db_path).resolve())
+    with _DB_INIT_LOCKS_GUARD:
+        lock = _DB_INIT_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _DB_INIT_LOCKS[key] = lock
+        return lock
+
+
+def _enable_wal_mode(conn: sqlite3.Connection, busy_timeout_ms: int = 10000) -> None:
+    """Configure busy_timeout, foreign_keys, and WAL mode safely under concurrent connects."""
+    conn.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)}")
+    conn.execute("PRAGMA foreign_keys=ON")
+    for attempt in range(20):
+        try:
+            row = conn.execute("PRAGMA journal_mode").fetchone()
+            current = str(row[0]).lower() if row else ""
+            if current != "wal":
+                conn.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc).lower() or attempt == 19:
+                raise
+            time.sleep(0.01 * min(attempt + 1, 5))
+
+
 def ensure_learning_proposal_schema(conn: sqlite3.Connection) -> None:
     """Additive SQLite migration for WP-1 proposal ledger & append-only verification bindings."""
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
-    conn.execute("PRAGMA foreign_keys=ON")
+    _enable_wal_mode(conn, busy_timeout_ms=10000)
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS skill_learning_schema_version (
@@ -351,19 +382,18 @@ class LearningProposalLedger:
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = self._connect()
-        try:
-            with conn:
-                ensure_learning_proposal_schema(conn)
-        finally:
-            conn.close()
+        with _get_db_lock(self.db_path):
+            conn = self._connect()
+            try:
+                with conn:
+                    ensure_learning_proposal_schema(conn)
+            finally:
+                conn.close()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, timeout=10.0, isolation_level=None)
+        conn = sqlite3.connect(self.db_path, timeout=30.0, isolation_level=None)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA busy_timeout=5000")
-        conn.execute("PRAGMA foreign_keys=ON")
+        _enable_wal_mode(conn, busy_timeout_ms=10000)
         return conn
 
     def get_schema_version(self) -> int:
