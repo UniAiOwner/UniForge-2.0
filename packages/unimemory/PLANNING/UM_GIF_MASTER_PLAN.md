@@ -966,3 +966,37 @@ The eighth failure is newly visible relative to the preceding root run and is a 
 **Decision:** P1 remains **OPEN / NOT CLOSED**. UniMemory's own exact-head package suite is green (180 tests), but the monorepo root gate remains red, the package matrix was skipped, and two explicit direct-database compatibility boundaries still require a documented policy and call-site classification.
 
 **Blocked:** P2.4 UPIS lifecycle advancement and NeoGFM/PyKEEN model benchmarking remain blocked. No model runtime, merge, PR or master update is authorized.
+
+
+
+### 12.25 Latest exact-head CI and direct-database boundary policy — 2026-12-19
+
+**Exact feature-branch head:** `4e6e1e3588c3948b7e3a7642d587ea7bb90ec23a`.
+
+**Latest exact-head workflow run:** `50483125526`.
+- `unimemory-package`: **PASS** — Ruff gate and package test step completed successfully. The job summary does not expose the exact test count; do not infer it from an earlier run.
+- `monorepo-tests`: **FAIL** — Architecture & Dependency DAG gate passed; monorepo Ruff gate passed; root test-suite step failed.
+- The all-package test matrix was **SKIPPED** because the root suite failed. No full monorepo/package-matrix pass is claimed.
+- This is a documentation-only commit after the prior exact-head run; nevertheless, report only the current run's observed job conclusions. The current job summary does not expose root failure names/counts, so the 9-failure breakdown from run `50482768974` remains the last detailed root-failure evidence, not a verified count for this run.
+
+**Refined direct-database compatibility policy (source recheck at the exact branch head):**
+
+1. `EvidenceIntelligenceEngine(db_path=...)` without `project_scope` opens the caller-supplied database directly. A later `project_scope` query is a project-label filter over that selected DB; it is **not** registry-authenticated project isolation. This mode remains a low-level compatibility/test boundary. Production project-aware indexing/query construction must use `project_registry` + `project_scope`; do not describe direct-path mode as registry-proven isolation.
+2. `LiveUniMemoryPort` in `src/uniforge/skill_runtime.py` gives an explicit `db_path` override precedence over `workspace_root` and opens `UniMemoryEngine(db_path=...)` directly. This is caller-directed DB injection, not registry-authenticated isolation. The factory's normal workspace-root path uses `open_project_memory_engine`; however, the current adapter hard-codes `register_if_missing=True`. Treat that as an explicit implementation-level registration choice, not as evidence that a pre-existing trusted project registration was required. Audit whether this auto-registration is acceptable for the production lifecycle before relying on it as a trust boundary.
+3. `build_live_skill_lifecycle_ports` is exercised by `tests/test_skill_runtime.py` with explicit `memory_db_path` overrides. This confirms compatibility/test usage; it does not establish that all production invocations use that mode or that none do. A complete call-graph inventory is still required before assigning production-only or test-only status.
+4. Do not silently remove the direct-path compatibility modes in this checkpoint. First enumerate every caller, classify whether it is test/CLI/production, then decide whether to retain as an explicit unsafe/low-level mode, add an opt-in flag, or migrate to ProjectRegistry. Preserve backward compatibility unless a concrete isolation violation is demonstrated.
+
+**Inventory progress and limitations:**
+- The exact branch tree contains 249 Python files across `packages/unimemory/src/`, `src/uniforge/`, and `packages/unigov/src/`.
+- The current pass rechecked the key project-aware consumers, `EvidenceIntelligenceEngine`, `LiveUniMemoryPort`, `open_project_memory_engine`, the project registry, UniMemory engine, graph projection builder/contracts, CLI and existing compatibility tests.
+- This is a structured targeted review, **not yet a complete 249-file call-site inventory**. Do not claim exhaustive static call-graph coverage.
+- The graph projection builder requires a read-only `ProjectRegistry` for project builds and resolves the source database through the registry. Its project path is therefore separate from the caller-directed compatibility modes above.
+
+**Current decision:** P1 remains **OPEN / NOT CLOSED**. The UniMemory package job is green on the latest exact head, but the monorepo root job is red and its package matrix is skipped. Direct-database compatibility modes and automatic project registration in the SkillRuntime workspace path require an explicit final policy; exhaustive call-site classification is still pending.
+
+**Next actions:**
+1. Complete a bounded but exhaustive inventory of the 249 Python files, recording all `UniMemoryEngine`, `get_engine`, `SemanticGraphManager`, `EvidenceIntelligenceEngine`, `LiveUniMemoryPort`, `project_scope`, `project_root`, and `db_path` occurrences with file/line and caller classification.
+2. Decide whether SkillRuntime's hard-coded `register_if_missing=True` should become a separately authorized registration option or remain with a documented lifecycle rationale.
+3. Keep direct DB modes explicitly classified; add tests for whichever compatibility/opt-in policy is selected.
+4. Rerun exact-head UniMemory and monorepo workflows after any source change; require the full package matrix to execute before P1 closure.
+5. Keep P2.4 and NeoGFM/PyKEEN benchmarking blocked until P1 exit criteria are met. No merge, PR or master update is authorized.
