@@ -57,6 +57,128 @@ class ProposalIntegrationError(RuntimeError):
     """Raised when proposal preconditions fail during atomic integration."""
 
 
+def _verify_unigov_proposal_decision(
+    governance_db_path: Path | str,
+    *,
+    approval_request_id: str,
+    operation_id: str,
+    scope: dict[str, str],
+) -> dict[str, str]:
+    """Verify persisted UniGov Ed25519 HUMAN_APPROVED decision without importing unigov."""
+    db_path = Path(governance_db_path)
+    if db_path.is_symlink() or not db_path.is_file():
+        raise ApprovalGovernanceError("Trusted UniGov governance database is missing or unsafe.")
+    canonical_scope = json.dumps(scope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    expected_scope_hash = hashlib.sha256(f"{operation_id}|{canonical_scope}".encode("utf-8")).hexdigest()
+    now = datetime.now(UTC)
+    conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        try:
+            row = conn.execute(
+                "SELECT * FROM governance_human_approvals WHERE approval_request_id = ?",
+                (approval_request_id,),
+            ).fetchone()
+        except sqlite3.OperationalError as exc:
+            raise ApprovalGovernanceError("Trusted UniGov governance approval table is missing.") from exc
+        if row is None:
+            raise ApprovalGovernanceError("UniGov approval request not found.")
+        if row["revoked_at"] not in (None, ""):
+            raise ApprovalGovernanceError("UniGov approval has been revoked.")
+        if (
+            row["operation_id"] != operation_id
+            or row["operation_type"] != "UPIS_PROPOSAL_DECISION"
+            or row["scope_hash"] != expected_scope_hash
+            or row["scope_json"] != canonical_scope
+            or row["human_status"] != "HUMAN_APPROVED"
+        ):
+            raise ApprovalGovernanceError("UniGov approval operation, scope, or decision mismatch.")
+        if not row["expires_at"]:
+            raise ApprovalGovernanceError("UniGov approval expiry is missing.")
+        expiry = datetime.fromisoformat(str(row["expires_at"]))
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=UTC)
+        if now >= expiry:
+            raise ApprovalGovernanceError("UniGov approval has expired.")
+        actor_id = str(row["approver_id"] or "").strip()
+        actor_role = str(row["approver_role"] or "").strip().lower()
+        allowed_roles = {"founder", "human-operator", "security-reviewer", "release-approver", "maintainer"}
+        forbidden = {"unigov-policy-engine", "policy-engine", "system", "auto", "bot", "agent", "local-operator"}
+        if (
+            not actor_id
+            or actor_id.lower() in forbidden
+            or actor_id.lower().startswith(("agent:", "agent-", "adapter:", "system:", "um-pie", "upis-", "bot:"))
+            or actor_role not in allowed_roles
+        ):
+            raise ApprovalGovernanceError("UniGov approval lacks an authorized human/founder role.")
+        cred_id = str(row["credential_id"] or "").strip()
+        key_id = str(row["key_id"] or "").strip()
+        auth_method = str(row["authentication_method"] or "").strip()
+        cred_sha = str(row["credential_sha256"] or "").strip()
+        if not cred_id or not key_id or not auth_method or not cred_sha:
+            raise ApprovalGovernanceError("UniGov approval lacks cryptographic credential provenance.")
+        has_nonces = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='governance_consumed_nonces'"
+        ).fetchone()
+        if has_nonces:
+            nonce_row = conn.execute(
+                "SELECT 1 FROM governance_consumed_nonces WHERE approval_request_id = ?",
+                (approval_request_id,),
+            ).fetchone()
+            if nonce_row is None:
+                raise ApprovalGovernanceError("UniGov approval credential nonce is not recorded as consumed.")
+        has_revoked = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='governance_revoked_keys'"
+        ).fetchone()
+        if has_revoked:
+            rev = conn.execute(
+                "SELECT 1 FROM governance_revoked_keys WHERE key_id = ? OR principal_id = ?",
+                (key_id, actor_id),
+            ).fetchone()
+            if rev is not None:
+                raise ApprovalGovernanceError("UniGov approving principal or key has been revoked.")
+        has_keys = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='governance_trusted_keys'"
+        ).fetchone()
+        if has_keys:
+            krow = conn.execute(
+                "SELECT status FROM governance_trusted_keys WHERE key_id = ?",
+                (key_id,),
+            ).fetchone()
+            if krow is not None and str(krow["status"]).upper() != "ACTIVE":
+                raise ApprovalGovernanceError(f"UniGov signing key '{key_id}' is not ACTIVE.")
+        return {
+            "actor_id": actor_id,
+            "actor_role": actor_role,
+            "credential_sha256": cred_sha,
+            "key_id": key_id,
+            "operation_id": operation_id,
+        }
+    finally:
+        conn.close()
+
+
+def upis_proposal_approval_scope(
+    proposal_id: str,
+    project_scope: str,
+    proposal_revision: int,
+    content_hash: str,
+    decision: str = "APPROVED",
+) -> dict[str, str]:
+    return {
+        "proposal_id": proposal_id.strip(),
+        "project_scope": project_scope.strip(),
+        "proposal_revision": str(int(proposal_revision)),
+        "content_hash": content_hash.strip(),
+        "decision": decision.strip().upper(),
+    }
+
+
+def upis_proposal_operation_id(scope: dict[str, str], operation_type: str = "UPIS_PROPOSAL_DECISION") -> str:
+    canonical = json.dumps(scope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(f"{operation_type}|{canonical}".encode("utf-8")).hexdigest()
+
+
 def _source_id(project_scope: str, relative_path: str) -> str:
     return f"src-{hashlib.sha256(f'{project_scope}|{relative_path}'.encode()).hexdigest()[:16]}"
 
@@ -442,17 +564,195 @@ class KnowledgeProposalManager:
             actor_id=actor_id,
         )
 
+    def _ensure_unigov_link_table(self) -> None:
+        self.conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS proposal_unigov_links (
+                link_id TEXT PRIMARY KEY,
+                proposal_id TEXT NOT NULL,
+                project_scope TEXT NOT NULL,
+                proposal_revision INTEGER NOT NULL,
+                content_hash TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                governance_approval_request_id TEXT NOT NULL UNIQUE,
+                governance_operation_id TEXT NOT NULL,
+                credential_sha256 TEXT NOT NULL,
+                key_id TEXT NOT NULL,
+                approver_id TEXT NOT NULL,
+                approver_role TEXT NOT NULL,
+                linked_at TEXT NOT NULL
+            )
+            """
+        )
+
+    def approve_with_unigov(
+        self,
+        *,
+        proposal_id: str,
+        project_scope: str,
+        governance_db_path: Path | str,
+        approval_request_id: str,
+        decision: str = "APPROVED",
+        rationale: str = "",
+    ) -> dict[str, Any]:
+        """Apply a proposal decision strictly backed by a verified UniGov HUMAN_APPROVED record."""
+        norm_decision = decision.strip().upper()
+        if norm_decision not in ("APPROVED", "REJECTED", "DEFERRED"):
+            raise ValueError(f"Unsupported proposal decision '{decision}'.")
+        req_id = approval_request_id.strip()
+        if not req_id:
+            raise ApprovalGovernanceError("approval_request_id is required for UniGov-governed proposal decision.")
+
+        row = self.conn.execute(
+            "SELECT * FROM knowledge_proposals WHERE proposal_id = ? AND project_scope = ?",
+            (proposal_id, project_scope),
+        ).fetchone()
+        if not row:
+            raise KeyError(f"Proposal '{proposal_id}' not found in project_scope '{project_scope}'.")
+
+        scope = upis_proposal_approval_scope(
+            proposal_id,
+            project_scope,
+            int(row["proposal_revision"]),
+            str(row["content_hash"]),
+            decision=norm_decision,
+        )
+        operation_id = upis_proposal_operation_id(scope)
+        provenance = _verify_unigov_proposal_decision(
+            governance_db_path,
+            approval_request_id=req_id,
+            operation_id=operation_id,
+            scope=scope,
+        )
+
+        self._ensure_unigov_link_table()
+        existing_link = self.conn.execute(
+            "SELECT proposal_id, decision FROM proposal_unigov_links WHERE governance_approval_request_id = ?",
+            (req_id,),
+        ).fetchone()
+        if existing_link is not None:
+            if str(existing_link["proposal_id"]) != proposal_id or str(existing_link["decision"]) != norm_decision:
+                raise ApprovalGovernanceError("UniGov approval_request_id is already bound to a different proposal.")
+            res = self.get_proposal(proposal_id, project_scope=project_scope)
+            res["idempotent_reuse"] = True
+            return res
+
+        stager_row = self.conn.execute(
+            """
+            SELECT actor_id FROM proposal_lifecycle_events
+            WHERE proposal_id = ? AND project_scope = ? AND to_status = 'DETECTED'
+            ORDER BY created_at ASC LIMIT 1
+            """,
+            (proposal_id, project_scope),
+        ).fetchone()
+        if stager_row and str(stager_row["actor_id"]).strip().lower() == provenance["actor_id"].lower():
+            raise ApprovalGovernanceError(
+                f"Self-approval forbidden: actor '{provenance['actor_id']}' staged proposal '{proposal_id}'."
+            )
+
+        cur_status = row["lifecycle_status"]
+        if cur_status not in ALLOWED_PROPOSAL_TRANSITIONS or norm_decision not in ALLOWED_PROPOSAL_TRANSITIONS[cur_status]:
+            raise InvalidProposalTransitionError(
+                f"Cannot decide '{norm_decision}' from lifecycle_status '{cur_status}'."
+            )
+
+        actor_role = provenance["actor_role"]
+        actor_type = "founder" if actor_role == "founder" else ("human" if actor_role == "human-operator" else "governor")
+        now = datetime.now(UTC).isoformat()
+        approval_id = f"appr-{uuid.uuid4().hex[:12]}"
+        link_id = f"ulnk-{hashlib.sha256(req_id.encode('utf-8')).hexdigest()[:16]}"
+        note = rationale or f"UniGov verified {norm_decision} ({req_id})"
+
+        with db_transaction(self.conn, immediate=True):
+            self.conn.execute(
+                """
+                INSERT INTO proposal_unigov_links (
+                    link_id, proposal_id, project_scope, proposal_revision, content_hash,
+                    decision, governance_approval_request_id, governance_operation_id,
+                    credential_sha256, key_id, approver_id, approver_role, linked_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    link_id,
+                    proposal_id,
+                    project_scope,
+                    int(row["proposal_revision"]),
+                    str(row["content_hash"]),
+                    norm_decision,
+                    req_id,
+                    operation_id,
+                    provenance["credential_sha256"],
+                    provenance["key_id"],
+                    provenance["actor_id"],
+                    actor_role,
+                    now,
+                ),
+            )
+            self.conn.execute(
+                """
+                INSERT INTO approval_records (
+                    approval_id, proposal_id, project_scope, proposal_revision,
+                    content_hash, decision, actor_id, actor_type, rationale, decided_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    approval_id,
+                    proposal_id,
+                    project_scope,
+                    int(row["proposal_revision"]),
+                    str(row["content_hash"]),
+                    norm_decision,
+                    provenance["actor_id"],
+                    actor_type,
+                    note,
+                    now,
+                ),
+            )
+            self._record_transition(
+                proposal_id=proposal_id,
+                project_scope=project_scope,
+                from_status=cur_status,
+                to_status=norm_decision,
+                actor_id=provenance["actor_id"],
+                note=note,
+                now=now,
+            )
+            self.conn.execute(
+                "UPDATE knowledge_proposals SET lifecycle_status = ?, resolved_at = ?, updated_at = ? WHERE proposal_id = ?",
+                (norm_decision, now, now, proposal_id),
+            )
+        res = self.get_proposal(proposal_id, project_scope=project_scope)
+        res["unigov_approval_request_id"] = req_id
+        res["idempotent_reuse"] = False
+        return res
+
     def decide_proposal(
         self,
         *,
         proposal_id: str,
         project_scope: str,
         decision: str,
-        actor_id: str,
-        actor_type: str,
+        actor_id: str = "",
+        actor_type: str = "",
         rationale: str = "",
+        governance_db_path: Path | str | None = None,
+        approval_request_id: str | None = None,
+        require_unigov: bool = False,
     ) -> dict[str, Any]:
         """Apply an explicit authorized human decision (APPROVED, REJECTED, DEFERRED)."""
+        if require_unigov or governance_db_path is not None or approval_request_id is not None:
+            if governance_db_path is None or not (approval_request_id or "").strip():
+                raise ApprovalGovernanceError(
+                    "UniGov-governed proposal decision requires both governance_db_path and approval_request_id."
+                )
+            return self.approve_with_unigov(
+                proposal_id=proposal_id,
+                project_scope=project_scope,
+                governance_db_path=governance_db_path,
+                approval_request_id=str(approval_request_id),
+                decision=decision,
+                rationale=rationale,
+            )
         norm_decision = decision.strip().upper()
         if norm_decision not in ("APPROVED", "REJECTED", "DEFERRED"):
             raise ValueError(f"Unsupported proposal decision '{decision}'.")

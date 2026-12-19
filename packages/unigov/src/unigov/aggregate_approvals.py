@@ -274,3 +274,65 @@ def finalize_global_contribution_approval(
         governance_db_path=governance_db_path,
         approval_request_id=approval_request_id,
     )
+
+
+UPIS_PROPOSAL_OPERATION = "UPIS_PROPOSAL_DECISION"
+
+
+def request_upis_proposal_approval(
+    governance_db_path: Path | str,
+    *,
+    proposal_id: str,
+    project_scope: str,
+    proposal_revision: int,
+    content_hash: str,
+    decision: str = "APPROVED",
+) -> dict[str, Any]:
+    """Create a UniGov request bound to a specific UPIS proposal revision and content hash."""
+    from unimemory.project_intelligence.proposals import (
+        upis_proposal_approval_scope,
+        upis_proposal_operation_id,
+    )
+
+    scope = upis_proposal_approval_scope(
+        proposal_id,
+        project_scope,
+        proposal_revision,
+        content_hash,
+        decision=decision,
+    )
+    operation_id = upis_proposal_operation_id(scope, operation_type=UPIS_PROPOSAL_OPERATION)
+    return create_approval_request(
+        Path(governance_db_path),
+        operation_id=operation_id,
+        operation_type=UPIS_PROPOSAL_OPERATION,
+        scope=scope,
+        evidence_refs=[f"upis-proposal:{project_scope}:{proposal_id}:rev{proposal_revision}"],
+        policy_context={
+            "proposal_id": proposal_id,
+            "project_scope": project_scope,
+            "proposal_revision": str(proposal_revision),
+            "authorization_domain": "UM-GIF-UPIS",
+        },
+    )
+
+
+def finalize_upis_proposal_approval(
+    governance_db_path: Path | str,
+    proposal_manager: Any,
+    *,
+    proposal_id: str,
+    project_scope: str,
+    approval_request_id: str,
+    decision: str = "APPROVED",
+    rationale: str = "",
+) -> dict[str, Any]:
+    """Approve/decide a UPIS proposal only after UniGov's Ed25519 HUMAN_APPROVED decision is verified."""
+    return proposal_manager.approve_with_unigov(
+        proposal_id=proposal_id,
+        project_scope=project_scope,
+        governance_db_path=governance_db_path,
+        approval_request_id=approval_request_id,
+        decision=decision,
+        rationale=rationale,
+    )

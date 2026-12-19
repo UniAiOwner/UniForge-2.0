@@ -181,12 +181,25 @@ class GraphProjectionBuilder:
             fact_id = str(row["fact_id"])
             provenance = str(row.get("provenance") or "unspecified")
             authority = str(row.get("authority") or "unspecified")
+            is_current = int(row.get("is_current", 1))
+            tx_to_val = str(row["tx_to"]) if row.get("tx_to") is not None else None
+            tx_from_val = str(row["tx_from"]) if row.get("tx_from") is not None else None
+            source_version = tx_from_val or str(row["valid_from"])
+            auth_low = authority.strip().lower()
+            prov_low = provenance.strip().lower()
+            if "revoked" in auth_low or "revoked" in prov_low:
+                lifecycle_status = "revoked"
+            elif is_current == 0 or tx_to_val is not None:
+                lifecycle_status = "superseded"
+            else:
+                lifecycle_status = "active"
             evidence = EvidenceReference(
                 source_kind="SEMANTIC_FACT",
                 source_id=fact_id,
                 source_revision=source_revision,
                 provenance=provenance,
                 authority=authority,
+                locator=f"version:{source_version};status:{lifecycle_status}",
             )
             entity_values = (str(row["subject"]), str(row["object"]))
             node_ids = [stable_node_id(scope, "ENTITY", value) for value in entity_values]
@@ -206,11 +219,15 @@ class GraphProjectionBuilder:
                         "canonical_key": value.strip().casefold(),
                         "display_name": value.strip(),
                         "description": "",
-                        "attributes": {},
+                        "attributes": {"source_revision": source_revision, "lifecycle_statuses": []},
                         "evidence": {},
                     },
                 )
                 record["evidence"][fact_id] = evidence
+                statuses = record["attributes"]["lifecycle_statuses"]
+                if lifecycle_status not in statuses:
+                    statuses.append(lifecycle_status)
+                    statuses.sort()
 
             edge_records.append(
                 GraphEdge(
@@ -225,10 +242,16 @@ class GraphProjectionBuilder:
                     fact_id=fact_id,
                     valid_from=str(row["valid_from"]),
                     valid_to=str(row["valid_to"]) if row["valid_to"] is not None else None,
-                    tx_from=str(row["tx_from"]) if row["tx_from"] is not None else None,
-                    tx_to=str(row["tx_to"]) if row["tx_to"] is not None else None,
+                    tx_from=tx_from_val,
+                    tx_to=tx_to_val,
                     provenance=provenance,
                     authority=authority,
+                    lifecycle_status=lifecycle_status,
+                    attributes={
+                        "source_version": source_version,
+                        "lifecycle_status": lifecycle_status,
+                        "is_current": bool(is_current),
+                    },
                     evidence=(evidence,),
                 )
             )

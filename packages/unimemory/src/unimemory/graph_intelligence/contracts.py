@@ -110,6 +110,8 @@ class GraphEdge(ContractModel):
     tx_to: str | None = None
     provenance: str = Field(min_length=1)
     authority: str = Field(min_length=1)
+    lifecycle_status: str = "active"
+    attributes: dict[str, Any] = Field(default_factory=dict)
     evidence: tuple[EvidenceReference, ...] = ()
 
 
