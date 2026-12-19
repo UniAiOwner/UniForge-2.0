@@ -250,11 +250,11 @@ def _scan_runtime_pillars(abs_root: Path, *, timeout_seconds: float = 5.0) -> Di
     eng_ref: List[Any] = []
 
     def _mem_scan() -> Tuple[int, int]:
-        from unimemory.engine import UniMemoryEngine
+        from uniforge.memory_routing import open_project_memory_engine
 
         if cancel_flag.is_set():
             return 0, 0
-        eng = UniMemoryEngine()
+        eng = open_project_memory_engine(abs_root, register_if_missing=True)
         eng_ref.append(eng)
         eng.conn.set_progress_handler(lambda: 1 if cancel_flag.is_set() else 0, 500)
         try:
