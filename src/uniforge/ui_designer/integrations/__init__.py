@@ -31,13 +31,13 @@ from uniforge.ui_designer.integrations.orchestrator import (
 from uniforge.ui_designer.integrations.registry import IntegrationRegistry
 
 
-def build_default_integration_registry() -> IntegrationRegistry:
-    """Register all 11 UniForge ecosystem adapters with honest capability probing."""
+def build_default_integration_registry(*, project_registry=None) -> IntegrationRegistry:
+    """Register all 11 adapters; optionally bind UniMemory to an UPIS ProjectRegistry."""
     reg = IntegrationRegistry()
     for adapter in (
         UniGovAdapter(),
         UniSkillAdapter(),
-        UniMemoryAdapter(),
+        UniMemoryAdapter(project_registry=project_registry),
         UniVerifyAdapter(),
         UniExecAdapter(),
         UniBusAdapter(),
