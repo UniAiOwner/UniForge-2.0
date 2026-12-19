@@ -1000,3 +1000,46 @@ The eighth failure is newly visible relative to the preceding root run and is a 
 3. Keep direct DB modes explicitly classified; add tests for whichever compatibility/opt-in policy is selected.
 4. Rerun exact-head UniMemory and monorepo workflows after any source change; require the full package matrix to execute before P1 closure.
 5. Keep P2.4 and NeoGFM/PyKEEN benchmarking blocked until P1 exit criteria are met. No merge, PR or master update is authorized.
+
+
+
+### 12.26 Connection-injection audit conclusion and P1 gate decision — 2026-12-19
+
+**Audit target:** feature branch `feat/um-gif-01-repo-fit-readme`, exact source head `c595cc9e1fa10ee2c0065f94ca1d4f9d9382b208`.
+
+**Scope and method:** Reviewed the 249-file Python source tree under `packages/unimemory/src/`, `src/uniforge/`, and `packages/unigov/src/` as the inventory boundary; performed targeted exact-ref reads of the engine/registry/CLI, all identified project-aware UniForge consumers, the UniGov invocation/progressive-context path, UI Designer adapter, Evidence RAG and SkillRuntime ports, UniWatch/UniGov global consumers, graph projection builder, and the direct-connection test fixtures. This is a completed connection-injection boundary review of the identified call paths, not a claim that every line of all 249 files was manually read or that a whole-program static call graph was generated.
+
+**Production project-aware routes — reviewed and accepted:**
+- UniMemory CLI: `_engine_for_scope` routes non-GLOBAL project scope through `ProjectRegistry.open_project_engine`; `GLOBAL` remains explicit global. The remaining `get_engine()` CLI commands do not accept a project scope.
+- UniForge composition bridge: `_memory_engine_for_request` uses the global engine only for requests without `project_scope`; a scoped request requires an injected registry and opens the registered engine.
+- UI Designer UniMemory adapter: scoped requests require an explicitly injected registry; unscoped requests use the global engine.
+- Activator, Change Tracker, Task Engine, Repo Anatomy, and SkillRuntime workspace-root mode use `open_project_memory_engine` with the workspace root and explicit registration bootstrap.
+- UniGov UnifiedInvocation builds a registry for the invocation workspace, validates an existing project-root binding, then opens that project's engine. It does not fall back to the global engine.
+- Soak observer opens `soak_pilot` from its explicit registry and binds adapter DB identity to the opened engine.
+- Android RAG CLI: `index` and `verify` use a registry-bound project engine; `query --project` requires an existing registry entry; `status` and unscoped query are explicitly global/unscoped operations.
+- Graph projection builder uses the read-only project registry to resolve project DB identity. SemanticGraphManager instances inside UniMemory receive scope/path from their owning engine or an explicit SQLite connection in the migrator.
+
+**Intentional global paths — accepted as installation/platform scope, not project scope:**
+- UniGov doctor checks the installation-wide `~/.unicortex/brain_memory.db` substrate.
+- UniWatch `check_unibeacon_drift` consults the global mission beacon; its API has no project identifier and is not a project evidence query.
+- UniMemory CLI commands without a project/scope option and the composition/UI Designer adapters when no project scope is supplied remain explicit global legacy operations.
+- `packages/unimemory/migrator.py` constructs `SemanticGraphManager` from the caller-supplied migration connection; this is explicit connection injection, not a global engine lookup.
+- Deliberation and Sovereign Triad source files import the memory accessor but the reviewed code path does not invoke it.
+
+**Direct DB compatibility boundaries — retained, not represented as registry-authenticated isolation:**
+1. `EvidenceIntelligenceEngine(db_path=...)` creates a caller-selected database. The legacy direct-path mode permits project labels/filters against that DB; it does not prove registry binding or physical per-project isolation. Exact-ref production Android RAG project operations use registry-bound construction. The direct-path project-labelled behavior is exercised by `tests/test_uf_rag_01.py`; retain it only as a low-level compatibility/test boundary until it is migrated or made an explicit opt-in. Never describe it as registry-authenticated.
+2. `LiveUniMemoryPort(db_path=...)` gives a caller-supplied DB path precedence over `workspace_root`; workspace-root mode otherwise uses the registry helper. The exact-ref `build_live_skill_lifecycle_ports(memory_db_path=...)` caller found in the reviewed source is the test suite `tests/test_skill_runtime.py`. Treat direct DB injection as test/low-level compatibility, not as the production project-isolation path. A future hardening change should make this mode explicitly opt-in or reject simultaneous DB override + workspace identity by default.
+3. `open_project_memory_engine(..., register_if_missing=True)` and the UniGov invocation's first-use registration are explicit bootstrap behavior against a caller-supplied workspace root. Existing registrations are checked for root mismatch and rejected. This is a controlled first-use trust decision, not proof that every project was pre-registered by an administrator; document this distinction.
+4. UniGov UnifiedInvocation currently catches a broad exception around registry open and sets `retriever=None`. It does not fall back to global memory, so this is not a cross-project leak, but it can silently degrade project-memory retrieval. Track a follow-up to surface the failure in invocation diagnostics or narrow the caught exceptions.
+
+**Connection-injection audit disposition:** `CONNECTION_INJECTION_REVIEWED_WITH_EXPLICIT_COMPATIBILITY_BOUNDARIES`. No production call path reviewed here was found to take an explicit project scope and silently route it to the process-global UniMemory engine. The two direct-path APIs above remain caller-directed compatibility surfaces and must not be used as evidence of registry-backed isolation. The broad UniGov retrieval exception handling is an observability/availability follow-up, not a global fallback.
+
+**Exact-head CI evidence — run `50487144735` for this source head:**
+- UniMemory package job: **PASS** (Ruff and package test step passed).
+- Architecture & Dependency DAG gate: **PASS**.
+- Monorepo Ruff gate: **PASS**.
+- Root suite: **481 passed, 8 failed, 6 skipped**.
+- All-nine-package matrix: **SKIPPED** because the root suite failed.
+- The 8 root failures are outside the UniMemory package: Dialogue Orchestrator challenge flow; UniForge–AiForge MCP bridge BrokenPipe; three UniExec sandbox tests; UniBus/UniWatch timeout propagation; UniSkill dangling-symlink hygiene; and UI Designer Android build-gate expectation. Their being outside UniMemory does not waive the monorepo exit gate.
+
+**P1 decision: NOT CLOSED.** The connection-injection boundary review is complete for the identified production routes, with the compatibility boundaries and follow-ups above recorded. However, the exact-head monorepo workflow is red and the package matrix did not execute. P1 must remain **OPEN** until an exact-head run has a passing root suite and the full package matrix executes successfully, alongside the UniMemory package gate. Do not advance P2.4 UPIS lifecycle linkage or NeoGFM/PyKEEN benchmarking before that gate passes. No merge, PR, or master update is authorized.
