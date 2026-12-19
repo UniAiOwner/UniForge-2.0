@@ -328,3 +328,42 @@ def test_neighborhood_cache_does_not_survive_database_file_replacement(
         ("ReplacementSeed", "NewDatabase", 1.0)
     ]
     opened[-1].close()
+
+
+def test_project_intelligence_engine_rejects_foreign_database_connection(
+    tmp_path: Path,
+) -> None:
+    from unimemory.project_intelligence.engine import ProjectIntelligenceEngine
+
+    expected_path = tmp_path / "expected-project.db"
+    expected_bootstrap = init_db(expected_path)
+    expected_bootstrap.close()
+    foreign_conn = init_db(tmp_path / "foreign-project.db")
+    try:
+        engine = ProjectIntelligenceEngine(
+            foreign_conn,
+            project_scope="project-a",
+            expected_database_path=expected_path,
+        )
+        with pytest.raises(PermissionError, match="bound to a different database"):
+            engine._get_conn()
+    finally:
+        foreign_conn.close()
+
+
+def test_project_intelligence_engine_accepts_its_bound_database_connection(
+    tmp_path: Path,
+) -> None:
+    from unimemory.project_intelligence.engine import ProjectIntelligenceEngine
+
+    expected_path = tmp_path / "expected-project.db"
+    conn = init_db(expected_path)
+    try:
+        engine = ProjectIntelligenceEngine(
+            conn,
+            project_scope="project-a",
+            expected_database_path=expected_path,
+        )
+        assert engine._get_conn() is conn
+    finally:
+        conn.close()
