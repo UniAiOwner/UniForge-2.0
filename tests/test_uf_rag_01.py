@@ -154,3 +154,26 @@ def test_project_scoped_evidence_rag_rejects_other_project_query(tmp_path: Path)
             engine.query_intelligence("test", project_scope="project-b")
     finally:
         engine.close()
+
+
+def test_project_scoped_evidence_rag_rejects_foreign_workspace_root(tmp_path: Path) -> None:
+    import pytest
+
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    project_root = tmp_path / "project-a"
+    foreign_root = tmp_path / "project-b"
+    project_root.mkdir()
+    foreign_root.mkdir()
+    registry = ProjectRegistry(storage_root=tmp_path / ".uniforge")
+    registry.register_project("project-a", project_root)
+
+    engine = EvidenceIntelligenceEngine(
+        project_registry=registry,
+        project_scope="project-a",
+    )
+    try:
+        with pytest.raises(PermissionError, match="does not match registered project root"):
+            engine.detect_stale_files(foreign_root, project_id="project-a")
+    finally:
+        engine.close()
