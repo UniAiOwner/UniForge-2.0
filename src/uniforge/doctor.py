@@ -338,16 +338,21 @@ def check_runtime_data_governance(home_dir: Path | None = None) -> Dict[str, Any
 
 
 def check_flagship_engines(suite_root: Path | None = None) -> Dict[str, Any]:
-    """Verify the 9 sub-packages + 2 flagship core engines (UniReview & UiDesigner = 11 capabilities)."""
+    """Verify all sub-packages + UniReview & UiDesigner flagship pillars (11 capabilities)."""
     root = suite_root or SUITE_ROOT
     pkgs = discover_packages(root)
-    unireview_ok = (root / "src" / "uniforge" / "unireview.py").is_file()
-    uidesigner_ok = (root / "src" / "uniforge" / "ui_designer" / "architecture" / "adaptive_layout.py").is_file()
+    unireview_ok = (
+        (root / "packages" / "unireview" / "src" / "unireview" / "engine.py").is_file()
+        or (root / "src" / "uniforge" / "unireview.py").is_file()
+    )
+    uidesigner_ok = (
+        (root / "packages" / "ui_designer" / "src" / "ui_designer" / "architecture" / "adaptive_layout.py").is_file()
+        or (root / "src" / "uniforge" / "ui_designer" / "architecture" / "adaptive_layout.py").is_file()
+    )
     flagships = [name for name, ok in (("UniReview", unireview_ok), ("UiDesigner", uidesigner_ok)) if ok]
-    total_caps = len(pkgs) + len(flagships)
     passed = len(pkgs) > 0 and unireview_ok and uidesigner_ok
     details = (
-        f"{len(pkgs)} sub-packages + {len(flagships)} flagship engines ({', '.join(flagships)}) = {total_caps} capabilities"
+        f"{len(pkgs)} packages ({', '.join(flagships)} verified) = {len(pkgs)} capabilities"
     )
     return {
         "name": "UniForge 11 Capabilities (9+2)",

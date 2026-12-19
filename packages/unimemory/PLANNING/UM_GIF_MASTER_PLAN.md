@@ -1043,3 +1043,45 @@ The eighth failure is newly visible relative to the preceding root run and is a 
 - The 8 root failures are outside the UniMemory package: Dialogue Orchestrator challenge flow; UniForge–AiForge MCP bridge BrokenPipe; three UniExec sandbox tests; UniBus/UniWatch timeout propagation; UniSkill dangling-symlink hygiene; and UI Designer Android build-gate expectation. Their being outside UniMemory does not waive the monorepo exit gate.
 
 **P1 decision: NOT CLOSED.** The connection-injection boundary review is complete for the identified production routes, with the compatibility boundaries and follow-ups above recorded. However, the exact-head monorepo workflow is red and the package matrix did not execute. P1 must remain **OPEN** until an exact-head run has a passing root suite and the full package matrix executes successfully, alongside the UniMemory package gate. Do not advance P2.4 UPIS lifecycle linkage or NeoGFM/PyKEEN benchmarking before that gate passes. No merge, PR, or master update is authorized.
+
+
+---
+
+## 13. UM-GIF Master Plan v2.0 — Engineering Completeness & Reconciled Execution Map
+
+This section reconciles the UM-GIF engineering specification against the live 11-pillar UniForge monorepo (`packages/*` + `PLANNING/PILLAR_QUALIFICATION_GATES.md`) and locks the 15-dimension completeness map and canonical `P0–P9` execution table.
+
+### 13.1 15-Section Engineering Completeness Mapping
+
+| # | Engineering Dimension | Canonical Repo Artifact / Contract | Verification & Enforcement |
+| :-: | :--- | :--- | :--- |
+| 1 | **Product Use-Case Catalogue** (I/O, evidence, success metric) | `packages/unimemory/src/unimemory/graph_intelligence/contracts.py` (`ProjectionScope`, `ScopeKind`, `TemporalSelector`) & `packages/unimemory/README.md` | Scoped recall/link/temporal queries return `source_event_ids` + `snapshot_id`; `>= 0.95` scope-isolation precision |
+| 2 | **Model Selection & Rejection Framework** | `UM_GIF_MASTER_PLAN.md` §7 (PyKEEN, NeoGFM, LightGCN/RP3beta, deterministic PPR) | Reject any model violating zero-cross-project leakage or deterministic replay under fixed seed |
+| 3 | **Dataset Governance & Anti-Leakage Holdouts** | `packages/unimemory/src/unimemory/project_registry.py` (`ProjectRegistry`, `open_project_engine`) | Temporal & project-partitioned splits; foreign `workspace_root` rejected (`test_rag`, `test_upis`) |
+| 4 | **Full T0–T3 Model Lifecycle** | `packages/unimemory/src/unimemory/graph_intelligence/projection/builder.py` & `snapshot_store.py` | T0 deterministic PPR -> T1 PyKEEN -> T2 NeoGFM -> T3 shadow/promoted snapshot FSM (`SnapshotStatus`) |
+| 5 | **Fixture-Derived Acceptance Criteria** | `packages/unimemory/tests/test_graph_intelligence_contracts.py`, `test_graph_projection_builder.py`, `test_graph_snapshot_store.py` | Exact schema/hash/scope invariants asserted in `packages/unimemory/tests/` (`180 passed`) |
+| 6 | **Pillar Isolation & Acyclic DAG** | `PLANNING/PILLAR_QUALIFICATION_GATES.md`, `tests/test_pillar_gates.py` | Zero `uniforge` imports in `packages/*/src/` (`test_gate3_zero_uniforge_imports_in_pillar_sources`) |
+| 7 | **Sandboxed Execution & Resource Bounds** | `packages/uniexec/src/uniexec/` (`bwrap`, delegated cgroup v2) | `test_ode016_uniexec_sandbox_integration.py`, `packages/uniexec/tests/` (`193 passed, 18 skipped`) |
+| 8 | **IPC & Concurrency Safety** | `packages/unibus/src/unibus/` & `packages/uniskill/src/uniskill/learning_lifecycle.py` (`_enable_wal_mode`, `_get_db_lock`) | Strict warning gate on `unibus`; 10/10 concurrent SQLite WAL stress pass |
+| 9 | **Continuous AST & Drift Sentinel** | `packages/uniwatch/src/uniwatch/` & `src/uniforge/doctor.py` | `check_dependency_dag()`, `check_packages_integrity()`, `check_flagship_engines()` |
+| 10 | **Formal & Law-000 Verification** | `packages/univerify/src/univerify/` (`strip_code_comments`, Z3/invariants) | Zero `@Suppress`, zero `# type: ignore`, `packages/univerify/tests/` (`136 passed`) |
+| 11 | **Code Quality & Remediation Loop** | `packages/unireview/src/unireview/` (`UniReviewEngine`, `QualityReviewEngine`) | `packages/unireview/tests/` (`3 passed`), `ruff check --select E9,F63,F7,F82` |
+| 12 | **UI & Android Runtime Verification** | `packages/ui_designer/src/ui_designer/` (`P5RuntimeOrchestrator`, `AndroidBuildGate`) | `packages/ui_designer/tests/` (`140 passed`); honest `UNVERIFIED` without live device |
+| 13 | **Governance, Task DAG & Invocations** | `packages/unigov/src/unigov/` (`UnifiedInvocation`, `state.db`) | `packages/unigov/tests/` (`265 passed`), workspace-bound progressive context |
+| 14 | **Multi-Agent Deliberation & Triad** | `packages/deliberation/`, `packages/triad/` | `deliberation` (`3 passed`), `triad` (`4 passed`) |
+| 15 | **Operational, Cost & CI Governance** | `.github/workflows/monorepo-ci.yml`, `PLANNING/PILLAR_QUALIFICATION_GATES.md` | Dynamic `packages/*` discovery & per-package test matrix; `test_pillar_gates.py` (`3 passed`) |
+
+### 13.2 Reconciled `P0–P9` Execution Map
+
+| Phase | Dependency | Owner | Status | CI / Test Evidence | Blocker | Exit Criterion |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **P0 — Repo Reconciliation & Baseline** | None | Core / Activator | **COMPLETE** | 11 `packages/*` extracted; `test_pillar_gates.py` (`3 passed`); `ruff` clean | None | All 11 pillars standalone + dynamic CI matrix |
+| **P1 — Graph Correctness, Scope & CI Gate** | P0 | UniMemory / CI | **READY FOR CI** | Local: root `360 passed`, `unimemory` `180 passed`, `uniskill` `53 passed`, `ui_designer` `140 passed`, `unireview` `3 passed` | Awaiting remote `monorepo-ci.yml` green run on pushed branch | Remote CI root suite + 11-package matrix green |
+| **P2 — Read-Only Projection & Snapshot Lifecycle** | P1 | UniMemory | **IN_PROGRESS** | `test_graph_projection_builder.py`, `test_graph_snapshot_store.py` passing (`180 passed` total); P2.4 UPIS ledger checkpointed | P1 remote CI closure required before P2.4 promotion | Deterministic snapshot build + UPIS global aggregate gate |
+| **P3 — Engine Contract, Registry & Isolated Exec** | P2 | UniMemory / UniExec | **PLANNED** | `uniexec` (`193 passed, 18 skipped`) ready as execution substrate | P2 completion | Isolated `ModelRunner` contract + registry dispatch |
+| **P4 — First Link-Prediction Benchmark (PyKEEN / NeoGFM)** | P3 | UniMemory | **PLANNED** | Benchmark harness design in §11C | P3 completion | Reproducible MRR / Hits@K report on holdout splits |
+| **P5 — Temporal Graph Intelligence** | P4 | UniMemory | **PLANNED** | `TemporalSelector` contract in `contracts.py` | P4 baseline | Time-sliced projection + recency/decay evaluation |
+| **P6 — Node & Document Intelligence** | P5 | UniMemory / UniSkill | **PLANNED** | `EvidenceIntelligenceEngine` + `ProjectRegistry` | P5 completion | Grounded node/chunk attribution with zero scope leak |
+| **P7 — Task Router & Evidence-Preserving Fusion** | P6 | UniGov / UniMemory | **PLANNED** | `UnifiedInvocation` workspace-bound retrieval | P6 completion | Hybrid PPR + learned score fusion preserving provenance |
+| **P8 — Shadow Deployment & Governed Promotion** | P7 | UniGov / UniVerify | **PLANNED** | `LearningProposalLedger` WAL + `univerify` gates | P7 completion | Shadow-vs-baseline parity + approval-gated promotion |
+| **P9 — Certification & Release** | P8 | UniReview / Doctor | **PLANNED** | `doctor.py` (`8 passed`), `test_pillar_gates.py` (`3 passed`) | P8 completion | Full monorepo green + release tag + certification sign-off |

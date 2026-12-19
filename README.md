@@ -35,7 +35,10 @@ F --> G["Certification & Release"]
 | 7 | **UniWatch** | `packages/uniwatch` | Linux Inotify Continuous AST Sentinel |
 | 8 | **Sovereign Triad** | `packages/triad` | Python + Kotlin + AppSec Specialist Council |
 | 9 | **Deliberation** | `packages/deliberation` | Frontal Lobe Deliberative Councils & MCTS Planner |
-| 10 | **UniUiDesigner** | `src/uniforge/ui_designer` | P0–P12 Autonomous UI, Adaptation, Visual QA & Android Engineering |
+| 10 | **UniUiDesigner** | `packages/ui_designer` | P0–P12 Autonomous UI, Adaptation, Visual QA & Android Engineering |
+| 11 | **UniReview** | `packages/unireview` | Multi-Dimensional Code Quality Review, Remediation & Auto-Fix Loop |
+
+> **11 + N Pillar Qualification Gates:** Every current (11) and future (12+) pillar lives under `packages/<pillar>/` and is enforced by [PLANNING/PILLAR_QUALIFICATION_GATES.md](PLANNING/PILLAR_QUALIFICATION_GATES.md) and `tests/test_pillar_gates.py`.
 
 ---
 
@@ -45,11 +48,11 @@ F --> G["Certification & Release"]
 # Activate governance, memory, and diagnostics in a project
 uniforge activate
 
-# Run holistic 17-pillar diagnostics
+# Run holistic diagnostics
 uniforge doctor
 
 # Run isolated UI Designer & Android compatibility tests
-UNICORTEX_BRAIN_MEMORY_DB=/tmp/uniforge_test_brain.db pytest tests/ui_designer/ tests/test_design_engine.py tests/test_android_engine.py -q
+UNICORTEX_BRAIN_MEMORY_DB=/tmp/uniforge_test_brain.db pytest packages/ui_designer/tests/ tests/test_design_engine.py tests/test_android_engine.py -q
 ```
 
 ---

@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
-from uniforge.ui_designer.design_system.color_engine import (
+from ui_designer.design_system.color_engine import (
     contrast_ratio as contrast_ratio,
     ensure_contrast as ensure_contrast,
     relative_luminance as relative_luminance,
