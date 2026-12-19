@@ -31,20 +31,42 @@ from unimemory.working import WorkingMemoryManager
 
 class UniMemoryEngine:
 
-    def __init__(self, db_path: Path | None = None, read_only: bool = False):
+    def __init__(
+        self,
+        db_path: Path | None = None,
+        read_only: bool = False,
+        *,
+        project_scope: str | None = None,
+        expected_database_path: Path | str | None = None,
+    ):
         env_db = os.environ.get("UNICORTEX_BRAIN_MEMORY_DB")
         self.db_path = Path(db_path) if db_path is not None else (Path(env_db) if env_db else BRAIN_MEMORY_DB)
+        expected_path = (
+            Path(expected_database_path).resolve()
+            if expected_database_path is not None
+            else (self.db_path.resolve() if project_scope is not None else None)
+        )
+        if project_scope is not None and expected_path != self.db_path.resolve():
+            raise ValueError("project-scoped UniMemoryEngine must use its expected database path")
         if read_only:
             self.conn = get_db_connection(self.db_path, mode=ConnectionMode.READ_ONLY)
         else:
             self.conn = init_db(self.db_path)
         self.working = WorkingMemoryManager(self.conn)
         self.episodic = EpisodicMemoryManager(self.conn)
-        self.semantic = SemanticGraphManager(self.conn)
+        self.semantic = SemanticGraphManager(
+            self.conn,
+            project_scope=project_scope,
+            expected_database_path=expected_path,
+        )
         self.vfs = CodebaseVFSManager(self.conn)
         self.procedural = ProceduralMemoryManager(self.conn)
         self.project_intelligence = ProjectIntelligenceEngine(self.conn)
-        self.retriever = UnifiedRetriever(self.conn)
+        self.retriever = UnifiedRetriever(
+            self.conn,
+            project_scope=project_scope,
+            expected_database_path=expected_path,
+        )
         self.beacon = BeaconManager(db_conn=self.conn, db_path=self.db_path)
         if not read_only:
             self.project_intelligence.recover_incomplete_runs()
