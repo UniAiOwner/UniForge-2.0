@@ -70,8 +70,22 @@ def _source_id(project_scope: str, rel_path: str) -> str:
 class ProjectIntelligenceEngine:
     """Orchestrates deterministic project understanding, reconciliation, and state queries."""
 
-    def __init__(self, db_conn: sqlite3.Connection | None = None):
+    def __init__(
+        self,
+        db_conn: sqlite3.Connection | None = None,
+        *,
+        project_scope: str | None = None,
+        expected_database_path: Path | str | None = None,
+    ):
         self._conn = db_conn
+        self.project_scope = project_scope
+        self.expected_database_path = (
+            Path(expected_database_path).resolve()
+            if expected_database_path is not None
+            else None
+        )
+        if project_scope is not None and self.expected_database_path is None:
+            raise ValueError("project-scoped ProjectIntelligenceEngine requires an expected database path")
 
     def _get_conn(self) -> sqlite3.Connection:
         if self._conn is not None:
@@ -96,7 +110,11 @@ class ProjectIntelligenceEngine:
             raise ValueError(f"Project root does not exist or is not a directory: {project_path}")
 
         conn = self._get_conn()
-        reconciler = KnowledgeReconciler(conn)
+        reconciler = KnowledgeReconciler(
+            conn,
+            project_scope=self.project_scope,
+            expected_database_path=self.expected_database_path,
+        )
         run_id = f"run-{uuid.uuid4().hex[:12]}"
         now = datetime.now(UTC).isoformat()
 
@@ -595,7 +613,11 @@ class ProjectIntelligenceEngine:
     ) -> dict[str, Any]:
         from unimemory.project_intelligence.proposals import KnowledgeProposalManager
 
-        return KnowledgeProposalManager(self._get_conn()).stage_document_proposal(
+        return KnowledgeProposalManager(
+            self._get_conn(),
+            project_scope=self.project_scope,
+            expected_database_path=self.expected_database_path,
+        ).stage_document_proposal(
             project_scope=project_scope,
             project_root=project_root,
             relative_path=relative_path,
