@@ -88,6 +88,13 @@ class UniMemoryEngine:
             )
         return self.project_scope
 
+    def _assert_project_root(self, project_root: Path | str) -> None:
+        bound_root = getattr(self, "project_root", None)
+        if bound_root is not None and Path(project_root).expanduser().resolve() != bound_root:
+            raise PermissionError(
+                f"UniMemory project '{self.project_scope}' cannot operate on workspace '{project_root}'"
+            )
+
     def close(self) -> None:
         """Closes the underlying SQLite connection cleanly."""
         if getattr(self, "conn", None) is not None:
@@ -133,6 +140,10 @@ class UniMemoryEngine:
         status: str = "SUCCESS"
     ) -> dict[str, Any]:
         """Stores an episodic execution trace for Law-STARK failure blocking."""
+        if self.project_scope is not None and project != self.project_scope:
+            raise PermissionError(
+                f"UniMemory engine scope '{self.project_scope}' cannot record episode for '{project}'"
+            )
         ep = self.episodic.record_episode(
             project=project,
             goal=goal,
@@ -157,6 +168,7 @@ class UniMemoryEngine:
     def sync_project(self, project_path: Path, project_name: str | None = None) -> dict[str, Any]:
         """Indexes source code symbols and AST elements for a project."""
         p_path = Path(project_path)
+        self._assert_project_root(p_path)
         p_name = project_name or p_path.name
         return self.vfs.index_project(project_name=p_name, project_path=p_path)
 
@@ -254,6 +266,7 @@ class UniMemoryEngine:
         target_files: list[str] | tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
         """Synchronize project plans, ADRs, reports, and source files via UM-PIE."""
+        self._assert_project_root(project_path)
         return self.project_intelligence.sync_project_knowledge(
             project_path=project_path,
             project_scope=self._resolve_project_scope(project_scope),
@@ -302,6 +315,7 @@ class UniMemoryEngine:
         return self.project_intelligence.reject_entity_candidate(candidate_id)
 
     def sync_unigov_plan(self, project_root: Path | str, project_scope: str = "GLOBAL"):
+        self._assert_project_root(project_root)
         return self.project_intelligence.sync_unigov_plan(project_root=project_root, project_scope=self._resolve_project_scope(project_scope))
 
     def stage_knowledge_proposal(
@@ -314,6 +328,7 @@ class UniMemoryEngine:
         as_of_valid_at: str | None = None,
         as_of_tx_at: str | None = None,
     ):
+        self._assert_project_root(project_root)
         return self.project_intelligence.stage_knowledge_proposal(
             project_scope=self._resolve_project_scope(project_scope),
             project_root=project_root,
@@ -368,6 +383,8 @@ class UniMemoryEngine:
         auto_index: bool = True,
         fail_at_stage: str | None = None,
     ):
+        if project_root is not None:
+            self._assert_project_root(project_root)
         return self.project_intelligence.integrate_knowledge_proposal(
             proposal_id=proposal_id,
             project_scope=self._resolve_project_scope(project_scope),
