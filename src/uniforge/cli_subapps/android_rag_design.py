@@ -169,6 +169,22 @@ def android_release_check(
 
 
 
+
+def _open_rag_project_registry(storage: Path, project_id: str, project_root: Path):
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    root = project_root.expanduser().resolve()
+    registry = ProjectRegistry(storage_root=storage)
+    record = registry.get_project(project_id)
+    if record is None:
+        registry.register_project(project_id, root)
+    elif Path(str(record["project_root"])).resolve() != root:
+        raise typer.BadParameter(
+            f"Project '{project_id}' is registered to a different root in {storage}"
+        )
+    return registry
+
+
 @rag_app.command("status")
 def rag_status_cmd(json_out: bool = typer.Option(False, "--json", help="Output JSON")) -> None:
     """Show UniMemory and UF-RAG-01 evidence ledger counts."""
@@ -189,14 +205,17 @@ def rag_status_cmd(json_out: bool = typer.Option(False, "--json", help="Output J
 def rag_index_cmd(
     repo: Path = typer.Argument(Path("."), help="Target repository root"),
     project_id: Optional[str] = typer.Option(None, "--project", help="Project scope override"),
+    storage: Path = typer.Option(Path(".uniforge"), "--storage", "-s", help="UPIS project registry storage"),
     json_out: bool = typer.Option(False, "--json", help="Output JSON"),
 ) -> None:
-    """Idempotently ingest UniGov, campaign evidence, wiring graph, and change logs into UniMemory."""
+    """Idempotently ingest evidence into the registered project's isolated UniMemory database."""
     from uniforge.evidence_rag import EvidenceIntelligenceEngine
 
-    eng = EvidenceIntelligenceEngine()
+    pid = project_id or repo.resolve().name
+    registry = _open_rag_project_registry(storage, pid, repo)
+    eng = EvidenceIntelligenceEngine(project_registry=registry, project_scope=pid)
     try:
-        res = eng.index_all(repo, project_id=project_id)
+        res = eng.index_all(repo, project_id=pid)
         if json_out:
             typer.echo(json.dumps(res, indent=2))
         else:
@@ -210,13 +229,21 @@ def rag_query_cmd(
     query: str = typer.Argument(..., help="Natural-language or symbol query"),
     project: Optional[str] = typer.Option(None, "--project", "-p", help="Filter by project scope"),
     repo: Optional[Path] = typer.Option(None, "--repo", "-r", help="Optional repo root for stale check"),
+    storage: Path = typer.Option(Path(".uniforge"), "--storage", "-s", help="UPIS project registry storage"),
     top_k: int = typer.Option(8, "--top-k", "-k", help="Max items per tier"),
     json_out: bool = typer.Option(False, "--json", help="Output JSON"),
 ) -> None:
     """Query Vision + Code + Wiring + Change + Verification Evidence with provenance."""
+    from unimemory.project_intelligence.registry import ProjectRegistry
     from uniforge.evidence_rag import EvidenceIntelligenceEngine
 
-    eng = EvidenceIntelligenceEngine()
+    registry = ProjectRegistry(storage_root=storage) if project else None
+    if project and (registry is None or registry.get_project(project) is None):
+        raise typer.BadParameter(f"Project '{project}' is not registered in {storage}")
+    eng = EvidenceIntelligenceEngine(
+        project_registry=registry,
+        project_scope=project,
+    )
     try:
         res = eng.query_intelligence(query, project_scope=project, repo_root=repo, top_k=top_k)
         if json_out:
@@ -236,14 +263,17 @@ def rag_query_cmd(
 def rag_verify_cmd(
     repo: Path = typer.Argument(Path("."), help="Repository root to check for stale indexes"),
     project: Optional[str] = typer.Option(None, "--project", "-p", help="Project scope override"),
+    storage: Path = typer.Option(Path(".uniforge"), "--storage", "-s", help="UPIS project registry storage"),
     json_out: bool = typer.Option(False, "--json", help="Output JSON"),
 ) -> None:
     """Detect stale VFS hashes and verify evidence ledger integrity."""
     from uniforge.evidence_rag import EvidenceIntelligenceEngine
 
-    eng = EvidenceIntelligenceEngine()
+    pid = project or repo.resolve().name
+    registry = _open_rag_project_registry(storage, pid, repo)
+    eng = EvidenceIntelligenceEngine(project_registry=registry, project_scope=pid)
     try:
-        res = eng.detect_stale_files(repo, project_id=project)
+        res = eng.detect_stale_files(repo, project_id=pid)
         if json_out:
             typer.echo(json.dumps(res, indent=2))
         else:
