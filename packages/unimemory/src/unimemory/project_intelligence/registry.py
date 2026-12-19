@@ -232,9 +232,12 @@ class ProjectRegistry:
             expected_database_path=expected_path,
         )
         record = self.get_project(pid)
-        if record is None:
+        if (
+            record is None
+            or Path(str(record["intelligence_db_path"])).resolve() != expected_path
+        ):
             engine.close()
-            raise PermissionError(f"Project '{pid}' is no longer registered")
+            raise PermissionError(f"Project '{pid}' registration changed while opening its engine")
         engine.project_root = Path(str(record["project_root"])).resolve()
         return engine
 
