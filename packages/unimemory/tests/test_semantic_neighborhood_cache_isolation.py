@@ -226,3 +226,34 @@ def test_registry_rejects_symlinked_project_database(tmp_path: Path) -> None:
 
     with pytest.raises(PermissionError, match="outside its isolated scope"):
         registry.open_project_engine("project-a")
+
+
+def test_registry_project_intelligence_factories_preserve_scope_binding(
+    tmp_path: Path,
+) -> None:
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    registry = ProjectRegistry(tmp_path / "storage")
+    project_root = tmp_path / "project-root"
+    project_root.mkdir()
+    registry.register_project("project-a", project_root)
+
+    engine = registry.open_project_engine("project-a")
+    wrong_conn = init_db(tmp_path / "foreign-project-intelligence.db")
+    try:
+        expected_path = registry.get_project_db_path("project-a").resolve()
+        project_intelligence = engine.project_intelligence
+        assert project_intelligence.project_scope == "project-a"
+        assert project_intelligence.expected_database_path == expected_path
+
+        reconciler = project_intelligence._new_reconciler(engine.conn)
+        proposal_manager = project_intelligence._new_proposal_manager()
+        for manager in (reconciler.semantic, proposal_manager.semantic):
+            assert manager.project_scope == "project-a"
+            assert manager._expected_database_path == expected_path
+            manager._conn = wrong_conn
+            with pytest.raises(PermissionError, match="bound to a different database"):
+                manager.get_local_neighborhood(["ScopedSeed"])
+    finally:
+        engine.close()
+        wrong_conn.close()
