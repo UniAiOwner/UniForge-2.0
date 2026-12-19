@@ -243,15 +243,21 @@ def ingest_repo_anatomy(
     json_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
     rag_sync: Optional[Dict[str, Any]] = None
+    owned_memory_engine = False
     if sync_rag:
         if memory_engine is None:
-            from unimemory.engine import get_engine
+            from uniforge.memory_routing import open_project_memory_engine
 
-            memory_engine = get_engine()
-        rag_sync = memory_engine.sync_project_knowledge(
-            project_path=proj,
-            project_scope=proj.name,
-        )
+            memory_engine = open_project_memory_engine(proj, register_if_missing=True)
+            owned_memory_engine = True
+        try:
+            rag_sync = memory_engine.sync_project_knowledge(
+                project_path=proj,
+                project_scope=proj.name,
+            )
+        finally:
+            if owned_memory_engine:
+                memory_engine.close()
 
     return {
         "success": True,
