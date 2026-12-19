@@ -116,28 +116,30 @@ def test_06_uniforge_uniskill_command_dispatch(tmp_path: Path) -> None:
 def test_07_08_09_automatic_ma05_skill_and_memory_context_feeding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    mem_db = tmp_path / "brain_memory.db"
-    monkeypatch.setenv("UNICORTEX_BRAIN_MEMORY_DB", str(mem_db))
-
     ws = _make_workspace(tmp_path)
     init_workspace_folders(ws)
     get_db(ws, require_init=False).close()
 
-    # Seed isolated UniMemory with a relevant project fact
-    eng = UniMemoryEngine(db_path=mem_db)
-    eng.set_working(
-        key="khata_aging",
-        value="KhataAgingSummary enforces Law ACC-001 64-bit integer paise",
-        project_scope=ws.name,
-    )
-    eng.record_episode(
-        project=ws.name,
-        goal="Implement KhataAgingSummary",
-        steps_taken=["Created KhataAgingSummary.kt", "Verified Law ACC-001"],
-        errors_encountered=[],
-        root_cause_lesson="Use Long integer paise for KhataAgingSummary",
-    )
-    eng.close()
+    # Seed the same registry-bound project database used by the invocation dispatcher.
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    memory_registry = ProjectRegistry(storage_root=ws / ".uniforge")
+    memory_registry.register_project(ws.name, ws)
+    eng = memory_registry.open_project_engine(ws.name)
+    try:
+        eng.set_working(
+            key="khata_aging",
+            value="KhataAgingSummary enforces Law ACC-001 64-bit integer paise",
+        )
+        eng.record_episode(
+            project=ws.name,
+            goal="Implement KhataAgingSummary",
+            steps_taken=["Created KhataAgingSummary.kt", "Verified Law ACC-001"],
+            errors_encountered=[],
+            root_cause_lesson="Use Long integer paise for KhataAgingSummary",
+        )
+    finally:
+        eng.close()
 
     disp = build_default_dispatcher(ws)
     res = CLIInvocationAdapter(disp).invoke(
