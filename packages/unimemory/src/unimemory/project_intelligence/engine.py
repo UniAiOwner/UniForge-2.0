@@ -623,6 +623,7 @@ class ProjectIntelligenceEngine:
             intelligence_conn=self._get_conn(),
             project_root=project_root,
             project_scope=project_scope,
+            expected_database_path=self.expected_database_path,
         )
 
     def stage_knowledge_proposal(
