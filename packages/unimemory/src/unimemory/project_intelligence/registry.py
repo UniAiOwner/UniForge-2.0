@@ -225,12 +225,18 @@ class ProjectRegistry:
         pid, expected_path = self._resolve_registered_project_database(project_id)
         from unimemory.engine import UniMemoryEngine
 
-        return UniMemoryEngine(
+        engine = UniMemoryEngine(
             db_path=expected_path,
             read_only=self.read_only,
             project_scope=pid,
             expected_database_path=expected_path,
         )
+        record = self.get_project(pid)
+        if record is None:
+            engine.close()
+            raise PermissionError(f"Project '{pid}' is no longer registered")
+        engine.project_root = Path(str(record["project_root"])).resolve()
+        return engine
 
     @contextmanager
     def open_project_semantic_manager(self, project_id: str) -> Iterator[Any]:
