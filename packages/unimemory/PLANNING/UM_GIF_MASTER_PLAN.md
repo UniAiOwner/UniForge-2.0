@@ -898,3 +898,35 @@ A deeper audit found that old actor-label-only consent and contribution rows cou
 - Current code head at checkpoint: ba37c0d63da68d0eab59eecc31795de39989abd5. Exact-head Monorepo CI run 50479381348 is in progress; no pass is claimed.
 
 **Decision: P1 remains OPEN.** Scope routing has been extended across the newly identified project-aware consumers, but no closure until exact-head CI completes, all new regression tests pass, and the known unrelated monorepo failures are distinguished from any new regressions. P2.4 and NeoGFM/PyKEEN benchmarking remain blocked.
+
+
+### 12.22 P1 scoped CLI connection-injection remediation — exact-head CI result (2026-12-19)
+
+A final CLI review identified four commands that accepted an explicit project scope but still selected the process-global engine: `working --project`, `sync-knowledge --scope`, `project-state --scope`, and `conflicts --scope`. The already-scoped `recall --project` path was also consolidated onto the same helper.
+
+**Implemented on the feature branch:**
+- Added `_engine_for_scope()`: `GLOBAL` is the only path that uses `get_engine()`; non-global scopes require a registered project and open the project engine through `ProjectRegistry.open_project_engine()`.
+- Added an explicit `--storage` option to the affected project-aware CLI commands.
+- Ensured opened project engines are closed in a `finally` block.
+- Added tests proving scoped commands do not call the global engine, write working context into the selected project's database, and reject an unregistered project/workspace.
+- Updated an existing UM-PIE CLI test to register its project explicitly rather than relying on a monkeypatched global engine.
+
+**Commits:** `c9b72243`, `eeb5e600`, `1242fb7a`. Latest tested head: `1242fb7a62aec388b6f344b4cca5ca14622b8706`.
+
+**Exact-head CI run 50481638672 (run 336):**
+- UniMemory package: PASS — critical Ruff gate passed; **180 tests passed in 12.56s**.
+- Architecture & Dependency DAG gate: PASS.
+- Monorepo critical Ruff gate: PASS.
+- Root suite: **481 passed, 8 failed, 6 skipped**. The 8 failures are in Dialogue Orchestrator/AiForge scientific dialogue, UniForge–AiForge MCP bridge BrokenPipe, three UniExec sandbox integration tests, UniBus/UniWatch timeout integration, UniSkill dangling-symlink hygiene, and UI Designer P5 Android build-gate expectation.
+- The nine-package test step was skipped because the root suite failed; therefore the full monorepo/package matrix is not verified on this head.
+
+**P1 decision:** remain **OPEN / NOT CLOSED**. The scoped UniMemory package and new CLI regression coverage are green on the exact head, and the known root failures do not appear in UniMemory code. However, the monorepo exact-head workflow is red and its package matrix did not run. Do not label the overall P1 exit gate verified until the full required matrix is completed and any new regressions are excluded.
+
+**Execution constraints remain unchanged:** P2.4 UPIS lifecycle advancement and NeoGFM/PyKEEN benchmarking remain BLOCKED. No model runtime is authorized. No merge, PR or master mutation is authorized.
+
+### 12.23 Next gated action
+
+1. Complete a final cross-repository scan of every explicit project-scope parameter and every project-root-bound UniMemory consumer, checking that each routes through a registry-bound engine/connection or fails closed.
+2. Preserve the intentional global exceptions documented in §12.21; do not convert installation-wide health, beacon or explicitly unscoped maintenance operations into project operations.
+3. Run the focused UniMemory package tests and exact-head monorepo workflow again after any audit-driven fixes; capture all package jobs, not only the root suite.
+4. Reassess P1 only after the call-site inventory and exact-head CI evidence are complete. P2.4 and P4 remain blocked until that decision.
