@@ -39,6 +39,19 @@ from unimemory.graph_intelligence.node_intelligence import (
     NodeTaskDataset,
     NodeTaskSample,
 )
+from unimemory.graph_intelligence.promotion import (
+    GovernedPromotionPipeline,
+    PromotionGovernanceError,
+    PromotionRecord,
+)
+from unimemory.graph_intelligence.shadow import (
+    ShadowAuditEvent,
+    ShadowEvaluationReport,
+    ShadowObservation,
+    ShadowPredictionStore,
+    evaluate_shadow_outcomes,
+    run_shadow_prediction,
+)
 from unimemory.graph_intelligence.temporal import (
     GraphitiPatternAdapter,
     TGNTemporalAdapter,
@@ -79,6 +92,7 @@ __all__ = [
     "EngineOutputRecord",
     "FusedCandidate",
     "FusedIntelligenceResult",
+    "GovernedPromotionPipeline",
     "GraphPFNAdapter",
     "GraphSnapshotStore",
     "GraphitiPatternAdapter",
@@ -92,6 +106,12 @@ __all__ = [
     "NodeScorecard",
     "NodeTaskDataset",
     "NodeTaskSample",
+    "PromotionGovernanceError",
+    "PromotionRecord",
+    "ShadowAuditEvent",
+    "ShadowEvaluationReport",
+    "ShadowObservation",
+    "ShadowPredictionStore",
     "TGNTemporalAdapter",
     "TaskClassification",
     "TemporalRuleReasoner",
@@ -99,7 +119,9 @@ __all__ = [
     "WorkerExecutionError",
     "calibrate_candidate_scores",
     "classify_intelligence_task",
+    "evaluate_shadow_outcomes",
     "fuse_engine_results",
+    "run_shadow_prediction",
     "reconstruct_historical_graph",
     "run_temporal_comparison",
     "EvidenceReference",
