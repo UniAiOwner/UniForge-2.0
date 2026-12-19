@@ -60,7 +60,7 @@ jobs:
       - name: Ruff Critical Syntax & Undefined-Name Gate
         run: python -m ruff check --select E9,F63,F7,F82 src/ packages/
 
-      - name: Enable Bubblewrap sandbox (Ubuntu 24.04 AppArmor userns)
+      - name: Enable Bubblewrap sandbox & delegated cgroup v2 (Ubuntu 24.04)
         run: |
           if ! command -v bwrap >/dev/null 2>&1; then
             sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
@@ -73,9 +73,21 @@ jobs:
             EXTRA_MOUNTS="--ro-bind /lib64 /lib64"
           fi
           bwrap --unshare-all --ro-bind /usr /usr --ro-bind /lib /lib $EXTRA_MOUNTS --clearenv /usr/bin/true
+          bwrap --unshare-user --uid 65534 --gid 65534 --ro-bind /usr /usr --ro-bind /lib /lib $EXTRA_MOUNTS --clearenv /usr/bin/true
+          if [ -d /sys/fs/cgroup ]; then
+            sudo mkdir -p /sys/fs/cgroup/uniexec-ci/runner /sys/fs/cgroup/uniexec-ci/workloads
+            echo "+cpu +memory +pids" | sudo tee /sys/fs/cgroup/uniexec-ci/cgroup.subtree_control >/dev/null || true
+            echo "+cpu +memory +pids" | sudo tee /sys/fs/cgroup/uniexec-ci/workloads/cgroup.subtree_control >/dev/null || true
+            sudo chown -R "$(id -u):$(id -g)" /sys/fs/cgroup/uniexec-ci
+          fi
 
       - name: Run root test suite
-        run: python -m pytest tests/ -q
+        run: |
+          if [ -d /sys/fs/cgroup/uniexec-ci/runner ]; then
+            echo $$ | sudo tee /sys/fs/cgroup/uniexec-ci/runner/cgroup.procs >/dev/null
+            export UNIEXEC_CGROUP_PARENT=/sys/fs/cgroup/uniexec-ci/workloads
+          fi
+          python -m pytest tests/ -q
 
       - name: Run all 9 package test suites
         run: |
