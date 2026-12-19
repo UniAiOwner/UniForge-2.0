@@ -187,9 +187,34 @@ class ProjectRegistry:
         if not record:
             raise KeyError(f"Project '{pid}' is not registered in {self.registry_db_path}")
 
-        expected_path = self.get_project_db_path(pid).resolve()
+        project_dir = self.projects_dir / pid
+        database_path = project_dir / "intelligence.db"
         registered_path = Path(record["intelligence_db_path"])
-        if registered_path.is_symlink() or registered_path.resolve() != expected_path:
+        projects_root = self.projects_dir.resolve()
+
+        # Reject symlinks at every mutable boundary, not only at the final DB
+        # component. A symlinked project directory otherwise makes both the
+        # registered and expected paths resolve to the same external location.
+        if (
+            self.projects_dir.is_symlink()
+            or project_dir.is_symlink()
+            or database_path.is_symlink()
+            or registered_path.is_symlink()
+            or not database_path.is_file()
+        ):
+            raise PermissionError(
+                f"Registered database path for project '{pid}' is outside its isolated scope"
+            )
+
+        expected_path = database_path.resolve()
+        registered_resolved = registered_path.resolve()
+        try:
+            expected_path.relative_to(projects_root)
+        except ValueError as exc:
+            raise PermissionError(
+                f"Registered database path for project '{pid}' is outside its isolated scope"
+            ) from exc
+        if registered_resolved != expected_path:
             raise PermissionError(
                 f"Registered database path for project '{pid}' is outside its isolated scope"
             )
