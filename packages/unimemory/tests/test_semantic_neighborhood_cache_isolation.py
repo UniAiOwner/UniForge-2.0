@@ -183,3 +183,46 @@ def test_project_scoped_engine_rejects_mismatched_expected_database_path(
             project_scope="project-a",
             expected_database_path=wrong_path,
         )
+
+
+def test_registry_rejects_symlinked_project_directory(tmp_path: Path) -> None:
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    storage = tmp_path / "storage"
+    registry = ProjectRegistry(storage)
+    project_root = tmp_path / "project-root"
+    project_root.mkdir()
+    registry.register_project("project-a", project_root)
+
+    project_dir = registry.projects_dir / "project-a"
+    outside_dir = tmp_path / "outside-project"
+    outside_dir.mkdir()
+    outside_db = init_db(outside_dir / "intelligence.db")
+    outside_db.close()
+
+    import shutil
+
+    shutil.rmtree(project_dir)
+    project_dir.symlink_to(outside_dir, target_is_directory=True)
+
+    with pytest.raises(PermissionError, match="outside its isolated scope"):
+        registry.open_project_engine("project-a")
+
+
+def test_registry_rejects_symlinked_project_database(tmp_path: Path) -> None:
+    from unimemory.project_intelligence.registry import ProjectRegistry
+
+    registry = ProjectRegistry(tmp_path / "storage")
+    project_root = tmp_path / "project-root"
+    project_root.mkdir()
+    registry.register_project("project-a", project_root)
+
+    database_path = registry.get_project_db_path("project-a")
+    outside_db_path = tmp_path / "outside.db"
+    outside_db = init_db(outside_db_path)
+    outside_db.close()
+    database_path.unlink()
+    database_path.symlink_to(outside_db_path)
+
+    with pytest.raises(PermissionError, match="outside its isolated scope"):
+        registry.open_project_engine("project-a")
