@@ -365,15 +365,10 @@ def ensure_learning_proposal_schema(conn: sqlite3.Connection) -> None:
             ON skill_outcome_telemetry(skill_id, outcome);
         """
     )
-    row = conn.execute(
-        "SELECT version FROM skill_learning_schema_version WHERE version = ?",
-        (LEARNING_SCHEMA_VERSION,),
-    ).fetchone()
-    if row is None:
-        conn.execute(
-            "INSERT INTO skill_learning_schema_version (version, applied_at) VALUES (?, ?)",
-            (LEARNING_SCHEMA_VERSION, _utc_iso()),
-        )
+    conn.execute(
+        "INSERT OR IGNORE INTO skill_learning_schema_version (version, applied_at) VALUES (?, ?)",
+        (LEARNING_SCHEMA_VERSION, _utc_iso()),
+    )
 
 
 class LearningProposalLedger:
