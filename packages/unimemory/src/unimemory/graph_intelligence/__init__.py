@@ -2,11 +2,28 @@
 
 from unimemory.graph_intelligence.projection import GraphProjectionBuilder, GraphSnapshotStore
 from unimemory.graph_intelligence.projection.aggregate import ApprovedAggregateProjectionBuilder
+from unimemory.graph_intelligence.document_intelligence import (
+    DocumentHit,
+    DocumentQuerySample,
+    DocumentRetrievalDataset,
+    DocumentRetrievalResult,
+    DocumentScorecard,
+    LightRAGExternalProbe,
+    LightRAGPatternRetriever,
+)
 from unimemory.graph_intelligence.engines import (
     DeterministicGraphEngine,
     EngineCapabilityRegistry,
     IsolatedWorkerManager,
     WorkerExecutionError,
+)
+from unimemory.graph_intelligence.node_intelligence import (
+    GraphPFNAdapter,
+    NeighborhoodNodeBaseline,
+    NodePrediction,
+    NodeScorecard,
+    NodeTaskDataset,
+    NodeTaskSample,
 )
 from unimemory.graph_intelligence.temporal import (
     GraphitiPatternAdapter,
@@ -39,10 +56,23 @@ __all__ = [
     "GraphProjectionBuilder",
     "ApprovedAggregateProjectionBuilder",
     "DeterministicGraphEngine",
+    "DocumentHit",
+    "DocumentQuerySample",
+    "DocumentRetrievalDataset",
+    "DocumentRetrievalResult",
+    "DocumentScorecard",
     "EngineCapabilityRegistry",
+    "GraphPFNAdapter",
     "GraphSnapshotStore",
     "GraphitiPatternAdapter",
     "IsolatedWorkerManager",
+    "LightRAGExternalProbe",
+    "LightRAGPatternRetriever",
+    "NeighborhoodNodeBaseline",
+    "NodePrediction",
+    "NodeScorecard",
+    "NodeTaskDataset",
+    "NodeTaskSample",
     "TGNTemporalAdapter",
     "TemporalRuleReasoner",
     "WorkerExecutionError",
