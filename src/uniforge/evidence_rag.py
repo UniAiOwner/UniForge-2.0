@@ -69,6 +69,7 @@ class EvidenceIntelligenceEngine:
         from unimemory.engine import UniMemoryEngine
 
         self.project_scope = project_scope.strip() if project_scope is not None else None
+        self.project_root: Path | None = None
         if project_scope is not None and not self.project_scope:
             raise ValueError("project_scope must be a non-empty project ID")
         if self.project_scope is not None:
@@ -76,12 +77,22 @@ class EvidenceIntelligenceEngine:
                 raise PermissionError(
                     "Project-scoped evidence RAG requires an explicitly configured ProjectRegistry"
                 )
+            record = project_registry.get_project(self.project_scope)
+            if record is None:
+                raise PermissionError(f"Project '{self.project_scope}' is not registered")
+            self.project_root = Path(str(record["project_root"])).resolve()
             self.engine = project_registry.open_project_engine(self.project_scope)
             self.db_path = self.engine.db_path
         else:
             self.db_path = db_path
             self.engine = UniMemoryEngine(db_path=db_path)
         self._ensure_evidence_tables()
+
+    def _assert_project_root(self, project_root: Path) -> None:
+        if self.project_root is not None and project_root.resolve() != self.project_root:
+            raise PermissionError(
+                f"Evidence RAG workspace '{project_root.resolve()}' does not match registered project root '{self.project_root}'"
+            )
 
     def _resolve_project_id(self, requested: str | None, default: str) -> str:
         if self.project_scope is not None:
@@ -181,6 +192,7 @@ class EvidenceIntelligenceEngine:
     def ingest_unigov_readonly(self, repo_root: Path, project_id: str | None = None) -> dict[str, Any]:
         """Read-only snapshot ingestion of UniGov tasks & dependencies into UniMemory."""
         abs_root = repo_root.resolve()
+        self._assert_project_root(abs_root)
         pid = self._resolve_project_id(project_id, abs_root.name)
         state_db = abs_root / ".unigov" / "state.db"
         if not state_db.is_file():
@@ -219,6 +231,7 @@ class EvidenceIntelligenceEngine:
     def ingest_campaign_evidence(self, repo_root: Path, project_id: str | None = None) -> dict[str, Any]:
         """Ingest UF-REM-2026-01 reports and P12 real-device evaluation evidence."""
         abs_root = repo_root.resolve()
+        self._assert_project_root(abs_root)
         pid = self._resolve_project_id(project_id, abs_root.name)
         camp_dir = abs_root / "PLANNING" / "remediation_campaign"
         if not camp_dir.is_dir():
@@ -271,6 +284,7 @@ class EvidenceIntelligenceEngine:
     def ingest_wiring_graph(self, repo_root: Path, project_id: str | None = None) -> dict[str, Any]:
         """Ingest `.unigov/wiring_graph.json` vertical edges into UniMemory semantic graph."""
         abs_root = repo_root.resolve()
+        self._assert_project_root(abs_root)
         pid = self._resolve_project_id(project_id, abs_root.name)
         wg_path = abs_root / ".unigov" / "wiring_graph.json"
         if not wg_path.is_file():
@@ -314,6 +328,7 @@ class EvidenceIntelligenceEngine:
     def ingest_change_log(self, repo_root: Path, project_id: str | None = None) -> dict[str, Any]:
         """Ingest `.unigov/change_log.jsonl` commits & working-tree diffs into UniMemory."""
         abs_root = repo_root.resolve()
+        self._assert_project_root(abs_root)
         pid = self._resolve_project_id(project_id, abs_root.name)
         log_path = abs_root / ".unigov" / "change_log.jsonl"
         if not log_path.is_file():
@@ -356,6 +371,7 @@ class EvidenceIntelligenceEngine:
     def detect_stale_files(self, repo_root: Path, project_id: str | None = None) -> dict[str, Any]:
         """Detect files modified on disk whose SHA-256 differs from UniMemory `vfs_file_hashes`."""
         abs_root = repo_root.resolve()
+        self._assert_project_root(abs_root)
         pid = self._resolve_project_id(project_id, abs_root.name)
         self.engine.vfs._ensure_hash_table(self.engine.conn)
         rows = self.engine.conn.execute(
@@ -406,6 +422,8 @@ class EvidenceIntelligenceEngine:
             raise PermissionError(
                 "Project-scoped evidence query requires a registry-bound UniMemory engine"
             )
+        if repo_root is not None:
+            self._assert_project_root(repo_root.resolve())
         recall_res = self.engine.recall(query=query, project_scope=project_scope, top_k=top_k)
 
         tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9_]+", query) if len(t) >= 3][:8]
