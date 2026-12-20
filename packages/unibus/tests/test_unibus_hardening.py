@@ -17,6 +17,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from unibus.bus import UniBus
+from unibus.bus_events import _BusEventsMixin, _topic_to_like_pattern
+from unibus.bus_leases import _BusLeasesMixin
+from unibus.bus_mesh import _BusMeshMixin
 from unibus.config import MAX_EVENT_BYTES
 from unibus.models import (
     AgentHeartbeatRecord,
@@ -354,3 +357,10 @@ def test_uds_hmac_authentication_rejects_tampered(tmp_path: Path):
 
     asyncio.run(_runner())
     assert received == [{"msg": "authentic"}]
+
+
+def test_bus_submodules_direct_contract():
+    assert issubclass(UniBus, _BusLeasesMixin)
+    assert issubclass(UniBus, _BusEventsMixin)
+    assert issubclass(UniBus, _BusMeshMixin)
+    assert _topic_to_like_pattern("task.*") == "task.%"

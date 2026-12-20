@@ -2185,3 +2185,31 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-20 — CODE_COMPACTNESS Phase 6 (unibus.bus & unigov.screen_renderer Modularization)
+
+### 🚀 Major Achievements:
+- Split `packages/unibus/src/unibus/bus.py` (1075 LOC) into 4 cohesive, cycle-free `< 550 LOC` modules with preserved `__all__` re-exports:
+  - `bus_leases.py` (241 LOC)
+  - `bus_events.py` (346 LOC)
+  - `bus_mesh.py` (199 LOC)
+  - `bus.py` (347 LOC)
+- Split `packages/unigov/src/unigov/screen_renderer.py` (1043 LOC) into 3 cohesive, cycle-free `< 550 LOC` modules with preserved `__all__` re-exports:
+  - `screen_blueprint.py` (272 LOC)
+  - `screen_snapshot_engines.py` (382 LOC)
+  - `screen_renderer.py` (471 LOC)
+- Added direct submodule contract assertions in `packages/unibus/tests/test_unibus_hardening.py`.
+
+### 🧪 Verification:
+- `uniforge evolve awareness --no-persist`: `Modules: 453 | Test Files: 269 | Total LOC: 113896 | Tarjan SCC Cycles: 0 | Untested High-Blast (>=3): 0`.
+- `ruff check`: `All checks passed!` across all modified source and test files.
+- `pytest -q`: `54 passed in 15.60s` across `packages/unibus/tests/`, `packages/unigov/tests/test_screen_renderer.py`, and `tests/test_design_engine.py`.
+
+### 📌 Current State:
+- Zero circular dependencies, zero untested high-blast modules, and all Phase 6 target modules strictly under 550 LOC.
+
+### 📝 Next Steps:
+- Proceed to `CODE_COMPACTNESS` Phase 7 (`unimemory.project_intelligence.impact` at `1005 LOC` and `unigov.governance_approvals` at `1002 LOC`).
+
+---
+*Signed by: Shoeb Ahmad*
