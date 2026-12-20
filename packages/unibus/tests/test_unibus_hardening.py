@@ -132,6 +132,8 @@ def test_uds_slow_subscriber_does_not_stall_fast_subscribers(tmp_path: Path):
 
 
 def test_uds_oversized_client_line_handled_gracefully(tmp_path: Path):
+    import gc
+
     async def _runner():
         sock_path = tmp_path / "oversize.sock"
         server = UDSServer(sock_path)
@@ -144,11 +146,16 @@ def test_uds_oversized_client_line_handled_gracefully(tmp_path: Path):
                 await writer.drain()
                 await asyncio.sleep(0.05)
                 assert is_uds_server_alive(sock_path) is True
+                await asyncio.sleep(0.02)
             finally:
                 writer.close()
                 await writer.wait_closed()
+                del reader, writer
         finally:
             await server.stop()
+            del server
+            await asyncio.sleep(0.02)
+            gc.collect()
 
     asyncio.run(_runner())
 

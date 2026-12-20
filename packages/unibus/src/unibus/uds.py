@@ -66,6 +66,7 @@ class UDSServer:
             secret_token if secret_token is not None else os.environ.get("UNIBUS_IPC_SECRET")
         )
         self.subscribers: Set[asyncio.StreamWriter] = set()
+        self._client_tasks: Set[asyncio.Task[Any]] = set()
         self._server: Optional[asyncio.Server] = None
         self._is_running = False
 
@@ -118,6 +119,9 @@ class UDSServer:
         self._is_running = True
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        task = asyncio.current_task()
+        if task is not None:
+            self._client_tasks.add(task)
         self.subscribers.add(writer)
         try:
             while self._is_running:
@@ -146,6 +150,8 @@ class UDSServer:
         except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError) as exc:
             logger.debug("UDS client stream closed: %s", exc)
         finally:
+            if task is not None:
+                self._client_tasks.discard(task)
             self.subscribers.discard(writer)
             try:
                 writer.close()
@@ -200,8 +206,9 @@ class UDSServer:
         self._is_running = False
         if self._server:
             self._server.close()
-            # Yield so any already-queued accept callbacks register before closing clients
-            await asyncio.sleep(0)
+            # Yield so any in-flight _accept_connection2 tasks finish creating transports
+            # before we close clients and wait_closed().
+            await asyncio.sleep(0.01)
 
         for w in list(self.subscribers):
             try:
@@ -212,13 +219,22 @@ class UDSServer:
         self.subscribers.clear()
 
         if self._server:
+            await asyncio.sleep(0.01)
             if hasattr(self._server, "close_clients"):
                 self._server.close_clients()
+            for ctask in list(self._client_tasks):
+                if not ctask.done():
+                    ctask.cancel()
+            if self._client_tasks:
+                await asyncio.gather(*list(self._client_tasks), return_exceptions=True)
+                self._client_tasks.clear()
+            await asyncio.sleep(0.01)
+            if hasattr(self._server, "abort_clients"):
+                self._server.abort_clients()
+            await asyncio.sleep(0)
             await self._server.wait_closed()
             self._server = None
 
-        # Yield and collect closed transports before the caller's event loop closes
-        await asyncio.sleep(0.01)
         gc.collect()
         await asyncio.sleep(0)
 

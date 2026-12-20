@@ -578,6 +578,57 @@ def _map_univerify_findings(
     return has_critical_security, has_law_000
 
 
+def _inspect_systems_or_proof_source(
+    code_text: str, ext: str, rel_path: str
+) -> Tuple[Dict[str, float], List[UniReviewFinding], List[str]]:
+    """Structural & safety checks for Rust (.rs), Rattle (.rt), and AnTT (.antt) files."""
+    deductions: Dict[str, float] = {}
+    findings: List[UniReviewFinding] = []
+    hints: List[str] = []
+    lines = code_text.splitlines()
+    for idx, line in enumerate(lines, start=1):
+        s = line.strip()
+        if not s or s.startswith(("//", "--")):
+            continue
+        if ext in {".rs", ".rt"} and ".unwrap()" in s:
+            deductions["reliability_error_handling"] = deductions.get("reliability_error_handling", 0.0) + 0.5
+            findings.append(
+                UniReviewFinding(
+                    rule_id="SYS-UNWRAP-001",
+                    dimension="reliability_error_handling",
+                    severity="MEDIUM",
+                    file_path=rel_path,
+                    line=idx,
+                    message="Unchecked .unwrap() can panic at runtime; propagate Result or prove invariant.",
+                )
+            )
+            hints.append("Replace .unwrap() with ? propagation or proven preconditions.")
+        if ext in {".rt", ".antt"} and ("unproved" in s or "proved = False" in s):
+            deductions["correctness_logic"] = deductions.get("correctness_logic", 0.0) + 2.0
+            findings.append(
+                UniReviewFinding(
+                    rule_id="PROOF-HOLE-001",
+                    dimension="correctness_logic",
+                    severity="HIGH",
+                    file_path=rel_path,
+                    line=idx,
+                    message="Unproved/hole marker weakens formal verification verdict.",
+                )
+            )
+    if ext in {".rs", ".rt"} and code_text.count("{") != code_text.count("}"):
+        deductions["correctness_logic"] = deductions.get("correctness_logic", 0.0) + 2.5
+        findings.append(
+            UniReviewFinding(
+                rule_id="SYS-BRACE-001",
+                dimension="correctness_logic",
+                severity="HIGH",
+                file_path=rel_path,
+                message="Unbalanced curly braces in systems source.",
+            )
+        )
+    return deductions, findings, hints
+
+
 class UniReviewEngine:
     """
     UniForge Code Intelligence & Quality Review Engine (UR-01..UR-03).
@@ -658,6 +709,13 @@ class UniReviewEngine:
                 dims[d_key] = _clamp(dims[d_key] - pen)
             findings.extend(kt_findings)
             plan.extend(kt_hints)
+        elif ext in {".rs", ".rt", ".antt"}:
+            sys_deductions, sys_findings, sys_hints = _inspect_systems_or_proof_source(code_text, ext, rel_path)
+            for d_key, pen in sys_deductions.items():
+                dims[d_key] = _clamp(dims[d_key] - pen)
+            findings.extend(sys_findings)
+            plan.extend(sys_hints)
+            evidence_cov = 0.85
         elif getattr(uv_report, "degraded", False):
             evidence_cov = 0.5
             limitations.append(f"Parser '{uv_report.parser_used}' ran in degraded/lexical mode.")
@@ -684,9 +742,11 @@ class UniReviewEngine:
             effective_has_tests=effective_has_tests,
         )
         confidence = round(max(0.2, min(1.0, evidence_cov * (0.95 if ext == ".py" else 0.85))), 2)
+        lang_map = {".rs": "rust", ".rt": "rattle", ".antt": "antt"}
+        resolved_lang = lang_map.get(ext, uv_report.language or ext.lstrip("."))
         return UniReviewFileReport(
             file_path=rel_path,
-            language=uv_report.language or ext.lstrip("."),
+            language=resolved_lang,
             overall_score=overall,
             dimension_scores={k: round(v, 2) for k, v in dims.items()},
             findings=findings,

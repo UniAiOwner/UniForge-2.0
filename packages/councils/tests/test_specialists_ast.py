@@ -66,14 +66,15 @@ def test_security_specialist_z3_and_secret_scan() -> None:
     assert len(scan.secrets_found) >= 1
 
 
-def test_external_probes_and_opengrep_degrade_honestly() -> None:
+def test_external_probes_and_opengrep_degrade_honestly(tmp_path: Path) -> None:
     probes = probe_external_tools()
     names = {p.tool_name for p in probes}
     assert {"ast-grep", "semgrep", "gitleaks", "osv-scanner"} <= names
     for p in probes:
         assert p.state in (AdapterState.AVAILABLE, AdapterState.UNAVAILABLE, AdapterState.DEGRADED)
 
-    opengrep = OpengrepTaintAdapter(Path("."))
-    og_probe, traces = opengrep.analyze_cross_file_taint(Path("."))
+    (tmp_path / "sample.py").write_text("def ok():\n    return 1\n", encoding="utf-8")
+    opengrep = OpengrepTaintAdapter(tmp_path)
+    og_probe, traces = opengrep.analyze_cross_file_taint(tmp_path)
     assert og_probe.tool_name == "opengrep"
     assert isinstance(traces, list)
