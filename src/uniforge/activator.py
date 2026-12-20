@@ -282,7 +282,7 @@ def _scan_runtime_pillars(abs_root: Path, *, timeout_seconds: float = 5.0) -> Di
             except sqlite3.Error as exc:
                 logger.debug("UniMemory interrupt skipped: %s", exc)
 
-    mem_timeout = max(float(timeout_seconds), 15.0)
+    mem_timeout = max(float(timeout_seconds), 1.0)
     mem_ok, mem_res, mem_err = _run_with_timeout(
         _mem_scan, mem_timeout, "unimemory-sync", on_timeout=_abort_mem_scan
     )
