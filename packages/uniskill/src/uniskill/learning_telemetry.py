@@ -122,6 +122,16 @@ def _tokenize_skill_text(text: str) -> set[str]:
     return {tok for tok in re.findall(r"[a-z0-9_]{3,}", text.lower())}
 
 
+def _has_directive_conflict(txt_a: str, txt_b: str) -> bool:
+    lines_a = [ln.strip() for ln in txt_a.splitlines() if len(ln.strip()) >= 12]
+    lines_b = [ln.strip() for ln in txt_b.splitlines() if len(ln.strip()) >= 12]
+    for la in lines_a:
+        for lb in lines_b:
+            if _detect_conflict(la, lb):
+                return True
+    return False
+
+
 def audit_skill_hygiene(
     skills_root: Path,
     *,
@@ -160,12 +170,13 @@ def audit_skill_hygiene(
     conflict_pairs: List[Dict[str, Any]] = []
     for idx, (sid_a, txt_a, tok_a, _) in enumerate(entries):
         for sid_b, txt_b, tok_b, _ in entries[idx + 1 :]:
+            sim = 0.0
             if tok_a and tok_b:
                 union_len = len(tok_a | tok_b)
                 sim = len(tok_a & tok_b) / float(union_len) if union_len else 0.0
                 if sim >= 0.85:
                     duplicate_pairs.append({"skill_a": sid_a, "skill_b": sid_b, "similarity": round(sim, 3)})
-            if _detect_conflict(txt_a[:1200], txt_b[:1200]):
+            if sim >= 0.35 and _has_directive_conflict(txt_a[:1200], txt_b[:1200]):
                 conflict_pairs.append({"skill_a": sid_a, "skill_b": sid_b})
 
     eff_map: Dict[str, int] = {}

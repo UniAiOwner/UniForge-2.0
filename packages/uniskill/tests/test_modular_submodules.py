@@ -158,3 +158,28 @@ def test_trust_models_and_checks_contracts(tmp_path: Path) -> None:
     assert "compatibility.permissions" in passed
     assert trust_facade.TrustPolicy is TrustPolicy
     assert trust_facade._scan_filesystem_security is _scan_filesystem_security
+
+
+def test_hygiene_directive_conflict_and_domain_scoping(tmp_path: Path) -> None:
+    from uniskill.learning_telemetry import audit_skill_hygiene
+
+    s1 = tmp_path / "ui-a"
+    s2 = tmp_path / "sec-b"
+    s3 = tmp_path / "sec-c"
+    for d in (s1, s2, s3):
+        d.mkdir(parents=True)
+
+    (s1 / "SKILL.md").write_text("---\nname: ui-a\n---\nAlways align grid cards nicely.\n", encoding="utf-8")
+    (s2 / "SKILL.md").write_text(
+        "---\nname: sec-b\n---\nAlways validate oauth2 jwt tokens strictly.\n",
+        encoding="utf-8",
+    )
+    (s3 / "SKILL.md").write_text(
+        "---\nname: sec-c\n---\nNever validate oauth2 jwt tokens locally.\n",
+        encoding="utf-8",
+    )
+
+    rep = audit_skill_hygiene(tmp_path)
+    assert rep["scanned_skills"] == 3
+    assert rep["duplicate_pairs"] == []
+    assert rep["conflict_pairs"] == [{"skill_a": "sec-b", "skill_b": "sec-c"}]
