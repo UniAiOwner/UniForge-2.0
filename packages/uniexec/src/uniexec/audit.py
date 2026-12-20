@@ -1,13 +1,10 @@
 """Development and durable tamper-evident audit sinks."""
 from __future__ import annotations
-
 import hashlib
 import hmac
 import json
 import logging
 import os
-
-logger = logging.getLogger(__name__)
 import re
 import sqlite3
 import tempfile
@@ -16,8 +13,9 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Protocol
 from uuid import uuid4
-
 from uniexec.models import AuditRecord
+
+logger = logging.getLogger(__name__)
 
 
 class AuditSink(Protocol):

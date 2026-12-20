@@ -9,9 +9,6 @@ import re
 import sqlite3
 from pathlib import Path
 from typing import Dict, List, Optional, Any, Tuple
-
-logger = logging.getLogger(__name__)
-
 from uniskill.invariants import (
     validate_skill_file,
     validate_python_syntax,
@@ -25,6 +22,8 @@ from uniskill.registry import (
 )
 from uniskill.upgrader import format_frontmatter_block_scalar, sanitize_text
 from uniskill.sync import sync_skill_to_all_environments
+
+logger = logging.getLogger(__name__)
 
 
 SKILL_BODY_TEMPLATE = """# {title}

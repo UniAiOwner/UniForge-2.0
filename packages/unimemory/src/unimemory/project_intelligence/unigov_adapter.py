@@ -7,21 +7,19 @@ both the VFS and SQLite engine levels.
 """
 
 from __future__ import annotations
-
 import hashlib
 import json
 import logging
 import sqlite3
-
-logger = logging.getLogger(__name__)
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
-
 from unimemory.db import db_transaction
 from unimemory.project_intelligence.extractor import ExtractedKnowledge, ExtractedRelation
 from unimemory.project_intelligence.reconciler import KnowledgeReconciler
+
+logger = logging.getLogger(__name__)
 
 
 def _open_unigov_readonly(state_db_path: Path) -> sqlite3.Connection:

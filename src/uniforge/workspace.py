@@ -10,12 +10,11 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from rich.console import Console
+from unigov.db import init_workspace_folders, get_db, resolve_gov_dir
+from uniforge.sqlite_utils import connect_sqlite
 
 console = Console()
 logger = logging.getLogger(__name__)
-
-from unigov.db import init_workspace_folders, get_db, resolve_gov_dir
-from uniforge.sqlite_utils import connect_sqlite
 
 
 def init_workspace(

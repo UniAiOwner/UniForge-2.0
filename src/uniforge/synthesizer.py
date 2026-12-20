@@ -137,12 +137,18 @@ class MultiRepoSynthesizer:
 
     def _calculate_quality(self, meta: CodeFileMetadata):
         score = 50.0  # Base
-        if meta.lines > 15: score += 10
-        if meta.has_types: score += 15
-        if meta.is_async: score += 10
-        if meta.has_formal_or_z3: score += 15
-        if not meta.law000_clean: score -= 30
-        if meta.lines < 5 and len(meta.functions) == 0: score -= 30
+        if meta.lines > 15:
+            score += 10
+        if meta.has_types:
+            score += 15
+        if meta.is_async:
+            score += 10
+        if meta.has_formal_or_z3:
+            score += 15
+        if not meta.law000_clean:
+            score -= 30
+        if meta.lines < 5 and len(meta.functions) == 0:
+            score -= 30
         meta.quality_score = max(0.0, min(100.0, score))
 
     def _cluster_and_evaluate_duplicates(self):
@@ -172,9 +178,12 @@ class MultiRepoSynthesizer:
         for f in self.files:
             rb = repo_breakdown[f.repo_name]
             rb["total"] += 1
-            if f.status == "REDUNDANT_COPY": rb["redundant"] += 1
-            if f.status == "SOTA_CANONICAL": rb["sota"] += 1
-            if f.quality_score >= 80: rb["high_quality"] += 1
+            if f.status == "REDUNDANT_COPY":
+                rb["redundant"] += 1
+            if f.status == "SOTA_CANONICAL":
+                rb["sota"] += 1
+            if f.quality_score >= 80:
+                rb["high_quality"] += 1
 
         return {
             "total_files_analyzed": total,

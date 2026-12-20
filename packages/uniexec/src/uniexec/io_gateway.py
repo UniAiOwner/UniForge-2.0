@@ -1,11 +1,8 @@
 """Scoped, symlink-safe workspace I/O gateway for capability-gated host actions."""
 from __future__ import annotations
-
 import logging
 import os
 import secrets
-
-logger = logging.getLogger(__name__)
 import stat
 import sys
 import tempfile
@@ -14,8 +11,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-
 from uniexec.broker import Arguments, HostAction
+
+logger = logging.getLogger(__name__)
 
 _QUOTA_LOCK_NAME = ".uniexec-quota.lock"
 

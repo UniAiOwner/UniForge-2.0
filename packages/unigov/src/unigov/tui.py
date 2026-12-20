@@ -1,15 +1,14 @@
 import json
 import logging
 import sqlite3
-
-logger = logging.getLogger(__name__)
 from typing import Optional
 from textual.app import App, ComposeResult
 from textual.widgets import Header, Footer, DataTable, Static, Label
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.binding import Binding
-
 from .db import get_db
+
+logger = logging.getLogger(__name__)
 
 
 class TaskDetailWidget(VerticalScroll):

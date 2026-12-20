@@ -1,15 +1,14 @@
 """Fail-closed cgroup v2 workload resource controller."""
 from __future__ import annotations
-
 import logging
 import math
 import re
-
-logger = logging.getLogger(__name__)
 import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 class CgroupV2Unavailable(RuntimeError):

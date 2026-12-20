@@ -10,13 +10,11 @@ import logging
 from pathlib import Path
 import subprocess
 from typing import Dict, Any, Optional
-
-logger = logging.getLogger(__name__)
-
 from rich.console import Console
 from rich.panel import Panel
-
 from .db import resolve_gov_dir, get_db
+
+logger = logging.getLogger(__name__)
 
 console = Console()
 

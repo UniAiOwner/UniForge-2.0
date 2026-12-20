@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import hashlib
 import json
 import logging
@@ -7,21 +6,12 @@ import sys
 import uuid
 from pathlib import Path
 from typing import Any, Optional
-
 import typer
 from rich.console import Console
 from rich.panel import Panel
-
 from .db import compute_task_revision, get_db
 from .state_machine import evaluate_and_unlock_dependents, rollup_parent_states, transition_task
 
-logger = logging.getLogger(__name__)
-console = Console()
-
-
-def _exec_attr(name: str, default: Any) -> Any:
-    mod = sys.modules.get("unigov.executor")
-    return getattr(mod, name, default) if mod is not None else default
 
 from .executor_patching import extract_actionable_error_log
 from .executor_sandbox import (
@@ -35,6 +25,14 @@ from .executor_sandbox import (
     _run_verify_with_univerify,
     _utc_now_iso,
 )
+
+logger = logging.getLogger(__name__)
+console = Console()
+
+
+def _exec_attr(name: str, default: Any) -> Any:
+    mod = sys.modules.get("unigov.executor")
+    return getattr(mod, name, default) if mod is not None else default
 
 def verify_and_unlock(
     task_id: str,

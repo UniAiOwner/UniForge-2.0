@@ -1,7 +1,6 @@
 """Opt-in sharing policy & PII/secret sanitization mixin for GlobalIntelligenceLayer."""
 
 from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -9,7 +8,6 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
 from unimemory.models import (
     GlobalSharingPolicy,
 )
@@ -18,6 +16,7 @@ from unimemory.project_intelligence.proposals import (
     ApprovalGovernanceError,
 )
 from unimemory.project_intelligence.registry import validate_project_id
+from unimemory.project_intelligence.global_approvals import GlobalGovernanceError
 
 PERMITTED_GLOBAL_CATEGORIES = frozenset({
     "ARCHITECTURAL_PATTERN",
@@ -28,7 +27,6 @@ PERMITTED_GLOBAL_CATEGORIES = frozenset({
     "GOVERNANCE_PATTERN",
     "PERFORMANCE_PATTERN",
 })
-
 _SECRET_PATTERNS = re.compile(
     r"(?i)(api[_-]?key|secret|password|passwd|private\s+key|bearer\s+[a-z0-9._-]+|"
     + r"sk-[a-z0-9]{8,}|gh"
@@ -43,9 +41,6 @@ _EMAIL_IP_PATTERN = re.compile(r"(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2
 _INTERNAL_ID_OR_HASH_PATTERN = re.compile(
     r"\b(?:evt_[a-f0-9]{6,}|prop-[a-f0-9]{6,}|kn-[a-f0-9]{6,}|src-[a-f0-9]{6,}|gcontrib-[a-f0-9]{6,}|[a-f0-9]{32,64})\b"
 )
-
-
-from unimemory.project_intelligence.global_approvals import GlobalGovernanceError
 
 
 class GlobalSharingMixin:

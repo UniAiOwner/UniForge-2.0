@@ -6,16 +6,14 @@ without requiring any LLM, embeddings, or network access.
 """
 
 from __future__ import annotations
-
 import json
 import logging
 import re
-
-logger = logging.getLogger(__name__)
 from dataclasses import dataclass, field
 from typing import Any
-
 from unimemory.codebase_vfs import SYMBOL_PATTERNS, _extract_python_ast_symbols
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass

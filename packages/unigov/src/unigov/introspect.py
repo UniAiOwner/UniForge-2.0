@@ -1,19 +1,18 @@
 import logging
 import json
 import typer
-
-logger = logging.getLogger(__name__)
 from pathlib import Path
 from typing import List, Optional
 from pydantic import BaseModel, Field
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
-
 from .db import get_db
 from .llm import generate_structured
 from .constants import normalize_posix_path, is_code_file
 from .baseline import load_unigovernor_ignores, should_ignore_path
+
+logger = logging.getLogger(__name__)
 
 console = Console()
 

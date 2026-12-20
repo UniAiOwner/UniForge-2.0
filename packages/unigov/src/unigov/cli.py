@@ -1,7 +1,5 @@
 import logging
 import json
-
-logger = logging.getLogger(__name__)
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
@@ -10,9 +8,10 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.tree import Tree
 from rich.table import Table
-
 from .db import get_db, init_schema, DB_PATH
 from .ingest import ingest_path
+
+logger = logging.getLogger(__name__)
 
 app = typer.Typer(help="UniGov: Sovereign Autonomous Project Governance Engine & Deterministic State Machine", no_args_is_help=True)
 console = Console()

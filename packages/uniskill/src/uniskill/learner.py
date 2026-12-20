@@ -10,9 +10,6 @@ import logging
 from pathlib import Path
 import re
 from typing import Any, Dict, Optional, Tuple
-
-logger = logging.getLogger(__name__)
-
 from uniskill.learning_lifecycle import (
     EpisodeObservationRef,
     LearningLifecycleError,
@@ -21,6 +18,8 @@ from uniskill.learning_lifecycle import (
 from uniskill.promotion_engine import DurablePromotionEngine
 from uniskill.registry import DEFAULT_DB_PATH, get_skill
 from uniskill.router import route_skills_for_task
+
+logger = logging.getLogger(__name__)
 
 
 def parse_latest_dev_log(project_root: Path) -> Optional[Dict[str, str]]:

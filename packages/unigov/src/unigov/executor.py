@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import json
 import logging
 import os
@@ -8,10 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Optional
-
 import typer
 from rich.console import Console
-
 from .db import get_db
 from .llm import generate_structured
 from .models import AgentExecutionPlan
@@ -21,13 +18,6 @@ from .path_confinement import (
     resolve_confined_path,
 )
 
-logger = logging.getLogger(__name__)
-console = Console()
-
-
-def _exec_attr(name: str, default: Any) -> Any:
-    mod = sys.modules.get("unigov.executor")
-    return getattr(mod, name, default) if mod is not None else default
 
 from .executor_patching import (
     ERROR_SIGNALS,
@@ -54,6 +44,14 @@ from .executor_sandbox import (
     _utc_now_iso,
 )
 from .executor_verify import _rollup_completed_parents, verify_and_unlock
+
+logger = logging.getLogger(__name__)
+console = Console()
+
+
+def _exec_attr(name: str, default: Any) -> Any:
+    mod = sys.modules.get("unigov.executor")
+    return getattr(mod, name, default) if mod is not None else default
 
 __all__ = [
     "ERROR_SIGNALS",

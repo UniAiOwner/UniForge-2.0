@@ -6,7 +6,10 @@ import importlib
 import logging
 import sys
 import unigov
-from unigov import *
+
+__all__ = list(getattr(unigov, "__all__", []))
+for _name in __all__ or [n for n in dir(unigov) if not n.startswith("_")]:
+    globals()[_name] = getattr(unigov, _name)
 
 logger = logging.getLogger(__name__)
 

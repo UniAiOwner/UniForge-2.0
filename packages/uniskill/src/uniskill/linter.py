@@ -8,14 +8,14 @@ import logging
 import re
 from pathlib import Path
 from typing import List, Dict, Any
-
-logger = logging.getLogger(__name__)
 from uniskill.registry import list_skills
 from uniskill.invariants import (
     check_devanagari_invariant,
     check_vehicle_metaphor_invariant,
     parse_and_validate_frontmatter,
 )
+
+logger = logging.getLogger(__name__)
 
 DEPRECATED_PATTERNS = [
     {

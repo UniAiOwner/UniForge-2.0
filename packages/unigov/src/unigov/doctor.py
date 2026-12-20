@@ -13,11 +13,11 @@ import subprocess
 from pathlib import Path
 from typing import Dict, Any, List
 
+from .db import resolve_gov_dir
+
 _uniskill_src = Path(__file__).resolve().parents[3] / "uniskill" / "src"
 if _uniskill_src.exists() and str(_uniskill_src) not in sys.path:
     sys.path.insert(0, str(_uniskill_src))
-
-from .db import resolve_gov_dir
 
 
 def check_systemd_daemon() -> Dict[str, Any]:

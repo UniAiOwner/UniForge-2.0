@@ -6,12 +6,11 @@ import logging
 import sys
 from pathlib import Path
 from typing import Dict, Any, List
-
-logger = logging.getLogger(__name__)
-
 from uniwatch.config import INOTIFY_MAX_USER_WATCHES_PATH, IGNORED_DIRECTORIES
 from uniwatch.inotify import NativeInotify
 from uniwatch.watcher import audit_file, FileWatchAuditResult
+
+logger = logging.getLogger(__name__)
 
 
 class UniWatchEngine:
