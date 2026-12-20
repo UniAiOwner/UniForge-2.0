@@ -19,6 +19,7 @@
 | UD-D012 | Initial platform order | Android first; web and desktop after contract validation | Proposed based on current ecosystem direction |
 | UD-D013 | Protocol strategy | Compare and reuse/adapt existing protocols before designing a new one | Research recommendation; pending user/architecture approval |
 | UD-D014 | Differentiation claim | Governed end-to-end experience lifecycle, state-domain separation, stability and evidence-linked conformance | Research hypothesis; not a novelty claim |
+| UD-D015 | Candidate protocol stack | A2UI for UI surfaces; AG-UI for agent events when needed; MCP for tools/data; host-owned policy layer | Preliminary candidate; requires implementation spike |
 
 ## Open decisions
 
@@ -31,6 +32,7 @@
 7. Visual territory selection after comparative exploration.
 8. Standalone repository timing and ownership/governance model.
 9. Pilot workflow and measurable acceptance thresholds.
+10. Exact A2UI protocol/renderer version support, license and migration risk for Android.
 
 ## Change protocol
 

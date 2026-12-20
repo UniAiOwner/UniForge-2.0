@@ -3,7 +3,7 @@
 **Status:** Exploratory planning baseline; not an approved product specification.  
 **Working codename:** UniUI Design Plan  
 **Intended platform identity:** UniDesign  
-**Version:** 0.2.0-draft  
+**Version:** 0.3.0-draft  
 **Last reconciled:** 2026-12-21
 
 ## Purpose
@@ -29,6 +29,7 @@ These names and boundaries remain hypotheses until P0 research and architecture 
 
 - [Master vision and plan](MASTER_PLAN.md)
 - [Prior-art research and competitive landscape](PRIOR_ART_RESEARCH.md)
+- [Protocol interoperability review](PROTOCOL_INTEROPERABILITY_REVIEW.md)
 - [Architecture hypothesis](ARCHITECTURE.md)
 - [Visual laboratory](VISUAL_LAB.md)
 - [Execution roadmap and gates](ROADMAP.md)
@@ -55,10 +56,12 @@ This folder is a planning artifact stored in UniForge 2.0 for continuity and col
 - [x] Temporary planning workspace established on an isolated documentation branch.
 - [x] Initial vision and architecture hypotheses captured.
 - [x] Initial prior-art scan documented; deeper protocol and HCI research remains open.
-- [ ] Compare A2UI, W3C GenUI work, AG-UI, MCP Apps and platform UI semantics.
+- [x] Initial A2UI / AG-UI / MCP Apps protocol-layer comparison documented.
+- [ ] Verify A2UI Android renderer and protocol compatibility with a minimal spike.
+- [ ] Compare remaining adaptive UI, HCI, accessibility and design-system prior art.
 - [ ] Constitution v1.0 review and approval.
 - [ ] Visual territories and comparative prototypes.
-- [ ] Experience IR interoperability/feasibility decision.
+- [ ] Experience policy/adaptation contract feasibility specification.
 - [ ] UniAER threat, safety and adaptation-governance review.
 - [ ] Independent architecture review.
 - [ ] Decide whether to create a standalone UniDesign repository.
