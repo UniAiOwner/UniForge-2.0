@@ -12,6 +12,7 @@ from rich.panel import Panel
 from unimemory.project_intelligence.cli import upis_app
 from uniforge.ui_designer.cli import ui_app
 from uniskill.cli import app as uniskill_app
+from unitie.cli import app as tie_app
 from uniforge.cli_subapps import (
     android_app,
     design_app,
@@ -36,6 +37,7 @@ app.add_typer(invent_app, name="invent")
 app.add_typer(upis_app, name="upis")
 app.add_typer(rag_app, name="rag")
 app.add_typer(uniskill_app, name="uniskill")
+app.add_typer(tie_app, name="tie")
 console = Console()
 _BRIDGES_WIRED = False
 

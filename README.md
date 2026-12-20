@@ -2,7 +2,7 @@
 
 <img src="assets/uniforge_banner.svg" alt="UniForge 2.0 — Sovereign Autonomous Engineering Workbench" width="100%"/>
 
-*UniForge `v2.0.0` is a local-first autonomous engineering monorepo unifying task governance (`UniGov`), multi-tier codebase memory (`UniMemory`), Z3/Ed25519 verification (`UniVerify`), Linux Bubblewrap sandboxing (`UniExec`), inotify AST watching (`UniWatch`), surgical skill routing (`UniSkill`), UDS/SQLite mutex IPC (`UniBus`), specialist deliberation (`Councils`), automated code quality review (`UniReview`), and Android/UI compilation (`UIDesigner`) under a single CLI and reactive mesh (`src/uniforge`).*
+*UniForge `v2.0.0` is a local-first autonomous engineering monorepo unifying task governance (`UniGov`), multi-tier codebase memory (`UniMemory`), Z3/Ed25519 verification (`UniVerify`), Linux Bubblewrap sandboxing (`UniExec`), inotify AST watching (`UniWatch`), surgical skill routing (`UniSkill`), UDS/SQLite mutex IPC (`UniBus`), specialist deliberation (`Councils`), automated code quality review (`UniReview`), Android/UI compilation (`UIDesigner`), and temporal evolution intelligence (`UniTIE`) under a single CLI and reactive mesh (`src/uniforge`).*
 
 </div>
 
@@ -20,7 +20,7 @@ E --> F["Councils & Review"]
 F --> G["UIDesigner & Release"]
 ```
 
-- **Strict Acyclic Package DAG:** All 10 packages under `packages/*` form a strict DAG (`0` cycles); cross-pillar reactive coordination (`UMP-01`) lives above them in [`src/uniforge/mesh/`](src/uniforge/mesh/README.md).
+- **Strict Acyclic Package DAG:** All 11 packages under `packages/*` form a strict DAG (`0` cycles); cross-pillar reactive coordination (`UMP-01`) lives above them in [`src/uniforge/mesh/`](src/uniforge/mesh/README.md).
 - **Verified Codebase Metrics (`uniforge evolve awareness`):** `516` Python modules, `277` test files, `116,978` LOC, `Tarjan SCC Cycles: 0`, `Untested High-Blast (>=3): 0`.
 - **Full-Suite & Diagnostics (`uniforge doctor`):** `20 / 20` pillars passing, `215 / 215` skills in `100%` SHA-256 parity, `UniVerify 2.0` (`C4-AC-03`) production Ed25519 attestation `15 / 15 PASS` (`APPROVED / PRODUCTION_READY`), and `1,636 passed, 0 skipped` across the monorepo suite (excluding `packages/unigov/tests/integration`) with live `cgroup v2` enabled (`213 passed` in `packages/uniexec/tests`).
 
@@ -37,7 +37,7 @@ F --> G["UIDesigner & Release"]
 
 ---
 
-## All 10 Pillar Packages & Sub-Modules
+## All 11 Pillar Packages & Sub-Modules
 
 | # | Pillar | Package README | Source Modules & Sub-Module READMEs |
 | :-: | :--- | :--- | :--- |
@@ -51,8 +51,9 @@ F --> G["UIDesigner & Release"]
 | 8 | **Councils** | [`packages/councils/README.md`](packages/councils/README.md) | [`councils/`](packages/councils/src/councils/README.md), [`contracts/`](packages/councils/src/councils/contracts/README.md), [`deliberation/`](packages/councils/src/councils/deliberation/README.md), [`specialists/`](packages/councils/src/councils/specialists/README.md), [`verifier/`](packages/councils/src/councils/verifier/README.md) |
 | 9 | **UniReview** | [`packages/unireview/README.md`](packages/unireview/README.md) | [`unireview/`](packages/unireview/src/unireview/README.md) |
 | 10 | **UIDesigner** | [`packages/ui_designer/README.md`](packages/ui_designer/README.md) | [`ui_designer/`](packages/ui_designer/src/ui_designer/README.md), [`core/`](packages/ui_designer/src/ui_designer/core/README.md), [`architecture/`](packages/ui_designer/src/ui_designer/architecture/README.md), [`design_system/`](packages/ui_designer/src/ui_designer/design_system/README.md), [`design_intelligence/`](packages/ui_designer/src/ui_designer/design_intelligence/README.md), [`intelligence/`](packages/ui_designer/src/ui_designer/intelligence/README.md), [`autonomous/`](packages/ui_designer/src/ui_designer/autonomous/README.md), [`artifacts/`](packages/ui_designer/src/ui_designer/artifacts/README.md), [`verification/`](packages/ui_designer/src/ui_designer/verification/README.md), [`visual_intelligence/`](packages/ui_designer/src/ui_designer/visual_intelligence/README.md), [`visual_qa/`](packages/ui_designer/src/ui_designer/visual_qa/README.md), [`android/`](packages/ui_designer/src/ui_designer/android/README.md) ([`runtime/`](packages/ui_designer/src/ui_designer/android/runtime/README.md)), [`integrations/`](packages/ui_designer/src/ui_designer/integrations/README.md) ([`adapters/`](packages/ui_designer/src/ui_designer/integrations/adapters/README.md)) |
+| 11 | **UniTIE** | [`packages/unitie/README.md`](packages/unitie/README.md) | [`unitie/`](packages/unitie/src/unitie/README.md) |
 
-> **Pillar Qualification Gates:** Every pillar under `packages/<pillar>/` is governed by [PLANNING/PILLAR_QUALIFICATION_GATES.md](PLANNING/PILLAR_QUALIFICATION_GATES.md) and `tests/test_pillar_gates.py`. Candidate future capabilities incubate in `research/<candidate>/` (e.g. **UniTIE — Temporal Intelligence & Evolution** in [`research/unitie/README.md`](research/unitie/README.md), [`PLANNING/unitie/UF_TIE_01_ADR_AND_CONTRACTS.md`](PLANNING/unitie/UF_TIE_01_ADR_AND_CONTRACTS.md)).
+> **Pillar Qualification Gates:** Every pillar under `packages/<pillar>/` is governed by [PLANNING/PILLAR_QUALIFICATION_GATES.md](PLANNING/PILLAR_QUALIFICATION_GATES.md) and `tests/test_pillar_gates.py`.
 
 ---
 

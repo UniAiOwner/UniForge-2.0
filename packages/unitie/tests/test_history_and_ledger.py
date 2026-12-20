@@ -6,7 +6,9 @@ from pathlib import Path
 import sqlite3
 import subprocess
 
-from unitie import TemporalEvidenceLedger, ingest_git_history, scrub_sensitive_text
+from unitie.history import ingest_git_history
+from unitie.ledger import TemporalEvidenceLedger
+from unitie.redaction import scrub_sensitive_text
 
 
 def _git(repo: Path, *args: str) -> str:

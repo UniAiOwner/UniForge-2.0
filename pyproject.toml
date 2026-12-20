@@ -27,6 +27,7 @@ all = [
     "uniexec>=2.0.0",
     "uniskill>=2026.1.0",
     "councils>=2026.2.0",
+    "unitie>=2026.2.0",
 ]
 
 [project.scripts]

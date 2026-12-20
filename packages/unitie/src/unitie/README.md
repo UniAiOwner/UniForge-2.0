@@ -1,4 +1,4 @@
-# `research/unitie/src/unitie` — Incubation Source Package
+# `packages/unitie/src/unitie` — UniTIE Core Modules
 
 | Module | Phase | Purpose & Exports |
 | :--- | :--- | :--- |
@@ -11,6 +11,7 @@
 | [`forecasting.py`](forecasting.py) | `UF-TIE-05` | `forecast_metric_with_baseline`, `evaluate_forecast_outcome` |
 | [`simulation.py`](simulation.py) | `UF-TIE-06` | `simulate_scenario` (non-mutating dependency & sandbox simulation) |
 | [`direction.py`](direction.py) | `UF-TIE-07` | `recommend_direction` (multi-objective, human-approval gated) |
+| [`cli.py`](cli.py) | `UF-TIE-08` | Typer CLI (`unitie past`, `present`, `future`, `recommend`) |
 
-- Parent workspace: [`../../README.md`](../../README.md)
+- Package root: [`../../README.md`](../../README.md)
 - ADR specification: [`PLANNING/unitie/UF_TIE_01_ADR_AND_CONTRACTS.md`](../../../../PLANNING/unitie/UF_TIE_01_ADR_AND_CONTRACTS.md)

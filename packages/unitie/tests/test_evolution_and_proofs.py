@@ -6,19 +6,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
 
-from unitie import (
-    ScenarioSpec,
-    TemporalEdge,
-    TemporalEvidenceLedger,
-    analyze_evolution_signals,
-    build_current_system_model,
-    evaluate_forecast_outcome,
-    forecast_metric_with_baseline,
-    ingest_git_history,
-    propose_causal_hypotheses,
-    recommend_direction,
-    simulate_scenario,
-)
+from unitie.contracts import ScenarioSpec, TemporalEdge
+from unitie.current_state import build_current_system_model
+from unitie.direction import recommend_direction
+from unitie.evolution import analyze_evolution_signals, propose_causal_hypotheses
+from unitie.forecasting import evaluate_forecast_outcome, forecast_metric_with_baseline
+from unitie.history import ingest_git_history
+from unitie.ledger import TemporalEvidenceLedger
+from unitie.simulation import simulate_scenario
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -42,7 +37,7 @@ def test_workflow_a_live_uniforge_evolution_proof(tmp_path: Path) -> None:
     snap = ledger.reconstruct_snapshot("uniforge")
     assert snap.commit_sha is not None and len(snap.artifacts) > 0
 
-    current = build_current_system_model(repo_root / "research" / "unitie", project_scope="uniforge", ledger=ledger)
+    current = build_current_system_model(repo_root / "packages" / "unitie", project_scope="uniforge", ledger=ledger)
     assert current.domain_coverage["code"] > 0.0
     assert current.domain_coverage["test"] > 0.0
 
@@ -154,3 +149,18 @@ def test_workflow_b_uidesigner_to_code_evolution_proof(tmp_path: Path) -> None:
     fc = forecast_metric_with_baseline([1.0, 2.0, 1.0, 2.0], project_scope="shop_ui_app", target_metric="ui_churn")
     drift_out = evaluate_forecast_outcome(fc, observed_value=50.0)
     assert drift_out.invalidated_by_concept_drift is True
+
+
+def test_unitie_cli_commands_work_end_to_end(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+    from unitie.cli import app
+
+    repo_root = Path(__file__).resolve().parents[3]
+    runner = CliRunner()
+    res_present = runner.invoke(app, ["present", "--repo", str(repo_root / "packages" / "unitie"), "--json"])
+    assert res_present.exit_code == 0
+    assert "domain_coverage" in res_present.stdout
+
+    res_rec = runner.invoke(app, ["recommend", "--repo", str(repo_root / "packages" / "unitie"), "--json"])
+    assert res_rec.exit_code == 0
+    assert '"requires_human_approval": true' in res_rec.stdout
