@@ -23,7 +23,7 @@ class SovereignTriadAdapter(BasePillarAdapter):
     required_permissions = ("triad.review",)
 
     def capability(self) -> IntegrationCapability:
-        avail = module_available("sovereign_triad")
+        avail = module_available("councils")
         return self._make_capability(
             available=avail,
             operational=avail,
@@ -42,9 +42,9 @@ class SovereignTriadAdapter(BasePillarAdapter):
             return self._error(request, IntegrationErrorCode.CONTRACT_INVALID, f"Invalid target_path: {target}")
 
         try:
-            from sovereign_triad import SovereignTriadOrchestrator
+            from councils import SovereignTriadOrchestrator
         except (ImportError, OSError, RuntimeError) as exc:
-            return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"Sovereign Triad unavailable: {exc}")
+            return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"Councils Triad unavailable: {exc}")
 
         orch = SovereignTriadOrchestrator()
         if request.operation == "audit_target":
@@ -62,12 +62,13 @@ class SovereignTriadAdapter(BasePillarAdapter):
                 evidence_refs=[f"triad:audit:{Path(str(target)).name}"],
             )
 
-        cert = orch.verify_and_certify(str(target))
+        cert_fn = getattr(orch, "verify_and_certify", orch.verify_workspace)
+        cert = cert_fn(str(target))
         return self._ok(
             request,
             result={
                 "target_path": str(target),
-                "certified": bool(getattr(cert, "certified", False)),
+                "certified": bool(getattr(cert, "certified", getattr(cert, "overall_passed", False))),
                 "self_approved": False,
             },
             evidence_refs=[f"triad:cert:{Path(str(target)).name}"],

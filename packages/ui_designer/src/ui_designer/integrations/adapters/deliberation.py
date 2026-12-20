@@ -21,7 +21,7 @@ class DeliberationAdapter(BasePillarAdapter):
     required_permissions = ("deliberation.evaluate",)
 
     def capability(self) -> IntegrationCapability:
-        avail = module_available("deliberation")
+        avail = module_available("councils")
         return self._make_capability(
             available=avail,
             operational=avail,
@@ -41,9 +41,9 @@ class DeliberationAdapter(BasePillarAdapter):
             return self._error(request, IntegrationErrorCode.CONTRACT_INVALID, "topic and spec_or_code are required")
 
         try:
-            from deliberation import UniCortexFrontalLobe
+            from councils import UniCortexFrontalLobe
         except (ImportError, OSError, RuntimeError) as exc:
-            return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"Deliberation unavailable: {exc}")
+            return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"Councils Deliberation unavailable: {exc}")
 
         lobe = UniCortexFrontalLobe()
         decision = lobe.deliberate(topic, spec)
