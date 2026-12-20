@@ -1,6 +1,6 @@
 # UniDesign — Decision Register
 
-**Status:** Initial hypotheses and confirmed user-level direction.  
+**Status:** Confirmed user-level direction plus open architecture hypotheses.  
 **Rule:** A proposal is not an approved architecture decision unless its status is explicitly changed with rationale.
 
 | ID | Topic | Current position | Status |
@@ -11,15 +11,17 @@
 | UD-D004 | Paradigm | Intent-Centric Experience Architecture (ICEA) | Proposed; novelty not established |
 | UD-D005 | Runtime | UniAER — UniDesign Adaptive Experience Runtime | Proposed |
 | UD-D006 | AI/UI boundary | Typed declarative contract; no unrestricted AI-generated executable UI | Proposed invariant; overlaps existing work and requires threat-model validation |
-| UD-D007 | Visual personality | Balanced human, futuristic and professional | Predicted, not user-confirmed |
-| UD-D008 | Surface philosophy | Intelligent hybrid material system | Predicted, not user-confirmed |
-| UD-D009 | Visual expression | Subtle and sophisticated, with original distinction | Predicted, not user-confirmed |
-| UD-D010 | Information density | Context-adaptive density | Predicted, not user-confirmed |
-| UD-D011 | Pilot | UniCortex | Proposed |
+| UD-D007 | Visual personality | Intelligent interface feel | User-approved |
+| UD-D008 | Surface philosophy | Hybrid visual direction combining warmth, spatial depth, precision and dynamic composition | User-approved direction; exact material tokens remain open |
+| UD-D009 | Visual expression | Intelligent, warm, precise and restrained | Formalized interpretation of approved direction; detailed validation pending |
+| UD-D010 | Information density | Adaptive | User-approved |
+| UD-D011 | Pilot | UniCortex Business Workspace flagship concept | Approved visual concept; pilot implementation still proposed |
 | UD-D012 | Initial platform order | Android first; web and desktop after contract validation | Proposed based on current ecosystem direction |
-| UD-D013 | Protocol strategy | Compare and reuse/adapt existing protocols before designing a new one | Research recommendation; pending user/architecture approval |
+| UD-D013 | Protocol strategy | Compare and reuse/adapt existing protocols before designing a new one | Research recommendation; pending architecture approval |
 | UD-D014 | Differentiation claim | Governed end-to-end experience lifecycle, state-domain separation, stability and evidence-linked conformance | Research hypothesis; not a novelty claim |
 | UD-D015 | Candidate protocol stack | A2UI for UI surfaces; AG-UI for agent events when needed; MCP for tools/data; host-owned policy layer | Preliminary candidate; requires implementation spike |
+| UD-D016 | Flagship visual reference | User-provided UniDesign Adaptive Business Dashboard image | User-approved reference asset; visual north star, not a pixel-perfect template |
+| UD-D017 | Visual Constitution | VISUAL_CONSTITUTION.md v1.0.0 | Formalized baseline; review and conformance specifications pending |
 
 ## Open decisions
 
@@ -29,7 +31,7 @@
 4. Experience IR schema, component model and versioning strategy, if a distinct semantic contract is justified.
 5. Context permission model and inference retention policy.
 6. Exact boundary between user preference, runtime policy and explicit authorization.
-7. Visual territory selection after comparative exploration.
+7. Exact semantic token values, type scale, geometry, elevation and motion scales.
 8. Standalone repository timing and ownership/governance model.
 9. Pilot workflow and measurable acceptance thresholds.
 10. Exact A2UI protocol/renderer version support, license and migration risk for Android.
