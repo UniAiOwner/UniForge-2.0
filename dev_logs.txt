@@ -2436,3 +2436,25 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-20 — `UF-TIE-01` / `M2-ARCH-01`: Incubation ADR & Canonical Typed Contracts
+
+### 🚀 Major Achievements:
+- **Incubation ADR (`PLANNING/unitie/UF_TIE_01_ADR_AND_CONTRACTS.md`)**: Locked isolated `research/unitie/` incubation boundary, bi-temporal (`event_time`, `valid_from/to`, `tx_from/to`) semantics, `.uniforge/unitie.db` derived storage with secret/PII redaction, and strict read-only `UPIS v1.0` separation.
+- **Canonical Contracts (`research/unitie/src/unitie/contracts.py`)**: Implemented all 12 typed Pydantic models (`ArtifactRef` enforcing full 64-char SHA-256 + `renamed_from`/`supersedes` lineage, `EvidenceRef`, `TemporalEdge`, `TemporalSystemSnapshot`, `CurrentSystemModel`, `EvolutionSignal`, `CausalHypothesis`, `Forecast`, `ScenarioSpec`, `ScenarioResult`, `EngineeringRecommendation`, `ForecastOutcome`) plus runtime-checkable read-only `Protocol` ports (`MemoryReadPort`, `GovernanceReadPort`, `SandboxExecPort`).
+- **Incubation Packaging & Docs**: Added `research/unitie/pyproject.toml`, `research/unitie/README.md`, `research/unitie/src/unitie/README.md`, and `research/unitie/tests/test_contracts.py`.
+
+### 🧪 Verification:
+- `PYTHONPATH=research/unitie/src pytest -q research/unitie/tests tests/test_pillar_gates.py`: **`9 passed in 5.09s`**.
+- `ruff check research/unitie/`: **`All checks passed!`**.
+- `uniforge evolve docs --strict`: **`PASS`** (`59/59` READMEs, `0` broken links).
+- `uniforge rag index`: **`UF-RAG-01` synced cleanly**.
+
+### 📌 Current State:
+- `UF-TIE-01` (`M2-ARCH-01`) complete and verified; zero `packages/unitie/` promotion until `UF-TIE-08` Rule-of-Three.
+
+### 📝 Next Steps:
+- Execute `UF-TIE-02`: Historical Intelligence & `TemporalEvidenceLedger` prototype (`git log --follow`, content-addressed delta snapshots, incremental `last_indexed_commit_sha` watermark, and secret scrubbing in `research/unitie/`).
+
+---
+*Signed by: Shoeb Ahmad*
