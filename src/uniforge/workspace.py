@@ -86,6 +86,11 @@ if command -v uniskill >/dev/null 2>&1; then
     fi
 fi
 
+# 3. Hierarchical README Coverage & Relative-Link Gate (when enforced in AGENTS.md)
+if command -v uniforge >/dev/null 2>&1 && [ -f AGENTS.md ] && grep -q "evolve docs --strict" AGENTS.md; then
+    uniforge evolve docs --strict >/dev/null
+fi
+
 echo "✔ Pre-commit Gate Passed: Clean Architecture & 0-Suppress Invariants."
 """
         pre_hook.write_text(pre_script, encoding="utf-8")

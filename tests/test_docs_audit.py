@@ -42,3 +42,13 @@ def test_docs_audit_passes_when_complete_and_links_valid(tmp_path: Path) -> None
     assert report.checked_readmes == 2
     assert report.missing_readmes == []
     assert report.broken_links == []
+
+
+def test_workspace_pre_commit_hook_wires_docs_gate(tmp_path: Path) -> None:
+    from uniforge.workspace import install_git_hooks
+
+    (tmp_path / ".git").mkdir()
+    assert install_git_hooks(tmp_path) is True
+    pre_hook = tmp_path / ".git" / "hooks" / "pre-commit"
+    content = pre_hook.read_text(encoding="utf-8")
+    assert "uniforge evolve docs --strict" in content

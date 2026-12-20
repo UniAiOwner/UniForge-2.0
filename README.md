@@ -22,7 +22,7 @@ F --> G["UIDesigner & Release"]
 
 - **Strict Acyclic Package DAG:** All 10 packages under `packages/*` form a strict DAG (`0` cycles); cross-pillar reactive coordination (`UMP-01`) lives above them in [`src/uniforge/mesh/`](src/uniforge/mesh/README.md).
 - **Verified Codebase Metrics (`uniforge evolve awareness`):** `516` Python modules, `277` test files, `116,978` LOC, `Tarjan SCC Cycles: 0`, `Untested High-Blast (>=3): 0`.
-- **Diagnostics (`uniforge doctor`):** `20 / 20` pillars passing, `215 / 215` skills in `100%` SHA-256 parity, and `UniVerify 2.0` (`C4-AC-03`) production Ed25519 attestation `15 / 15 PASS` (`APPROVED / PRODUCTION_READY`).
+- **Full-Suite & Diagnostics (`uniforge doctor`):** `20 / 20` pillars passing, `215 / 215` skills in `100%` SHA-256 parity, `UniVerify 2.0` (`C4-AC-03`) production Ed25519 attestation `15 / 15 PASS` (`APPROVED / PRODUCTION_READY`), and `1,636 passed, 0 skipped` across the monorepo suite (excluding `packages/unigov/tests/integration`) with live `cgroup v2` enabled (`213 passed` in `packages/uniexec/tests`).
 
 ---
 
