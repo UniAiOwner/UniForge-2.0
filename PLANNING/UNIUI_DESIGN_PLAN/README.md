@@ -30,6 +30,8 @@ These names and boundaries remain hypotheses until P0 research and architecture 
 - [Master vision and plan](MASTER_PLAN.md)
 - [Prior-art research and competitive landscape](PRIOR_ART_RESEARCH.md)
 - [Protocol interoperability review](PROTOCOL_INTEROPERABILITY_REVIEW.md)
+- [A2UI Android / Jetpack Compose feasibility assessment](A2UI_ANDROID_FEASIBILITY.md)
+- [Human factors and adaptive interaction research](HUMAN_FACTORS_RESEARCH.md)
 - [Architecture hypothesis](ARCHITECTURE.md)
 - [Visual laboratory](VISUAL_LAB.md)
 - [Execution roadmap and gates](ROADMAP.md)
@@ -57,8 +59,9 @@ This folder is a planning artifact stored in UniForge 2.0 for continuity and col
 - [x] Initial vision and architecture hypotheses captured.
 - [x] Initial prior-art scan documented; deeper protocol and HCI research remains open.
 - [x] Initial A2UI / AG-UI / MCP Apps protocol-layer comparison documented.
-- [ ] Verify A2UI Android renderer and protocol compatibility with a minimal spike.
-- [ ] Compare remaining adaptive UI, HCI, accessibility and design-system prior art.
+- [x] Official AndroidX A2UI Compose renderer, catalog model, protocol version and alpha release status assessed from primary documentation.
+- [x] Initial human-factors synthesis added; full-text HCI review and user validation remain open.
+- [ ] Run isolated A2UI v0.9.1 Android compatibility spike; no production dependency authorized.
 - [ ] Constitution v1.0 review and approval.
 - [ ] Visual territories and comparative prototypes.
 - [ ] Experience policy/adaptation contract feasibility specification.
