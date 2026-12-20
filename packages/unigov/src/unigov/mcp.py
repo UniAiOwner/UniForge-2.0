@@ -10,14 +10,20 @@ import json
 import sqlite3
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 _uniskill_src = Path(__file__).resolve().parents[3] / "uniskill" / "src"
 if _uniskill_src.exists() and str(_uniskill_src) not in sys.path:
     sys.path.insert(0, str(_uniskill_src))
 
+from .cedar_policy import PolicyRule
 from .db import resolve_gov_dir
 from .drift import SECRET_SIGNATURES
+from .invocation_middleware import (
+    InvocationContext,
+    InvocationMiddlewarePipeline,
+    StepCheckpointStore,
+)
 
 
 TOOLS_MANIFEST = [
@@ -530,11 +536,16 @@ def handle_unigov_status(args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def handle_unigov_get_ready_tasks(args: Dict[str, Any]) -> Dict[str, Any]:
+    limit = args.get("limit", 5)
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
+        return {
+            "status": "ERROR",
+            "error": "Invalid 'limit': must be a positive integer.",
+        }
     conn, err = _get_project_db(args)
     if err:
         return err
     try:
-        limit = args.get("limit", 5)
         rows = conn.execute("""
             SELECT task_id, level, layer, title, description, target_files_json, verify_cmd
             FROM tasks
@@ -585,7 +596,24 @@ def handle_unigov_check_drift(args: Dict[str, Any]) -> Dict[str, Any]:
     project_path = args.get("project_path")
     target_dir = str(Path(project_path).resolve()) if project_path else "."
     cmd = ["git", "-C", target_dir, "diff", "--cached"]
-    diff_text = subprocess.run(cmd, capture_output=True, text=True).stdout
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return {
+            "status": "ERROR",
+            "checked_path": target_dir,
+            "is_clean": False,
+            "violations": [f"git diff failed: {exc}"],
+        }
+    if proc.returncode != 0:
+        err_msg = (proc.stderr or "").strip() or f"exit code {proc.returncode}"
+        return {
+            "status": "ERROR",
+            "checked_path": target_dir,
+            "is_clean": False,
+            "violations": [f"git diff returned non-zero ({proc.returncode}): {err_msg}"],
+        }
+    diff_text = proc.stdout
     violations = []
     for sig in SECRET_SIGNATURES:
         if sig in diff_text:
@@ -1045,6 +1073,15 @@ TOOL_HANDLERS = {
 }
 
 
+_SERVER_POLICY_RULES: Optional[List[PolicyRule]] = None
+
+
+def set_mcp_policy_rules(rules: Optional[List[PolicyRule]]) -> None:
+    """Configure server-level Cedar policy rules for MCP tool dispatch (None disables gate for legacy compatibility)."""
+    global _SERVER_POLICY_RULES
+    _SERVER_POLICY_RULES = rules
+
+
 def dispatch_mcp_request(*args: Any, **kwargs: Any) -> Optional[Dict[str, Any]]:
     """Handles an individual JSON-RPC 2.0 MCP request.
     Supports both legacy dispatch_mcp_request(conn, req) and modern dispatch_mcp_request(req).
@@ -1055,8 +1092,26 @@ def dispatch_mcp_request(*args: Any, **kwargs: Any) -> Optional[Dict[str, Any]]:
         req = args[0]
     else:
         req = kwargs.get("req", {})
+
+    if not isinstance(req, dict):
+        return {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {"code": -32602, "message": "Invalid Params: request must be a JSON object."},
+        }
+
     method = req.get("method")
     req_id = req.get("id")
+
+    if "params" in req and not isinstance(req["params"], dict):
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "error": {"code": -32602, "message": "Invalid Params: 'params' must be an object."},
+        }
+
+    policy_rules: Optional[List[PolicyRule]] = kwargs.get("policy_rules", _SERVER_POLICY_RULES)
+    checkpoint_store: Optional[StepCheckpointStore] = kwargs.get("checkpoint_store")
 
     if method == "initialize":
         return {
@@ -1147,9 +1202,23 @@ def dispatch_mcp_request(*args: Any, **kwargs: Any) -> Optional[Dict[str, Any]]:
         }
 
     elif method == "tools/call":
-        params = req.get("params", {})
+        params = req.get("params")
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32602, "message": "Invalid Params: 'params' must be an object."},
+            }
         name = params.get("name")
-        args = params.get("arguments", {})
+        if "arguments" in params and not isinstance(params["arguments"], dict):
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32602, "message": "Invalid Params: 'arguments' must be an object."},
+            }
+        tool_args: Dict[str, Any] = params.get("arguments") or {}
 
         handler = TOOL_HANDLERS.get(name)
         if not handler:
@@ -1163,7 +1232,46 @@ def dispatch_mcp_request(*args: Any, **kwargs: Any) -> Optional[Dict[str, Any]]:
             }
 
         try:
-            result_data = handler(args)
+            if policy_rules is not None:
+                pipeline = InvocationMiddlewarePipeline(
+                    policy_rules=policy_rules,
+                    checkpoint_store=checkpoint_store,
+                    allow_unconfigured=False,
+                )
+                auth_ctx = params.get("auth_context")
+                ctx = InvocationContext(
+                    principal=str(
+                        tool_args.get("agent_id")
+                        or tool_args.get("actor")
+                        or tool_args.get("actor_id")
+                        or params.get("principal")
+                        or "mcp-client"
+                    ),
+                    action=str(name),
+                    resource=str(
+                        tool_args.get("project_path")
+                        or tool_args.get("task_id")
+                        or tool_args.get("screen_file")
+                        or "."
+                    ),
+                    payload=tool_args,
+                    auth_context=auth_ctx if isinstance(auth_ctx, dict) else {},
+                    workflow_id=params.get("workflow_id") if isinstance(params.get("workflow_id"), str) else None,
+                    step_key=params.get("step_key") if isinstance(params.get("step_key"), str) else None,
+                )
+                outcome = pipeline.execute(ctx, lambda c: handler(c.payload))
+                if not outcome.allowed:
+                    return {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": {
+                            "code": -32003,
+                            "message": outcome.error or "POLICY_DENIED",
+                        },
+                    }
+                result_data = outcome.result
+            else:
+                result_data = handler(tool_args)
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -1199,7 +1307,7 @@ def dispatch_mcp_request(*args: Any, **kwargs: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def run_mcp_server() -> None:
+def run_mcp_server(policy_rules: Optional[List[PolicyRule]] = None) -> None:
     """Runs the MCP server over stdio, processing newline-delimited JSON-RPC messages."""
     for line in sys.stdin:
         line = line.strip()
@@ -1207,7 +1315,7 @@ def run_mcp_server() -> None:
             continue
         try:
             req = json.loads(line)
-            resp = dispatch_mcp_request(req)
+            resp = dispatch_mcp_request(req, policy_rules=policy_rules)
             if resp:
                 sys.stdout.write(json.dumps(resp) + "\n")
                 sys.stdout.flush()

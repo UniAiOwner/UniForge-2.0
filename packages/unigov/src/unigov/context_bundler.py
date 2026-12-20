@@ -51,7 +51,6 @@ def extract_curly_signatures(code: str, max_lines: int = 40) -> str:
     )
 
     for line in lines:
-        stripped = line.strip()
         if decl_pattern.search(line):
             capture = True
             extracted.append(line)

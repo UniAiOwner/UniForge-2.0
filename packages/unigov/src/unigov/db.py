@@ -251,9 +251,9 @@ def get_db(project_root: Any = None, require_init: bool = True) -> sqlite3.Conne
     try:
         conn = sqlite3.connect(db_file)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 5000;")
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA journal_mode = WAL;")
-        conn.execute("PRAGMA busy_timeout = 5000;")
         init_schema(conn)
         if db_file.exists() and not is_non_posix_mount(db_file):
             try:
@@ -261,7 +261,8 @@ def get_db(project_root: Any = None, require_init: bool = True) -> sqlite3.Conne
                     os.chmod(db_file, 0o600)
             except OSError as exc:
                 logger.debug("Skipping chmod 0o600 on %s: %s", db_file, exc)
-    except sqlite3.OperationalError:
+    except sqlite3.OperationalError as exc:
+        logger.warning("SQLite OperationalError opening %s; falling back to immutable read-only connection: %s", db_file, exc)
         uri = f"file:{db_file.resolve().as_posix()}?immutable=1"
         conn = sqlite3.connect(uri, uri=True)
         conn.row_factory = sqlite3.Row

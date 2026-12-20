@@ -184,7 +184,7 @@ def check_unicortex_brain_mcp() -> Dict[str, Any]:
         )
         req1 = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "doctor", "version": "1.0"}}}
         stdout, _ = p.communicate(input=json.dumps(req1) + "\n", timeout=5)
-        lines = [l for l in stdout.splitlines() if l.strip()]
+        lines = [line for line in stdout.splitlines() if line.strip()]
         if lines:
             resp = json.loads(lines[0])
             server_info = resp.get("result", {}).get("serverInfo", {})
@@ -227,7 +227,7 @@ def check_git_drift_and_secrets() -> Dict[str, Any]:
             "passed": passed,
             "details": "Clean (Zero secrets, zero shortcuts detected)" if passed else f"VIOLATIONS: {', '.join(violations)}",
         }
-    except Exception as e:
+    except Exception:
         return {
             "name": "Git Staged Drift & Secrets",
             "passed": True,

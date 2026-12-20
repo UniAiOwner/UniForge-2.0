@@ -45,7 +45,7 @@ def introspect_unigov_self() -> dict:
     for m in modules:
         try:
             lines = m.read_text(encoding="utf-8").splitlines()
-            loc = len([l for l in lines if l.strip() and not l.strip().startswith("#")])
+            loc = len([line for line in lines if line.strip() and not line.strip().startswith("#")])
             total_loc += loc
             mod_stats[m.name] = loc
         except OSError as exc:

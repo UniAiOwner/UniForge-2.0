@@ -456,7 +456,7 @@ def list_project_features(base_dir: Path) -> List[Dict[str, Any]]:
             if feature_folder.is_dir() and not feature_folder.name.startswith("."):
                 slug = feature_folder.name
                 if slug not in features_map:
-                    features_map[slug] = {l["folder"]: 0 for l in FEATURE_LAYERS}
+                    features_map[slug] = {layer_item["folder"]: 0 for layer_item in FEATURE_LAYERS}
                 
                 md_count = len(list(feature_folder.glob("*.md")))
                 features_map[slug][layer["folder"]] = md_count

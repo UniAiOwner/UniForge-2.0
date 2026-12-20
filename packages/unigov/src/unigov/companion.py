@@ -68,8 +68,7 @@ def get_companion_state(project_root: Optional[Path] = None) -> Dict[str, Any]:
     completed_tasks = sum(1 for t in tasks if t["status"] == "COMPLETED")
     overall_progress = round((completed_tasks / total_tasks * 100), 1) if total_tasks else 0.0
 
-    # Find the current active milestone and task
-    active_milestone = None
+    # Find the current active task
     active_task = None
 
     leaf_tasks = [t for t in tasks if t["level"] == "TASK"]
@@ -164,7 +163,7 @@ def render_companion_card(project_root: Optional[Path] = None) -> None:
     if state["violations_count"] > 0:
         sentinel_line = f"[bold red]Sentinel:[/bold red] [bold red]ALERT ({state['violations_count']} Invariant Violations)[/bold red]"
     else:
-        sentinel_line = f"[bold green]Sentinel:[/bold green] [bold cyan]ACTIVE (Inotify Watchdog · 0 Violations · Clean)[/bold cyan]"
+        sentinel_line = "[bold green]Sentinel:[/bold green] [bold cyan]ACTIVE (Inotify Watchdog · 0 Violations · Clean)[/bold cyan]"
 
     content = f"{proj}\n{milestone_line}\n{task_line}\n{guardrails_line}\n{sentinel_line}"
 

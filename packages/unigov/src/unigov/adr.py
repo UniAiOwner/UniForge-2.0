@@ -41,9 +41,9 @@ def synthesize_adr_from_diff(
         # Deterministic offline synthesis
         lines = diff_text.strip().splitlines()
         first_file = "core:system"
-        for l in lines:
-            if l.startswith("diff --git"):
-                parts = l.split()
+        for line in lines:
+            if line.startswith("diff --git"):
+                parts = line.split()
                 if len(parts) >= 3:
                     raw_path = parts[2]
                     if raw_path.startswith("a/"):

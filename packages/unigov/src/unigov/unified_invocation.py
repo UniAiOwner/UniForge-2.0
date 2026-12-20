@@ -17,14 +17,20 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from unigov.governance_approvals import evaluate_governance_approval, verify_governance_decision_in_db
+from unigov.governance_approvals import (
+    evaluate_governance_approval,
+    verify_governance_decision_in_db,
+)
+from unigov.path_confinement import PathConfinementError, resolve_confined_path
 from unigov.progressive_context import (
     ProgressiveContextContract,
     assemble_progressive_context,
@@ -72,49 +78,49 @@ class InvocationRequest(BaseModel):
 
     contract_version: str = INVOCATION_CONTRACT_VERSION
     invocation_id: str = Field(default_factory=lambda: f"inv-{uuid.uuid4().hex[:14]}")
-    task_id: Optional[str] = None
-    turn_id: Optional[str] = None
+    task_id: str | None = None
+    turn_id: str | None = None
     origin: InvocationOrigin
     identity: InvocationIdentity = Field(default_factory=InvocationIdentity)
     capability_id: str
-    parameters: Dict[str, Any] = Field(default_factory=dict)
-    context_query: Optional[str] = None
-    idempotency_key: Optional[str] = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    context_query: str | None = None
+    idempotency_key: str | None = None
     timeout_seconds: float = 30.0
     cancelled: bool = False
-    approval_request_id: Optional[str] = None
-    evidence_ids: List[str] = Field(default_factory=list)
+    approval_request_id: str | None = None
+    evidence_ids: list[str] = Field(default_factory=list)
 
 
 class InvocationError(BaseModel):
     code: str
     message: str
     retryable: bool = False
-    details: Dict[str, Any] = Field(default_factory=dict)
+    details: dict[str, Any] = Field(default_factory=dict)
 
 
 class InvocationResult(BaseModel):
     contract_version: str = INVOCATION_CONTRACT_VERSION
     invocation_id: str
-    turn_id: Optional[str] = None
+    turn_id: str | None = None
     origin: InvocationOrigin
     capability_id: str
     status: InvocationStatus
     exit_code: int
-    output: Dict[str, Any] = Field(default_factory=dict)
-    error: Optional[InvocationError] = None
-    governance_outcome: Dict[str, Any] = Field(default_factory=dict)
-    verification_outcome: Dict[str, Any] = Field(default_factory=dict)
-    context_diagnostics: Dict[str, Any] = Field(default_factory=dict)
+    output: dict[str, Any] = Field(default_factory=dict)
+    error: InvocationError | None = None
+    governance_outcome: dict[str, Any] = Field(default_factory=dict)
+    verification_outcome: dict[str, Any] = Field(default_factory=dict)
+    context_diagnostics: dict[str, Any] = Field(default_factory=dict)
     result_digest: str = ""
     redacted: bool = True
     idempotent_replay: bool = False
     execution_mode_used: str = "NONE"
-    sandbox_evidence: Dict[str, Any] = Field(default_factory=dict)
+    sandbox_evidence: dict[str, Any] = Field(default_factory=dict)
     correlation_id: str = ""
-    bus_events: List[Dict[str, Any]] = Field(default_factory=list)
-    watch_observations: List[Dict[str, Any]] = Field(default_factory=list)
-    watch_anomalies: List[str] = Field(default_factory=list)
+    bus_events: list[dict[str, Any]] = Field(default_factory=list)
+    watch_observations: list[dict[str, Any]] = Field(default_factory=list)
+    watch_anomalies: list[str] = Field(default_factory=list)
 
 
 class CapabilitySpec(BaseModel):
@@ -126,28 +132,28 @@ class CapabilitySpec(BaseModel):
     risk_level: str = "LOW"  # LOW | MEDIUM | HIGH | CRITICAL
     requires_human_approval: bool = False
     allow_unauthenticated: bool = False
-    required_params: List[str] = Field(default_factory=list)
+    required_params: list[str] = Field(default_factory=list)
     timeout_seconds: float = 30.0
     supports_cancellation: bool = True
     execution_mode: str = "HOST"  # HOST | SANDBOX_REQUIRED | SANDBOX_GRADLE
-    handler: Optional[Callable[[InvocationRequest, Dict[str, Any]], Dict[str, Any]]] = None
-    sandbox_source_builder: Optional[Callable[[InvocationRequest], str]] = None
-    gradle_args_builder: Optional[Callable[[InvocationRequest], List[str]]] = None
+    handler: Callable[[InvocationRequest, dict[str, Any]], dict[str, Any]] | None = None
+    sandbox_source_builder: Callable[[InvocationRequest], str] | None = None
+    gradle_args_builder: Callable[[InvocationRequest], list[str]] | None = None
 
 
 class CapabilityRegistry:
     """Explicit capability-discovery and dispatch registry (never auto-grants privilege)."""
 
     def __init__(self) -> None:
-        self._caps: Dict[str, CapabilitySpec] = {}
+        self._caps: dict[str, CapabilitySpec] = {}
 
     def register(self, spec: CapabilitySpec) -> None:
         self._caps[spec.capability_id] = spec
 
-    def get(self, capability_id: str) -> Optional[CapabilitySpec]:
+    def get(self, capability_id: str) -> CapabilitySpec | None:
         return self._caps.get(capability_id)
 
-    def list_capabilities(self) -> List[Dict[str, Any]]:
+    def list_capabilities(self) -> list[dict[str, Any]]:
         return [
             {
                 "capability_id": c.capability_id,
@@ -163,19 +169,14 @@ class CapabilityRegistry:
 _PATH_KEYS = {"file_path", "path", "target_path", "workspace_path", "destination", "src_path", "dst_path"}
 
 
-def _check_path_params(obj: Any, workspace_root: Path) -> Optional[str]:
+def _check_path_params(obj: Any, workspace_root: Path) -> str | None:
     if isinstance(obj, dict):
         for key, val in obj.items():
             if key in _PATH_KEYS and val is not None:
-                raw = str(val)
-                p = Path(raw)
-                if ".." in p.parts:
-                    return f"Path traversal rejected in '{key}': {raw}"
-                resolved = (workspace_root / p).resolve() if not p.is_absolute() else p.resolve()
                 try:
-                    resolved.relative_to(workspace_root.resolve())
-                except ValueError:
-                    return f"Path '{raw}' escapes workspace_root."
+                    resolve_confined_path(val, workspace_root)
+                except PathConfinementError as exc:
+                    return f"Path confinement rejected in '{key}': {exc}"
             nested_err = _check_path_params(val, workspace_root)
             if nested_err is not None:
                 return nested_err
@@ -187,7 +188,7 @@ def _check_path_params(obj: Any, workspace_root: Path) -> Optional[str]:
     return None
 
 
-def _digest_dict(data: Dict[str, Any]) -> str:
+def _digest_dict(data: dict[str, Any]) -> str:
     raw = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 
@@ -200,14 +201,17 @@ class UnifiedInvocationDispatcher:
         *,
         project_root: Path,
         registry: CapabilityRegistry,
-        state_db_path: Optional[Path] = None,
-        turn_ledger_db_path: Optional[Path] = None,
+        state_db_path: Path | None = None,
+        turn_ledger_db_path: Path | None = None,
         sandbox_enabled: bool = True,
-        sandbox_backend_factory: Optional[Callable[[Path, float], Any]] = None,
+        sandbox_backend_factory: Callable[[Path, float], Any] | None = None,
         unibus_enabled: bool = True,
         uniwatch_enabled: bool = True,
     ) -> None:
-        from unigov.operational_lifecycle import UniBusCoordinator, UniWatchLifecycleMonitor
+        from unigov.operational_lifecycle import (
+            UniBusCoordinator,
+            UniWatchLifecycleMonitor,
+        )
 
         self.project_root = Path(project_root).resolve()
         self.registry = registry
@@ -223,7 +227,7 @@ class UnifiedInvocationDispatcher:
         self.uniwatch_enabled = uniwatch_enabled
         self.bus_coordinator = UniBusCoordinator(self.project_root) if unibus_enabled else None
         self.watch_monitor = UniWatchLifecycleMonitor(self.project_root) if uniwatch_enabled else None
-        self._idempotency_cache: Dict[str, Tuple[str, InvocationResult]] = {}
+        self._idempotency_cache: dict[str, tuple[str, InvocationResult]] = {}
 
     def _observe_and_publish(
         self,
@@ -234,8 +238,8 @@ class UnifiedInvocationDispatcher:
         severity: str,
         topic: str,
         message: str,
-        bus_events: Optional[List[Dict[str, Any]]] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        bus_events: list[dict[str, Any]] | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         task_id = req.task_id or req.invocation_id
         if self.watch_monitor is not None:
@@ -265,7 +269,7 @@ class UnifiedInvocationDispatcher:
         *,
         turn_id: str,
         status: InvocationStatus,
-        gov_outcome: Optional[Dict[str, Any]],
+        gov_outcome: dict[str, Any] | None,
     ) -> None:
         ledger = AgentTurnLedger(self.turn_ledger_db_path, workspace_root=self.project_root)
         ledger.record_governance_ref(
@@ -289,18 +293,18 @@ class UnifiedInvocationDispatcher:
         self,
         req: InvocationRequest,
         *,
-        turn_id: Optional[str],
+        turn_id: str | None,
         status: InvocationStatus,
         exit_code: int,
-        output: Optional[Dict[str, Any]] = None,
-        error: Optional[InvocationError] = None,
-        gov_outcome: Optional[Dict[str, Any]] = None,
-        ver_outcome: Optional[Dict[str, Any]] = None,
-        ctx_diag: Optional[Dict[str, Any]] = None,
+        output: dict[str, Any] | None = None,
+        error: InvocationError | None = None,
+        gov_outcome: dict[str, Any] | None = None,
+        ver_outcome: dict[str, Any] | None = None,
+        ctx_diag: dict[str, Any] | None = None,
         execution_mode_used: str = "NONE",
-        sandbox_evidence: Optional[Dict[str, Any]] = None,
-        corr_id: Optional[str] = None,
-        bus_events: Optional[List[Dict[str, Any]]] = None,
+        sandbox_evidence: dict[str, Any] | None = None,
+        corr_id: str | None = None,
+        bus_events: list[dict[str, Any]] | None = None,
         lease_acquired: bool = False,
     ) -> InvocationResult:
         correlation_id = corr_id or f"corr-{req.invocation_id}"
@@ -515,7 +519,7 @@ class UnifiedInvocationDispatcher:
                 )
 
         # 8. MA-05 Progressive Context (auto-fed from UniSkill + UniMemory, strictly non-authoritative)
-        ctx_diag: Dict[str, Any] = {}
+        ctx_diag: dict[str, Any] = {}
         if req.context_query:
             contract = ProgressiveContextContract(
                 task_id=req.task_id or req.invocation_id,
@@ -523,7 +527,7 @@ class UnifiedInvocationDispatcher:
                 project_scope=self.project_root.name,
                 stable_prefix=f"Capability: {cap.capability_id}",
             )
-            skill_db: Optional[Path] = None
+            skill_db: Path | None = None
             try:
                 from uniskill.registry import DEFAULT_DB_PATH
 
@@ -557,7 +561,7 @@ class UnifiedInvocationDispatcher:
                     )
                 mem_eng = memory_registry.open_project_engine(project_id)
                 retriever = mem_eng.retriever
-            except Exception:
+            except (ImportError, OSError, RuntimeError, ValueError, PermissionError):
                 retriever = None
 
             try:
@@ -579,7 +583,7 @@ class UnifiedInvocationDispatcher:
 
         # 9. Bounded Execution (UniExec Sandbox vs Host)
         corr_id = f"corr-{req.invocation_id}"
-        bus_events: List[Dict[str, Any]] = []
+        bus_events: list[dict[str, Any]] = []
         lease_acquired = False
         if self.bus_coordinator is not None and req.task_id:
             lease_ok, lease_info = self.bus_coordinator.acquire_task_lease(
@@ -615,7 +619,7 @@ class UnifiedInvocationDispatcher:
 
         eff_timeout = min(req.timeout_seconds, cap.timeout_seconds)
         exec_mode_used = "NONE"
-        sbx_evidence: Dict[str, Any] = {}
+        sbx_evidence: dict[str, Any] = {}
 
         if cap.execution_mode == "SANDBOX_REQUIRED":
             if not self.sandbox_enabled:
@@ -647,10 +651,17 @@ class UnifiedInvocationDispatcher:
                     ),
                 )
             try:
-                from uniexec.models import ExecutionRequest as UniExecRequest, ExecutionStatus as UniExecStatus
-                from uniexec.platforms.linux import LinuxBubblewrapBackend, LinuxSandboxConfig
+                from uniexec.models import ExecutionRequest as UniExecRequest
+                from uniexec.models import ExecutionStatus as UniExecStatus
+                from uniexec.platforms.linux import (
+                    LinuxBubblewrapBackend,
+                    LinuxSandboxConfig,
+                )
                 from uniexec.policy import PolicyContext as UniExecPolicyContext
-                from uniexec.runtime import build_default_compat_engine, discover_delegated_cgroup_parent
+                from uniexec.runtime import (
+                    build_default_compat_engine,
+                    discover_delegated_cgroup_parent,
+                )
 
                 sbx_timeout = min(eff_timeout, 10.0)
                 if self.sandbox_backend_factory is not None:
@@ -707,7 +718,7 @@ class UnifiedInvocationDispatcher:
                         task_id=req.task_id or req.invocation_id,
                     ),
                 )
-            except Exception as exc:
+            except (ImportError, OSError, RuntimeError, ValueError, TypeError) as exc:
                 return self._finalize(
                     req,
                     turn_id=turn_id,
@@ -779,7 +790,7 @@ class UnifiedInvocationDispatcher:
                         message=ux_res.error_message or ux_res.stderr or "Sandbox execution failed.",
                     ),
                 )
-            parsed_out: Dict[str, Any] = {"stdout": ux_res.stdout, "stderr": ux_res.stderr}
+            parsed_out: dict[str, Any] = {"stdout": ux_res.stdout, "stderr": ux_res.stderr}
             try:
                 maybe_json = json.loads(ux_res.stdout.strip())
                 if isinstance(maybe_json, dict):
@@ -913,7 +924,7 @@ class UnifiedInvocationDispatcher:
                     bus_events=bus_events,
                     lease_acquired=lease_acquired,
                 )
-            except Exception as exc:
+            except (ImportError, OSError, RuntimeError, ValueError, TypeError) as exc:
                 return self._finalize(
                     req,
                     turn_id=turn_id,
@@ -929,7 +940,7 @@ class UnifiedInvocationDispatcher:
                 )
 
         # 10. Verification & UniWatch File Audit (UniVerify + UniWatch)
-        ver_outcome: Dict[str, Any] = {"verified": True, "digest": _digest_dict(redact_secrets(handler_out))}
+        ver_outcome: dict[str, Any] = {"verified": True, "digest": _digest_dict(redact_secrets(handler_out))}
         if self.watch_monitor is not None and "target_path" in req.parameters:
             watch_file_res = self.watch_monitor.inspect_workspace_file(str(req.parameters["target_path"]))
             ver_outcome["uniwatch_file_audit"] = watch_file_res
@@ -1009,14 +1020,14 @@ class CLIInvocationAdapter:
         self,
         *,
         capability_id: str,
-        parameters: Optional[Dict[str, Any]] = None,
+        parameters: dict[str, Any] | None = None,
         actor_id: str = "cli-operator",
         principal_type: PrincipalType = PrincipalType.SERVICE_AUTHENTICATED,
-        task_id: Optional[str] = None,
-        context_query: Optional[str] = None,
-        idempotency_key: Optional[str] = None,
-        approval_request_id: Optional[str] = None,
-        evidence_ids: Optional[List[str]] = None,
+        task_id: str | None = None,
+        context_query: str | None = None,
+        idempotency_key: str | None = None,
+        approval_request_id: str | None = None,
+        evidence_ids: list[str] | None = None,
         timeout_seconds: float = 30.0,
     ) -> InvocationResult:
         req = InvocationRequest(
@@ -1060,7 +1071,7 @@ class JSONInvocationAdapter:
                 data.setdefault("origin", InvocationOrigin.JSON.value)
             req = InvocationRequest.model_validate(data)
             req = req.model_copy(update={"origin": InvocationOrigin.JSON})
-        except Exception as exc:
+        except (json.JSONDecodeError, ValidationError, TypeError, ValueError) as exc:
             err = InvocationResult(
                 invocation_id="inv-invalid-json",
                 origin=InvocationOrigin.JSON,
@@ -1079,7 +1090,7 @@ class MCPInvocationAdapter:
     def __init__(self, dispatcher: UnifiedInvocationDispatcher) -> None:
         self.dispatcher = dispatcher
 
-    def invoke_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    def invoke_tool(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(arguments, dict):
             return InvocationResult(
                 invocation_id="inv-invalid-mcp",
@@ -1124,7 +1135,7 @@ class MCPInvocationAdapter:
                     ),
                 ),
             )
-        except Exception as exc:
+        except (ValidationError, TypeError, ValueError) as exc:
             return InvocationResult(
                 invocation_id="inv-invalid-mcp",
                 origin=InvocationOrigin.MCP,
@@ -1166,11 +1177,11 @@ def build_default_dispatcher(project_root: Path) -> UnifiedInvocationDispatcher:
     root = Path(project_root).resolve()
     registry = CapabilityRegistry()
 
-    def _status_handler(req: InvocationRequest, ctx: Dict[str, Any]) -> Dict[str, Any]:
+    def _status_handler(req: InvocationRequest, ctx: dict[str, Any]) -> dict[str, Any]:
         db_path = root / ".unigov" / "state.db"
         return {"project_root": str(root), "db_exists": db_path.exists(), "origin": req.origin.value}
 
-    def _ready_tasks_handler(req: InvocationRequest, ctx: Dict[str, Any]) -> Dict[str, Any]:
+    def _ready_tasks_handler(req: InvocationRequest, ctx: dict[str, Any]) -> dict[str, Any]:
         import sqlite3
 
         db_path = root / ".unigov" / "state.db"
@@ -1183,7 +1194,7 @@ def build_default_dispatcher(project_root: Path) -> UnifiedInvocationDispatcher:
         finally:
             conn.close()
 
-    def _governed_action_handler(req: InvocationRequest, ctx: Dict[str, Any]) -> Dict[str, Any]:
+    def _governed_action_handler(req: InvocationRequest, ctx: dict[str, Any]) -> dict[str, Any]:
         return {
             "executed": True,
             "action": req.parameters.get("action", "unspecified"),

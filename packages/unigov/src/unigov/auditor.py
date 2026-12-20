@@ -145,7 +145,7 @@ def audit_high_risk_coverage(project_root: Path, physical_files: set[str]) -> li
         if any(k in lower for k in CRITICAL_FINANCIAL_MODULES) and not ("test" in lower or "spec" in lower):
             p = project_root / rel_posix
             try:
-                loc = sum(1 for l in p.open("r", encoding="utf-8", errors="ignore") if l.strip() and not l.strip().startswith("//"))
+                loc = sum(1 for line in p.open("r", encoding="utf-8", errors="ignore") if line.strip() and not line.strip().startswith("//"))
             except Exception:
                 loc = 0
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import fnmatch
 import importlib.util
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 from pydantic import BaseModel, Field
 
 
@@ -63,7 +63,7 @@ def _matches_pattern(candidate: str, patterns: List[str]) -> bool:
 
 def _context_matches(req_ctx: Dict[str, Any], required: Dict[str, Any]) -> bool:
     for k, expected in required.items():
-        if k not in req_ctx or req_ctx[k] != expected:
+        if k not in req_ctx or type(req_ctx[k]) is not type(expected) or req_ctx[k] != expected:
             return False
     return True
 
