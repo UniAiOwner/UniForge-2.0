@@ -1,21 +1,38 @@
-# UniForge — Master Vision & Live Roadmap
+# UniForge-2.0-offline — Master Vision & Live Roadmap
 
 > **Auto-synced from `.unigov/state.db`** (Single Source of Truth)
 
 ## Core Objective
-No objective locked yet.
+<div align="center">
 
 ## Progress
-`[████████████████████] 100% (1/1)`
+`[░░░░░░░░░░░░░░░░░░░░] 0% (0/4)`
 
 ## Locked Hard Constraints
-- None locked yet.
+- Constitutional Law-000: Zero Shortcuts, Zero @Suppress allowed.
+- Maximum of four direct pillar dependencies.
+- Must be deterministic and reproducible for fixed inputs.
+- Must maintain temporal partitioning (no future leakage in historical reconstruction).
+- Must not import from uniforge/ inside the pillar source.
+- Must not treat forecasts as proofs; all inferences must link to source evidence.
+- No new package (packages/unitie/) until Rule-of-Three qualification is met.
+- UniTIE must not duplicate existing pillar functionality (UniMemory, UniGov, UniReview, etc.).
+- UniTIE must not self-authorize, self-verify, or bypass UniExec/UniGov controls.
+- Universal Portability: Zero hardcoded project paths; dynamic relative workspace resolution.
 
 ## Ready Next (`TASK`)
-- No READY tasks right now.
+- [ ] **M1-AUDIT-02**: Reconcile Documentation Inconsistencies (`LAYER_1_DOMAIN`)
 
 ## Hierarchical Plan (`MILESTONE -> MODULE -> TASK`)
-    - [x] **T-C3** (TASK · `COMPLETED`): UV-C3 Task
+- [x] **BASELINE-AUTO-SYNC** (MILESTONE · `COMPLETED`): Auto-Synced Codebase Baseline
+- [ ] **M1-AUDIT-00** (MILESTONE · `PENDING`): Capability and Ownership Audit
+  - [ ] **M1-AUDIT-01** (MODULE · `PENDING`): Repository Reconnaissance
+    - [ ] **M1-AUDIT-02** (TASK · `READY`): Reconcile Documentation Inconsistencies
+- [ ] **M2-ARCH-00** (MILESTONE · `PENDING`): Architecture and Contract Design
+    - [ ] **M2-ARCH-01** (TASK · `BLOCKED`): Define Incubation ADR
+- [ ] **M3-PROOF-00** (MILESTONE · `PENDING`): Rule-of-Three Validation
+    - [ ] **M3-PROOF-01** (TASK · `BLOCKED`): Workflow A: UniForge Evolution Proof
+    - [ ] **M3-PROOF-02** (TASK · `BLOCKED`): Workflow B: Design-to-Implementation Proof
 
 ## 15-Dimension Architecture Index
 - [01_VISION_AND_CONSTRAINTS](./01_VISION_AND_CONSTRAINTS/INDEX.md) — Vision, Personas & Constitutional Hard Constraints (`LAYER_1_DOMAIN`)
@@ -33,3 +50,6 @@ No objective locked yet.
 - [13_TAMPER_PROOF_AUDIT_LEDGER](./13_TAMPER_PROOF_AUDIT_LEDGER/INDEX.md) — Cryptographic Audit Ledger & Fraud Prevention (`LAYER_5_INTELLIGENCE`)
 - [14_DISASTER_RECOVERY_60S_SWAP](./14_DISASTER_RECOVERY_60S_SWAP/INDEX.md) — 60-Second Disaster Recovery & Hardware Swap Protocol (`LAYER_5_INTELLIGENCE`)
 - [15_SELF_HEALING_AND_RESILIENCE](./15_SELF_HEALING_AND_RESILIENCE/INDEX.md) — Self-Healing App Architecture & Safe Mode (`LAYER_5_INTELLIGENCE`)
+
+## Ingested Source Documents
+- `PLANNING/unitie/UNITIE_MASTER_PLAN.md` (last synced: 2026-12-20 17:44:05)

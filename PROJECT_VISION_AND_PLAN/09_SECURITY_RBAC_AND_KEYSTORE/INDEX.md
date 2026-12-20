@@ -1,12 +1,12 @@
 # 09_SECURITY_RBAC_AND_KEYSTORE — Security, RBAC & Android Keystore Encryption
-**Project:** UniForge  
+**Project:** UniForge-2.0-offline  
 **Architectural Layer:** `LAYER_4_SECURITY`  
 **Dimension Overview:** Hardware-backed Keystore AES-256-GCM, salted password hashing (Argon2id/PBKDF2), and strict least-privilege RBAC roles.
 
 ---
 
 ### Live Tasks in this Dimension
-- No tasks mapped to this layer yet.
+- [ ] **M2-ARCH-01** (`BLOCKED`): Define Incubation ADR
 
 ### Modular Specifications in this Dimension
 - [01_Android_Keystore_Hardware_TEE_Security.md](./01_Android_Keystore_Hardware_TEE_Security.md): Android Keystore Hardware TEE/StrongBox Cryptographic Engine

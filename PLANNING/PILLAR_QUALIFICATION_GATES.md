@@ -43,7 +43,7 @@ A capability qualifies as a UniForge Pillar **only** if it passes all 7 gates:
 ## 3. Incubation -> Promotion Gate (Rule of Three)
 
 New capabilities **MUST NOT** be promoted to `packages/<pillar>/` prematurely:
-1. Incubate inside `src/uniforge/` or an existing pillar while the domain boundary is still evolving.
+1. Incubate inside an explicitly ADR-authorized `research/<candidate>/` directory or an existing pillar while the domain boundary is still evolving (preserving `src/uniforge/` strictly as the composition & CLI shell).
 2. Graduate to a standalone `packages/<pillar>/` package only after being proven across **>= 2 real workflows or projects** with a stable, typed public contract.
 
 ---

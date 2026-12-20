@@ -1,12 +1,12 @@
 # 05_OFFLINE_SYNC_AND_IDEMPOTENCY — Offline Sync, Idempotency & Conflict Resolution
-**Project:** UniForge  
+**Project:** UniForge-2.0-offline  
 **Architectural Layer:** `LAYER_2_DATA`  
 **Dimension Overview:** Client-generated UUID idempotency keys, append-only event ledgers, and background sync workers.
 
 ---
 
 ### Live Tasks in this Dimension
-- No tasks mapped to this layer yet.
+- [ ] **M1-AUDIT-01** (`PENDING`): Repository Reconnaissance
 
 ### Modular Specifications in this Dimension
 - [01_Local_Master_Persistence_Model.md](./01_Local_Master_Persistence_Model.md): Local-First Master Persistence Model
