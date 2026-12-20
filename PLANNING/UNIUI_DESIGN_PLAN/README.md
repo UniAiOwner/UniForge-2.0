@@ -3,12 +3,12 @@
 **Status:** Exploratory planning baseline; not an approved product specification.  
 **Working codename:** UniUI Design Plan  
 **Intended platform identity:** UniDesign  
-**Version:** 0.1.0-draft  
+**Version:** 0.2.0-draft  
 **Last reconciled:** 2026-12-21
 
 ## Purpose
 
-This temporary workspace captures the emerging vision, research questions, architecture hypotheses, visual exploration programme, governance constraints and phased execution plan for **UniDesign**.
+This temporary workspace captures the emerging vision, research, architecture hypotheses, visual exploration programme, governance constraints and phased execution plan for **UniDesign**.
 
 UniDesign is intended to become an independent, reusable experience architecture and design ecosystem. It must not be implemented as a UniForge-specific UI framework or embedded inside UniCortex.
 
@@ -28,6 +28,7 @@ These names and boundaries remain hypotheses until P0 research and architecture 
 ## Workspace contents
 
 - [Master vision and plan](MASTER_PLAN.md)
+- [Prior-art research and competitive landscape](PRIOR_ART_RESEARCH.md)
 - [Architecture hypothesis](ARCHITECTURE.md)
 - [Visual laboratory](VISUAL_LAB.md)
 - [Execution roadmap and gates](ROADMAP.md)
@@ -43,6 +44,7 @@ These names and boundaries remain hypotheses until P0 research and architecture 
 6. UniDesign remains independent; UniForge, AiForge and product applications may consume its contracts later.
 7. Do not claim implementation, validation or conformance until evidence exists.
 8. Keep this folder temporary until the UniDesign repository and governance model are formally established.
+9. Prefer interoperability and reuse over creating a proprietary protocol without evidence of a concrete gap.
 
 ## Relationship to UniForge 2.0
 
@@ -52,10 +54,11 @@ This folder is a planning artifact stored in UniForge 2.0 for continuity and col
 
 - [x] Temporary planning workspace established on an isolated documentation branch.
 - [x] Initial vision and architecture hypotheses captured.
-- [ ] Prior-art and competitive research.
+- [x] Initial prior-art scan documented; deeper protocol and HCI research remains open.
+- [ ] Compare A2UI, W3C GenUI work, AG-UI, MCP Apps and platform UI semantics.
 - [ ] Constitution v1.0 review and approval.
 - [ ] Visual territories and comparative prototypes.
-- [ ] Experience IR feasibility specification.
+- [ ] Experience IR interoperability/feasibility decision.
 - [ ] UniAER threat, safety and adaptation-governance review.
 - [ ] Independent architecture review.
 - [ ] Decide whether to create a standalone UniDesign repository.
