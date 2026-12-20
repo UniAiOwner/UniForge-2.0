@@ -87,8 +87,11 @@ def ensure_cmd(
     skill_name: Optional[str] = typer.Option(None, "--skill", "-s", help="Target skill (optional, auto-routed if omitted)"),
 ):
     """Dynamic 100% Convergence Gate: Analyze prompt gaps and autonomously elevate skill to 100% SOTA alignment."""
+    import uniskill.cli as _cli
+
     console.print(f"[cyan]Initiating Dynamic 100% Convergence Gate for:[/cyan] '{prompt}'...")
-    res = elevate_skill_to_100_percent(prompt, target_skill_name=skill_name)
+    elevate_fn = getattr(_cli, "elevate_skill_to_100_percent", elevate_skill_to_100_percent)
+    res = elevate_fn(prompt, target_skill_name=skill_name)
     if not res.get("success"):
         console.print(f"[bold red]CONVERGENCE FAILED:[/bold red] {res.get('error')}")
         raise typer.Exit(1)

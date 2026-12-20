@@ -27,6 +27,7 @@ from uniskill.cli_trust import (
     trust_inspect_cmd,
     trust_verify_cmd,
 )
+from uniskill.elevate import elevate_skill_to_100_percent
 from uniskill.evaluator import evaluate_skill_for_project
 from uniskill.forge import synthesize_new_skill
 from uniskill.invariants import validate_skill_file
@@ -55,6 +56,7 @@ __all__ = [
     "console",
     "doctor_cmd",
     "effectiveness_cmd",
+    "elevate_skill_to_100_percent",
     "ensure_cmd",
     "eval_cmd",
     "extract_cmd",
