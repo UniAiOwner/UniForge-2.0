@@ -1,14 +1,14 @@
 # UniUI / UniDesign — Temporary Design Plan Workspace
 
-**Status:** Exploratory planning baseline; not an approved product specification.  
+**Status:** Exploratory planning baseline with user-approved visual direction; not yet an approved product implementation specification.  
 **Working codename:** UniUI Design Plan  
 **Intended platform identity:** UniDesign  
-**Version:** 0.3.0-draft  
+**Version:** 0.4.0-draft  
 **Last reconciled:** 2026-12-21
 
 ## Purpose
 
-This temporary workspace captures the emerging vision, research, architecture hypotheses, visual exploration programme, governance constraints and phased execution plan for **UniDesign**.
+This temporary workspace captures the emerging vision, research, architecture hypotheses, visual identity, governance constraints and phased execution plan for **UniDesign**.
 
 UniDesign is intended to become an independent, reusable experience architecture and design ecosystem. It must not be implemented as a UniForge-specific UI framework or embedded inside UniCortex.
 
@@ -25,9 +25,20 @@ Proposed visual language: **Experience Material System (EMS)**.
 
 These names and boundaries remain hypotheses until P0 research and architecture review are complete.
 
+## Approved visual direction
+
+The user has approved:
+- **Visual direction:** Hybrid.
+- **Interface feel:** Intelligent.
+- **Information density:** Adaptive.
+- **Flagship concept:** UniDesign Adaptive Business Dashboard.
+
+The approved image is a visual north star, not a pixel-perfect template or a source of canonical business data. The detailed visual constitution formalizes the approved direction while exact tokens and component behaviours remain subject to specification and validation.
+
 ## Workspace contents
 
 - [Master vision and plan](MASTER_PLAN.md)
+- [Visual Constitution v1.0](VISUAL_CONSTITUTION.md)
 - [Prior-art research and competitive landscape](PRIOR_ART_RESEARCH.md)
 - [Protocol interoperability review](PROTOCOL_INTEROPERABILITY_REVIEW.md)
 - [A2UI Android / Jetpack Compose feasibility assessment](A2UI_ANDROID_FEASIBILITY.md)
@@ -39,7 +50,7 @@ These names and boundaries remain hypotheses until P0 research and architecture 
 
 ## Working rules
 
-1. Treat all content as a proposal until an explicit decision is recorded.
+1. Treat architecture and implementation claims as proposals until evidence and decisions are recorded.
 2. Preserve traceability: every major design decision should cite its rationale, alternatives and consequences.
 3. Separate visual identity from adaptive runtime architecture.
 4. Never allow an AI model to render arbitrary UI or execute unrestricted generated code.
@@ -48,6 +59,7 @@ These names and boundaries remain hypotheses until P0 research and architecture 
 7. Do not claim implementation, validation or conformance until evidence exists.
 8. Keep this folder temporary until the UniDesign repository and governance model are formally established.
 9. Prefer interoperability and reuse over creating a proprietary protocol without evidence of a concrete gap.
+10. The approved visual reference guides atmosphere and design intent; it does not mandate identical layouts across products.
 
 ## Relationship to UniForge 2.0
 
@@ -61,9 +73,12 @@ This folder is a planning artifact stored in UniForge 2.0 for continuity and col
 - [x] Initial A2UI / AG-UI / MCP Apps protocol-layer comparison documented.
 - [x] Official AndroidX A2UI Compose renderer, catalog model, protocol version and alpha release status assessed from primary documentation.
 - [x] Initial human-factors synthesis added; full-text HCI review and user validation remain open.
+- [x] User-approved visual direction recorded: Hybrid / Intelligent / Adaptive density.
+- [x] Visual Constitution v1.0 formalization drafted and indexed.
+- [ ] Review constitution for internal consistency and convert it into testable token/component specifications.
 - [ ] Run isolated A2UI v0.9.1 Android compatibility spike; no production dependency authorized.
-- [ ] Constitution v1.0 review and approval.
-- [ ] Visual territories and comparative prototypes.
+- [ ] Visual token and component specifications with contrast and responsive validation.
+- [ ] Flagship interactive prototype and L0–L3 comparative validation.
 - [ ] Experience policy/adaptation contract feasibility specification.
 - [ ] UniAER threat, safety and adaptation-governance review.
 - [ ] Independent architecture review.
