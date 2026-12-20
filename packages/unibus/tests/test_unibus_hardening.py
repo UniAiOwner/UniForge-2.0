@@ -24,7 +24,7 @@ from unibus.models import (
     EventStatus,
     WorkLeaseRecord,
 )
-from unibus.uds import UDSServer, is_uds_server_alive, subscribe_uds_events
+from unibus.uds import UDSServer, is_uds_server_alive, publish_uds_sync, subscribe_uds_events
 
 
 def test_uds_large_payload_and_0600_permissions(tmp_path: Path):
@@ -315,3 +315,35 @@ def test_concurrent_wal_lease_contention(tmp_path: Path):
 
     assert errors == []
     assert len(winners) == 1
+
+
+def test_uds_hmac_authentication_rejects_tampered(tmp_path: Path):
+    sock_path = tmp_path / "hmac.sock"
+    received = []
+
+    async def _runner():
+        server = UDSServer(sock_path, secret_token="s3cr3t")
+        await server.start()
+
+        async def _sub():
+            async for pkt in subscribe_uds_events(sock_path, secret_token="s3cr3t"):
+                received.append(pkt)
+                break
+
+        sub_task = asyncio.create_task(_sub())
+        await asyncio.sleep(0.05)
+
+        # Unsigned / wrong-secret packet must be rejected silently
+        ok_bad = await asyncio.to_thread(publish_uds_sync, {"msg": "forged"}, sock_path, "wrong-secret")
+        assert ok_bad is True
+        await asyncio.sleep(0.05)
+        assert received == []
+
+        # Correctly signed packet must be delivered
+        ok_good = await asyncio.to_thread(publish_uds_sync, {"msg": "authentic"}, sock_path, "s3cr3t")
+        assert ok_good is True
+        await asyncio.wait_for(sub_task, timeout=2.0)
+        await server.stop()
+
+    asyncio.run(_runner())
+    assert received == [{"msg": "authentic"}]

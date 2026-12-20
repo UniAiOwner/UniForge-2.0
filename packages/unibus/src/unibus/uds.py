@@ -5,6 +5,7 @@ Sub-0.1ms Linux kernel IPC with non-blocking fan-out and zero network exposure.
 
 import asyncio
 import errno
+import gc
 import hashlib
 import hmac
 import json
@@ -59,8 +60,11 @@ class UDSServer:
 
     BROADCAST_DRAIN_TIMEOUT = 0.1
 
-    def __init__(self, socket_path: Path = CANONICAL_SOCKET_PATH):
+    def __init__(self, socket_path: Path = CANONICAL_SOCKET_PATH, secret_token: Optional[str] = None):
         self.socket_path = Path(socket_path)
+        self.secret_token: Optional[str] = (
+            secret_token if secret_token is not None else os.environ.get("UNIBUS_IPC_SECRET")
+        )
         self.subscribers: Set[asyncio.StreamWriter] = set()
         self._server: Optional[asyncio.Server] = None
         self._is_running = False
@@ -128,7 +132,14 @@ class UDSServer:
                     continue
                 # If a client sends an event into the server, broadcast it to all other subscribers
                 try:
-                    payload = json.loads(line.decode("utf-8"))
+                    raw_packet = json.loads(line.decode("utf-8"))
+                    if self.secret_token:
+                        payload = verify_ipc_payload(raw_packet, self.secret_token)
+                        if payload is None:
+                            logger.warning("Rejected unauthenticated/tampered UDS packet")
+                            continue
+                    else:
+                        payload = raw_packet
                     await self.broadcast(payload)
                 except (UnicodeDecodeError, json.JSONDecodeError, OSError) as exc:
                     logger.debug("Dropped malformed UDS client packet: %s", exc)
@@ -143,7 +154,8 @@ class UDSServer:
                 logger.debug("Ignoring UDS writer close error: %s", exc)
 
     async def broadcast(self, event_packet: Dict[str, Any]):
-        raw_bytes = json.dumps(event_packet).encode("utf-8") + b"\n"
+        wire_packet = sign_ipc_payload(event_packet, self.secret_token) if self.secret_token else event_packet
+        raw_bytes = json.dumps(wire_packet).encode("utf-8") + b"\n"
         if len(raw_bytes) > MAX_EVENT_BYTES:
             return
         writers = list(self.subscribers)
@@ -205,8 +217,9 @@ class UDSServer:
             await self._server.wait_closed()
             self._server = None
 
-        # Yield twice so transport connection_lost/detach callbacks finish before loop exit
-        await asyncio.sleep(0)
+        # Yield and collect closed transports before the caller's event loop closes
+        await asyncio.sleep(0.01)
+        gc.collect()
         await asyncio.sleep(0)
 
         if self.socket_path.exists():
@@ -254,9 +267,15 @@ def is_uds_server_alive(socket_path: Path = CANONICAL_SOCKET_PATH) -> bool:
         return False
 
 
-def publish_uds_sync(event_packet: Dict[str, Any], socket_path: Path = CANONICAL_SOCKET_PATH) -> bool:
+def publish_uds_sync(
+    event_packet: Dict[str, Any],
+    socket_path: Path = CANONICAL_SOCKET_PATH,
+    secret_token: Optional[str] = None,
+) -> bool:
     """Synchronous fast-path publisher to the UDS daemon."""
-    raw_bytes = (json.dumps(event_packet) + "\n").encode("utf-8")
+    resolved_secret = secret_token if secret_token is not None else os.environ.get("UNIBUS_IPC_SECRET")
+    wire_packet = sign_ipc_payload(event_packet, resolved_secret) if resolved_secret else event_packet
+    raw_bytes = (json.dumps(wire_packet) + "\n").encode("utf-8")
     if len(raw_bytes) > MAX_EVENT_BYTES:
         return False
     try:
@@ -271,8 +290,12 @@ def publish_uds_sync(event_packet: Dict[str, Any], socket_path: Path = CANONICAL
         return False
 
 
-async def subscribe_uds_events(socket_path: Path = CANONICAL_SOCKET_PATH) -> AsyncGenerator[Dict[str, Any], None]:
+async def subscribe_uds_events(
+    socket_path: Path = CANONICAL_SOCKET_PATH,
+    secret_token: Optional[str] = None,
+) -> AsyncGenerator[Dict[str, Any], None]:
     """Async generator streaming events from the UDS server."""
+    resolved_secret = secret_token if secret_token is not None else os.environ.get("UNIBUS_IPC_SECRET")
     if _is_posix_uds():
         reader, writer = await asyncio.open_unix_connection(
             str(socket_path),
@@ -300,7 +323,14 @@ async def subscribe_uds_events(socket_path: Path = CANONICAL_SOCKET_PATH) -> Asy
             if len(line) > MAX_EVENT_BYTES:
                 continue
             try:
-                packet = json.loads(line.decode("utf-8"))
+                raw_packet = json.loads(line.decode("utf-8"))
+                if resolved_secret:
+                    packet = verify_ipc_payload(raw_packet, resolved_secret)
+                    if packet is None:
+                        logger.warning("Dropped tampered UDS broadcast packet")
+                        continue
+                else:
+                    packet = raw_packet
                 yield packet
             except json.JSONDecodeError as exc:
                 logger.debug("Dropped malformed UDS broadcast packet: %s", exc)

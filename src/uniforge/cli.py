@@ -714,11 +714,12 @@ def unireview_cmd(
     test_cmd: Optional[str] = typer.Option(None, "--test-cmd", help="Optional test command for UR-05 certification"),
     fail_on_critical: bool = typer.Option(False, "--fail-on-critical", help="Exit 1 if any CRITICAL/HIGH findings exist"),
     min_uqi: Optional[float] = typer.Option(None, "--min-uqi", help="Exit 1 if score/UQI is below this threshold"),
+    clean_room: bool = typer.Option(False, "--clean-room", help="Fail if any CRITICAL/HIGH or boundary axioms remain"),
     json_out: bool = typer.Option(False, "--json", help="Output structured JSON report"),
 ) -> None:
     """Run UniReview (UR-01..UR-05) 10-dimension quality, UQI, remediation & certification."""
-    from uniforge.unireview import SUPPORTED_EXTENSIONS, UniReviewEngine
-    from uniforge.unireview_remediate import build_remediation_plan, remediate_and_certify
+    from unireview.engine import SUPPORTED_EXTENSIONS, UniReviewEngine
+    from unireview.remediate import build_remediation_plan, remediate_and_certify
 
     engine = UniReviewEngine()
     target_list: List[Path] = list(targets) if targets else []
@@ -821,11 +822,14 @@ def unireview_cmd(
     else:
         console.print(
             f"[bold cyan]UniReview Repository UQI:[/bold cyan] {repo_report.repository_uqi}/10.0 "
-            f"(files={repo_report.files_reviewed}, has_tests={repo_report.has_tests})"
+            f"(files={repo_report.files_reviewed}, has_tests={repo_report.has_tests}, "
+            f"boundary_axioms={len(repo_report.boundary_axioms)})"
         )
         for pkg in repo_report.package_uqi[:10]:
             console.print(f"  • {pkg.package_name}: UQI {pkg.uqi_score}/10.0 ({pkg.files_count} files)")
     if min_uqi is not None and repo_report.repository_uqi < min_uqi:
+        raise typer.Exit(code=1)
+    if clean_room and (any(f.severity in {"CRITICAL", "HIGH"} for r in repo_report.file_reports for f in r.findings) or repo_report.stop_recommended):
         raise typer.Exit(code=1)
 
 
