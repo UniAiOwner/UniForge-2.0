@@ -10,6 +10,11 @@ import pytest
 
 from unimemory.db import run_migrations
 from unimemory.graph_intelligence.projection.builder import GraphProjectionBuilder
+from unimemory.project_intelligence.proposal_governance import (
+    upis_proposal_operation_id,
+)
+from unimemory.project_intelligence.proposal_integration import _ProposalIntegrationMixin
+from unimemory.project_intelligence.proposal_staging import _ProposalStagingMixin
 from unimemory.project_intelligence.proposals import (
     ApprovalGovernanceError,
     KnowledgeProposalManager,
@@ -326,3 +331,18 @@ def test_graph_projection_preserves_superseded_and_revoked_status_and_version(tm
     assert "status:superseded" in by_fact["fact-superseded"].evidence[0].locator
     assert "status:revoked" in by_fact["fact-revoked"].evidence[0].locator
     assert hashlib.sha256(db_path.read_bytes()).hexdigest() == before_hash
+
+
+def test_p2_4_proposal_submodules_direct_contract() -> None:
+    """Verify split proposal_governance, proposal_staging, and proposal_integration modules directly."""
+    assert issubclass(KnowledgeProposalManager, _ProposalStagingMixin)
+    assert issubclass(KnowledgeProposalManager, _ProposalIntegrationMixin)
+    scope = upis_proposal_approval_scope(
+        project_scope="proj-x",
+        proposal_id="prop-1",
+        proposal_revision=1,
+        content_hash="abc",
+        decision="APPROVED",
+    )
+    op_id = upis_proposal_operation_id(scope)
+    assert len(op_id) == 64

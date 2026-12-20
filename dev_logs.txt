@@ -2126,3 +2126,33 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-20 — CODE_COMPACTNESS Phase 4 (unigov.mcp_lifecycle & unimemory.proposals Modularization)
+
+### 🚀 Major Achievements:
+- Split `packages/unigov/src/unigov/mcp_lifecycle.py` (1324 LOC) into 5 cohesive, cycle-free `< 550 LOC` modules with preserved `__all__` re-exports:
+  - `mcp_lifecycle_schema.py` (289 LOC)
+  - `mcp_lifecycle_sessions.py` (327 LOC)
+  - `mcp_lifecycle_execution.py` (470 LOC)
+  - `mcp_lifecycle_verification.py` (307 LOC)
+  - `mcp_lifecycle.py` (79 LOC facade)
+- Split `packages/unimemory/src/unimemory/project_intelligence/proposals.py` (1301 LOC) into 4 cohesive, cycle-free `< 550 LOC` modules with preserved `__all__` re-exports:
+  - `proposal_governance.py` (190 LOC)
+  - `proposal_staging.py` (295 LOC)
+  - `proposal_integration.py` (414 LOC)
+  - `proposals.py` (486 LOC)
+- Added direct submodule contract tests in `packages/unimemory/tests/test_upis_p2_4_governance.py`.
+
+### 🧪 Verification:
+- `uniforge evolve awareness --no-persist`: `Modules: 442 | Test Files: 269 | Total LOC: 113529 | Tarjan SCC Cycles: 0 | Untested High-Blast (>=3): 0`.
+- `ruff check`: `All checks passed!` across all modified source and test files.
+- `pytest -q`: `71 passed in 16.01s` across U3/U4 MCP lifecycle and UPIS proposal governance/evolution/ecosystem/pilot suites.
+
+### 📌 Current State:
+- Zero circular dependencies, zero untested high-blast modules, and all Phase 4 target modules strictly under 550 LOC.
+
+### 📝 Next Steps:
+- Proceed to `CODE_COMPACTNESS` Phase 5 (`unigov.unified_invocation` and `uniskill.promotion_engine`).
+
+---
+*Signed by: Shoeb Ahmad*
