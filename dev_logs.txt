@@ -2061,3 +2061,21 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-20 — `CODE_COMPACTNESS` Phase 1: Modularize `unigov.cli` & `uniforge.cli`
+
+### 🚀 Major Achievements:
+- Split `src/uniforge/cli.py` (1239 -> 420 LOC) into `src/uniforge/cli_subapps/planning_and_runtime.py` and `review_and_screen.py`.
+- Split `packages/unigov/src/unigov/cli.py` (2045 -> 505 LOC) into `packages/unigov/src/unigov/cli_commands/{execution_and_watch,workspace_and_proposals,evolution_and_cartography,screen_and_ops}.py` with backward-compatible `init_ci_cmd` and `invoke_cmd` re-exports.
+- Cleaned all inline relative imports (`from ..`) and unused imports cleanly without `# noqa` or circular imports.
+
+### 🧪 Verification:
+- `ruff` across all refactored files: All checks passed.
+- `pytest packages/unigov/tests tests/test_cli_subapps.py tests/test_self_awareness_and_evolve.py tests/test_ode015_orchestration_integration.py`: `296 passed in 56.45s` (0 failures, 0 warnings).
+- `uniforge evolve awareness`: `423` modules, `268` test files, **`0` Tarjan SCC cycles**, **`Untested High-Blast (>=3): 0`**.
+
+### 📌 Current State:
+- Both `unigov.cli` and `uniforge.cli` resolved from `CODE_COMPACTNESS`; pushed to `origin/master`.
+
+---
+*Signed by: Shoeb Ahmad*
