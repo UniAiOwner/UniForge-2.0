@@ -31,6 +31,28 @@
 
 **Exit gate:** deterministic components render consistently, preserve state and pass defined accessibility, responsive, platform and adaptation checks. Candidate tokens are contrast-verified. Stable L0 experience remains fully usable.
 
+### P2 sub-stages
+
+**P2.1 — Component contract baseline**
+- [x] Component taxonomy and architecture proposal.
+- [x] Anatomy/state/adaptation contracts for first 20 component families.
+- [x] Cross-component invariants and test evidence matrix.
+- [ ] Independent component contract review.
+- [ ] Map accessibility requirements to concrete automated and manual tests.
+
+**P2.2 — Native renderer feasibility**
+- [ ] Map core contracts to Jetpack Compose APIs and semantics.
+- [ ] Verify state preservation, stable keys, focus and navigation.
+- [ ] Test dynamic type, localization, dark theme and reduced motion.
+- [ ] Validate offline/failure fallbacks and no-AI L0 operation.
+- [ ] Keep A2UI as optional isolated candidate until compatibility and risk review passes.
+
+**P2.3 — Showcase and flagship**
+- [ ] Implement only the first justified component subset.
+- [ ] Build L0 baseline and bounded L1/L2 adaptations.
+- [ ] Add L3 only after schema, catalog, host authorization and accessibility gates.
+- [ ] Run usability and accessibility tests; compare task outcomes with static baseline.
+
 ## P3 — Experience Intelligence
 **Outputs**
 - Intent and context schemas.
