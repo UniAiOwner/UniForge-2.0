@@ -23,21 +23,23 @@
 
 ## P2 — Core Design System
 **Outputs**
-- Token architecture and semantic theme contracts.
-- Component primitives and patterns.
-- Accessibility and responsive rules.
-- Visual regression and conformance approach.
+- Visual Constitution and semantic token/theme contracts.
+- Component taxonomy, contracts and anatomy/state matrices.
+- Native component showcase and responsive workspace patterns.
+- Accessibility, adaptation and visual conformance approach.
+- Isolated Android feasibility spike; no dependency adoption without review.
 
-**Exit gate:** deterministic components render consistently and pass defined accessibility and platform checks.
+**Exit gate:** deterministic components render consistently, preserve state and pass defined accessibility, responsive, platform and adaptation checks. Candidate tokens are contrast-verified. Stable L0 experience remains fully usable.
 
 ## P3 — Experience Intelligence
 **Outputs**
 - Intent and context schemas.
 - User Experience Model with explicit/inferred provenance.
-- Experience IR v0.x and schema validator.
+- Experience IR v0.x and schema validator, only if existing protocols leave a demonstrated gap.
 - Reasoning proposal interface and policy constraints.
+- Component adaptation capability declarations and trusted catalog contract.
 
-**Exit gate:** proposals are typed, auditable, rejectable and cannot execute arbitrary code.
+**Exit gate:** proposals are typed, auditable, rejectable and cannot execute arbitrary code or mutate application/transaction state.
 
 ## P4 — Adaptive Runtime
 **Outputs**
