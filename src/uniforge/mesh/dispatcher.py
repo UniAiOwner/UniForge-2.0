@@ -6,7 +6,7 @@ import hashlib
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Protocol, Tuple
+from typing import Any, Dict, List, Optional, Protocol, Tuple
 
 from unibus import EventPriority, MeshEnvelope, UniBus, is_uds_server_alive, publish_uds_sync
 
@@ -19,6 +19,57 @@ def make_idempotency_key(*parts: str) -> str:
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:24]
 
 
+def file_sha256(path: Path) -> Optional[str]:
+    """Compute SHA-256 hex digest of a file, or None if missing/unreadable."""
+    if not path.is_file():
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@dataclass
+class RevisionEntry:
+    content_sha256: str
+    signature_sha256: str
+    changed_at_rev: int
+    verified_at_rev: int
+
+
+class MeshRevisionTracker:
+    """Red-Green + Early Cutoff tracker (Rattle/Salsa pattern) for UMP-01 Mesh."""
+
+    def __init__(self) -> None:
+        self.revision: int = 0
+        self._entries: Dict[str, RevisionEntry] = {}
+
+    def record_check(
+        self,
+        rel_path: str,
+        *,
+        content_hash: str,
+        signature_hash: str,
+    ) -> str:
+        """Return 'GREEN' (unchanged content), 'EARLY_CUTOFF' (same signature), or 'CHANGED'."""
+        self.revision += 1
+        prev = self._entries.get(rel_path)
+        if prev is not None and prev.content_sha256 == content_hash:
+            prev.verified_at_rev = self.revision
+            return "GREEN"
+        if prev is not None and prev.signature_sha256 == signature_hash:
+            prev.content_sha256 = content_hash
+            prev.verified_at_rev = self.revision
+            return "EARLY_CUTOFF"
+        self._entries[rel_path] = RevisionEntry(
+            content_sha256=content_hash,
+            signature_sha256=signature_hash,
+            changed_at_rev=self.revision,
+            verified_at_rev=self.revision,
+        )
+        return "CHANGED"
+
+    def get(self, rel_path: str) -> Optional[RevisionEntry]:
+        return self._entries.get(rel_path)
+
+
 @dataclass
 class MeshContext:
     """Shared execution context passed to reactive pillar adapters."""
@@ -27,6 +78,7 @@ class MeshContext:
     mission_id: str = "default-mission"
     proposed_tasks: List[Dict[str, Any]] = field(default_factory=list)
     negotiation_log: List[Dict[str, Any]] = field(default_factory=list)
+    revision_tracker: MeshRevisionTracker = field(default_factory=MeshRevisionTracker)
 
 
 class MeshPillarPort(Protocol):

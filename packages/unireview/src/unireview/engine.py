@@ -15,7 +15,7 @@ import io
 from pathlib import Path
 import re
 import tokenize
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
@@ -36,7 +36,7 @@ DIMENSION_WEIGHTS: Dict[str, float] = {
     "documentation_contracts": 0.05,
 }
 
-SUPPORTED_EXTENSIONS = {".py", ".kt", ".java", ".ts", ".tsx", ".js"}
+SUPPORTED_EXTENSIONS = {".py", ".kt", ".java", ".ts", ".tsx", ".js", ".rs", ".rt", ".antt"}
 IGNORE_DIRS = {
     ".git",
     ".gradle",
@@ -92,8 +92,32 @@ class UniReviewRepoReport(BaseModel):
     has_tests: bool
     package_uqi: List[PackageUQI] = Field(default_factory=list)
     file_reports: List[UniReviewFileReport] = Field(default_factory=list)
+    boundary_axioms: List[Dict[str, Any]] = Field(default_factory=list)
     limitations: List[str] = Field(default_factory=list)
     stop_recommended: bool = False
+
+
+_BOUNDARY_AXIOM_PATTERNS = (
+    ("UNSAFE_BLOCK", "unsafe {"),
+    ("EXTERN_FFI", "extern "),
+    ("CTYPES_FFI", "ctypes."),
+    ("SUBPROCESS_EXEC", "subprocess."),
+    ("SHELL_EXEC", "shell=True"),
+    ("DYNAMIC_EVAL", "eval("),
+)
+
+
+def _extract_boundary_axioms(rel_path: str, code_text: str) -> List[Dict[str, Any]]:
+    """Extract unverified FFI/process/unsafe boundary assumptions (Rattle .verdict.axioms style)."""
+    axioms: List[Dict[str, Any]] = []
+    for idx, line in enumerate(code_text.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "//", "--")):
+            continue
+        for kind, token in _BOUNDARY_AXIOM_PATTERNS:
+            if token in stripped:
+                axioms.append({"file": rel_path, "line": idx, "kind": kind, "snippet": stripped[:100]})
+    return axioms
 
 
 def _clamp(score: float, low: float = 1.0, high: float = 10.0) -> float:
@@ -691,12 +715,17 @@ class UniReviewEngine:
         )
 
         file_reports = [self.review_file(f, repo_root=root, has_tests=has_tests) for f in code_files]
+        boundary_axioms: List[Dict[str, Any]] = []
+        for f in code_files:
+            rel_p = str(f.relative_to(root)).replace("\\", "/")
+            boundary_axioms.extend(_extract_boundary_axioms(rel_p, f.read_text(encoding="utf-8", errors="ignore")))
         if not file_reports:
             return UniReviewRepoReport(
                 repo_root=str(root),
                 repository_uqi=1.0,
                 files_reviewed=0,
                 has_tests=has_tests,
+                boundary_axioms=boundary_axioms,
                 limitations=["No supported source files found."],
             )
 
@@ -738,6 +767,7 @@ class UniReviewEngine:
             has_tests=has_tests,
             package_uqi=pkg_uqi,
             file_reports=file_reports,
+            boundary_axioms=boundary_axioms,
             limitations=["Repository UQI aggregates file-level deterministic quality scores."],
             stop_recommended=(repo_uqi >= 9.5 and not any_crit),
         )

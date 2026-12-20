@@ -819,5 +819,53 @@
       "git_diff"
     ],
     "first_pass_success": true
+  },
+  {
+    "task_id": "TASK-96C72D",
+    "project_name": "UniForge-2.0-offline",
+    "milestone_title": "2026-12-20 \u2014 UM-GIF-01 Offline P0\u2013P9 Completion & 11-Pillar Certification",
+    "timestamp_iso": "2026-12-20T10:39:17.138759+00:00",
+    "verdict": "PASS",
+    "active_primes": [
+      "KOTLIN_ARCHITECT_PRIME"
+    ],
+    "failures": [],
+    "waste": {
+      "rework_cycles": 0,
+      "avoidable_tool_calls": 0,
+      "fast_screencap_available": true
+    },
+    "weaknesses": [],
+    "opportunities": [
+      "green_device_lab_level3_structural_verification"
+    ],
+    "evidence_sources": [
+      "git_diff"
+    ],
+    "first_pass_success": true
+  },
+  {
+    "task_id": "TASK-1DEC75",
+    "project_name": "UniForge-2.0-offline",
+    "milestone_title": "2026-12-20 \u2014 UM-GIF-01 Offline P0\u2013P9 Completion & 11-Pillar Certification",
+    "timestamp_iso": "2026-12-20T10:57:26.698863+00:00",
+    "verdict": "PASS",
+    "active_primes": [
+      "KOTLIN_ARCHITECT_PRIME"
+    ],
+    "failures": [],
+    "waste": {
+      "rework_cycles": 0,
+      "avoidable_tool_calls": 0,
+      "fast_screencap_available": true
+    },
+    "weaknesses": [],
+    "opportunities": [
+      "green_device_lab_level3_structural_verification"
+    ],
+    "evidence_sources": [
+      "git_diff"
+    ],
+    "first_pass_success": true
   }
 ]

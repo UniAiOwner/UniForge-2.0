@@ -38,6 +38,7 @@ from unibus.models import (
     AgentStatus,
     MeshEnvelope,
     BlackboardEntry,
+    ViewClock,
     get_current_utc_iso,
     parse_utc_iso,
 )
@@ -307,6 +308,52 @@ class UniBus:
             metadata_json=meta_json
         )
         return True, new_rec, "Lease acquired successfully"
+
+    def acquire_leveled_lease(
+        self,
+        resource_id: str,
+        owner_agent: str,
+        *,
+        level: int = 0,
+        held_levels: Optional[List[int]] = None,
+        ttl_seconds: int = DEFAULT_LEASE_TTL_SECONDS,
+        metadata: Optional[Dict[str, Any]] = None,
+        scope: str = "global",
+    ) -> Tuple[bool, Optional[WorkLeaseRecord], str]:
+        """Acquire a lease only if `level` strictly exceeds all `held_levels` (deadlock-free)."""
+        if held_levels and level <= max(held_levels):
+            return (
+                False,
+                None,
+                f"LEASE_ORDER_VIOLATION: requested level {level} must exceed held levels {held_levels}",
+            )
+        merged_meta = dict(metadata or {})
+        merged_meta["lock_level"] = level
+        return self.acquire_lease(
+            resource_id=resource_id,
+            owner_agent=owner_agent,
+            ttl_seconds=ttl_seconds,
+            metadata=merged_meta,
+            scope=scope,
+        )
+
+    @staticmethod
+    def detect_concurrent_write_race(
+        *,
+        prior_agent: str,
+        prior_seq: int,
+        prior_writes: bool,
+        current_writes: bool,
+        current_view: ViewClock,
+    ) -> bool:
+        """Check whether two accesses conflict without a happens-before edge in `current_view`."""
+        return ViewClock.has_write_race(
+            prior_agent=prior_agent,
+            prior_seq=prior_seq,
+            prior_writes=prior_writes,
+            current_writes=current_writes,
+            current_view=current_view,
+        )
 
     def release_lease(
         self,

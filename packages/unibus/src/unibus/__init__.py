@@ -14,6 +14,7 @@ from unibus.models import (
     AgentHeartbeatRecord,
     MeshEnvelope,
     BlackboardEntry,
+    ViewClock,
 )
 from unibus.bus import UniBus
 from unibus.engine import UniBusEngine
@@ -37,4 +38,5 @@ __all__ = [
     "AgentHeartbeatRecord",
     "MeshEnvelope",
     "BlackboardEntry",
+    "ViewClock",
 ]

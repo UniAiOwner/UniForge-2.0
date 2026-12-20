@@ -221,3 +221,37 @@ class BlackboardEntry(BaseModel):
         except (ValueError, TypeError) as exc:
             logger.warning("Invalid expires_at on blackboard entry %s: %s", self.entry_id, exc)
             return True
+
+
+class ViewClock(BaseModel):
+    """Fidge/FastTrack-inspired vector clock for happens-before & write-race detection."""
+
+    counts: Dict[str, int] = Field(default_factory=dict)
+
+    def advance(self, agent_id: str) -> int:
+        nxt = self.counts.get(agent_id, 0) + 1
+        self.counts[agent_id] = nxt
+        return nxt
+
+    def contains(self, agent_id: str, seq: int) -> bool:
+        return self.counts.get(agent_id, 0) >= seq
+
+    def join(self, other: "ViewClock") -> "ViewClock":
+        merged = dict(self.counts)
+        for k, v in other.counts.items():
+            if v > merged.get(k, 0):
+                merged[k] = v
+        return ViewClock(counts=merged)
+
+    @staticmethod
+    def has_write_race(
+        *,
+        prior_agent: str,
+        prior_seq: int,
+        prior_writes: bool,
+        current_writes: bool,
+        current_view: "ViewClock",
+    ) -> bool:
+        if not (prior_writes or current_writes):
+            return False
+        return not current_view.contains(prior_agent, prior_seq)

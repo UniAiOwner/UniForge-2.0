@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 from unibus import MeshEnvelope, UniBus
-from uniforge.mesh.dispatcher import MeshContext, MeshDispatcher, make_idempotency_key
+from uniforge.mesh.dispatcher import MeshContext, MeshDispatcher, file_sha256, make_idempotency_key
 from uniforge.sqlite_utils import sqlite_connection
 
 logger = logging.getLogger(__name__)
@@ -62,8 +63,25 @@ class UniReviewMeshAdapter:
     def __init__(
         self,
         blast_fn: Optional[Callable[[Path, str], List[str]]] = None,
+        sig_hash_fn: Optional[Callable[[Path, str], str]] = None,
     ) -> None:
         self._blast_fn = blast_fn
+        self._sig_hash_fn = sig_hash_fn
+
+    def _signature_hash(self, root: Path, rel_path: str) -> str:
+        if self._sig_hash_fn is not None:
+            return self._sig_hash_fn(root, rel_path)
+        target = root / rel_path
+        if not target.is_file():
+            return "missing"
+        lines = [
+            ln.strip()
+            for ln in target.read_text(encoding="utf-8", errors="replace").splitlines()
+            if ln.strip() and not ln.strip().startswith(("#", "//"))
+        ]
+        sig_lines = [ln for ln in lines if ln.startswith(("def ", "class ", "async def ", "fun ", "pub fn ", "fn "))]
+        payload = "\n".join(sig_lines) if sig_lines else "\n".join(lines)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def _compute_dependents(self, root: Path, rel_path: str) -> List[str]:
         if self._blast_fn is not None:
@@ -86,6 +104,27 @@ class UniReviewMeshAdapter:
         rel_path = str(envelope.payload.get("file_path", ""))
         if not rel_path:
             return []
+
+        if envelope.topic == "mesh.watch.file_changed":
+            target = ctx.project_root / rel_path
+            c_hash = file_sha256(target) or "missing"
+            s_hash = self._signature_hash(ctx.project_root, rel_path)
+            rg_state = ctx.revision_tracker.record_check(
+                rel_path,
+                content_hash=c_hash,
+                signature_hash=s_hash,
+            )
+            if rg_state in ("GREEN", "EARLY_CUTOFF"):
+                bus.upsert_blackboard(
+                    mission_id=ctx.mission_id,
+                    pillar=self.pillar_name,
+                    status="DONE",
+                    intent_why=f"Red-Green {rg_state} for {rel_path} (signature unchanged)",
+                    hypothesis="Early cutoff: downstream blast-radius cascade skipped",
+                    affected_paths=[rel_path],
+                    trace_id=envelope.trace_id,
+                )
+                return []
 
         dependents = self._compute_dependents(ctx.project_root, rel_path)
         if envelope.topic == "mesh.watch.file_changed":
@@ -265,6 +304,7 @@ class UniVerifyMeshAdapter:
             return []
 
         target = ctx.project_root / rel_path
+        pre_hash = file_sha256(target)
         passed = True
         reason = "Invariants clean"
         if self._verify_fn is not None:
@@ -274,6 +314,10 @@ class UniVerifyMeshAdapter:
             if "@Suppress(" in text or "# type: ignore" in text:
                 passed = False
                 reason = "Law-000 suppression annotation detected"
+        post_hash = file_sha256(target)
+        if pre_hash is not None and post_hash != pre_hash:
+            passed = False
+            reason = "TOCTOU_MODIFIED_DURING_CHECK: file changed during verification"
 
         bus.upsert_blackboard(
             mission_id=ctx.mission_id,
