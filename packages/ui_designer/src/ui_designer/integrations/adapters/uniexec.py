@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available
+from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available, resolve_pillar_symbol
 from ui_designer.integrations.contracts import (
     IntegrationCapability,
     IntegrationRequest,
@@ -38,9 +38,10 @@ class UniExecAdapter(BasePillarAdapter):
             return invalid
 
         try:
-            from uniexec import ExecutionRequest, PolicyContext
-            from uniexec.runtime import build_default_compat_engine
-        except (ImportError, OSError, RuntimeError) as exc:
+            ExecutionRequest = resolve_pillar_symbol("uniexec", "ExecutionRequest")
+            PolicyContext = resolve_pillar_symbol("uniexec", "PolicyContext")
+            build_default_compat_engine = resolve_pillar_symbol("uniexec.runtime", "build_default_compat_engine")
+        except (ImportError, OSError, RuntimeError, AttributeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"UniExec unavailable: {exc}")
 
         if request.operation == "inspect_sandbox":

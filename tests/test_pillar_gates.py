@@ -98,9 +98,9 @@ def test_minimum_pillar_size_and_public_symbols() -> None:
         assert len(public_symbols) >= 2, f"{pkg_dir.name}: public symbols={len(public_symbols)} < 2 minimum"
 
 
-# Legacy multi-organ pillars (`unigov`: 6 via organ_adapters, `ui_designer`: 10 via
-# optional integrations/adapters). `councils` and all new pillars are strictly capped at <= 4.
-_LEGACY_COUPLING_ALLOWLIST = {"unigov": 6, "ui_designer": 10}
+# Legacy multi-organ pillar (`unigov`: 6 via organ_adapters). `councils`, `ui_designer`,
+# and all new pillars are strictly capped at <= 4.
+_LEGACY_COUPLING_ALLOWLIST = {"unigov": 6}
 
 
 def test_maximum_cross_pillar_coupling() -> None:

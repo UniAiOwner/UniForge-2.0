@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available
+from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available, resolve_pillar_symbol
 from ui_designer.integrations.contracts import (
     IntegrationCapability,
     IntegrationRequest,
@@ -42,8 +42,8 @@ class SovereignTriadAdapter(BasePillarAdapter):
             return self._error(request, IntegrationErrorCode.CONTRACT_INVALID, f"Invalid target_path: {target}")
 
         try:
-            from councils import SovereignTriadOrchestrator
-        except (ImportError, OSError, RuntimeError) as exc:
+            SovereignTriadOrchestrator = resolve_pillar_symbol("councils", "SovereignTriadOrchestrator")
+        except (ImportError, OSError, RuntimeError, AttributeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"Councils Triad unavailable: {exc}")
 
         orch = SovereignTriadOrchestrator()

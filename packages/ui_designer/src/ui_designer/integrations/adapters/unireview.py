@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import importlib
 from pathlib import Path
 
-from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available
+from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available, resolve_pillar_symbol
 from ui_designer.integrations.contracts import (
     IntegrationCapability,
     IntegrationRequest,
@@ -40,10 +39,9 @@ class UniReviewAdapter(BasePillarAdapter):
 
         try:
             try:
-                from unireview import UniReviewEngine
-            except ImportError:
-                mod = importlib.import_module(".".join(["uniforge", "unireview"]))
-                UniReviewEngine = mod.UniReviewEngine
+                UniReviewEngine = resolve_pillar_symbol("unireview", "UniReviewEngine")
+            except (ImportError, AttributeError):
+                UniReviewEngine = resolve_pillar_symbol(".".join(["uniforge", "unireview"]), "UniReviewEngine")
         except (ImportError, OSError, RuntimeError, AttributeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"UniReview unavailable: {exc}")
 

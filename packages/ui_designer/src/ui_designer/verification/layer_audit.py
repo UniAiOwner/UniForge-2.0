@@ -50,7 +50,7 @@ def _make_static_finding(
     *,
     rule_id: str,
     check_id: str,
-    layer_id: LayerDefinition | LayerStatus | str,
+    layer_id: LayerDefinition | LayerId | str,
     status: LayerStatus,
     file_path: str,
     line: Optional[int],
@@ -62,13 +62,13 @@ def _make_static_finding(
     remediation: str,
     limitations: Optional[List[str]] = None,
 ) -> LayerFinding:
-    lid = layer_id.layer_id if isinstance(layer_id, LayerDefinition) else layer_id
+    lid = layer_id.layer_id if isinstance(layer_id, LayerDefinition) else LayerId(layer_id)
     loc = f"{file_path}:{line or 0}:{rule_id}"
     return LayerFinding(
         finding_id=f"{rule_id}:{abs(hash(loc)) % 100000:05d}",
         rule_id=rule_id,
         check_id=check_id,
-        layer_id=lid,  # type: ignore[arg-type]
+        layer_id=lid,
         status=status,
         static_status=status,
         runtime_status=LayerStatus.UNVERIFIED,

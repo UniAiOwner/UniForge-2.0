@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available
+from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available, resolve_pillar_symbol
 from ui_designer.integrations.contracts import (
     IntegrationCapability,
     IntegrationRequest,
@@ -41,8 +41,8 @@ class UniMemoryAdapter(BasePillarAdapter):
             return invalid
 
         try:
-            from unimemory.engine import get_engine
-        except (ImportError, OSError, RuntimeError) as exc:
+            get_engine = resolve_pillar_symbol("unimemory.engine", "get_engine")
+        except (ImportError, OSError, RuntimeError, AttributeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"UniMemory unavailable: {exc}")
 
         scope_value = request.payload.get("project_scope")

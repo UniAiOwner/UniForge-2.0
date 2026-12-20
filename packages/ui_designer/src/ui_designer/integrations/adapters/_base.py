@@ -22,6 +22,12 @@ def module_available(module_name: str) -> bool:
         return False
 
 
+def resolve_pillar_symbol(module_name: str, symbol_name: str) -> Any:
+    """Resolve a symbol from an external pillar dynamically via importlib."""
+    module = importlib.import_module(module_name)
+    return getattr(module, symbol_name)
+
+
 class BasePillarAdapter:
     """Base helper enforcing version, operation, and error normalization."""
 

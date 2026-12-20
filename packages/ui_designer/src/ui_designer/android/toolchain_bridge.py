@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import os
 import shutil
 import subprocess
@@ -39,6 +40,7 @@ class AndroidToolchainProtocol(Protocol):
 
 
 _ENGINE_FACTORY: Optional[Callable[[], AndroidToolchainProtocol]] = None
+logger = logging.getLogger(__name__)
 
 
 def register_android_engine_factory(
@@ -102,6 +104,6 @@ def get_android_engine() -> AndroidToolchainProtocol:
         engine_cls = getattr(mod, "AndroidEngine", None)
         if engine_cls is not None:
             return engine_cls()
-    except (ImportError, OSError):
-        pass
+    except (ImportError, OSError) as exc:
+        logger.debug("Host AndroidEngine unavailable (%s); using standalone fallback", exc)
     return _StandaloneAndroidToolchainFallback()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available
+from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available, resolve_pillar_symbol
 from ui_designer.integrations.contracts import (
     IntegrationCapability,
     IntegrationRequest,
@@ -38,8 +38,8 @@ class UniVerifyAdapter(BasePillarAdapter):
             return invalid
 
         try:
-            from univerify import Gatekeeper
-        except (ImportError, OSError, RuntimeError) as exc:
+            Gatekeeper = resolve_pillar_symbol("univerify", "Gatekeeper")
+        except (ImportError, OSError, RuntimeError, AttributeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"UniVerify unavailable: {exc}")
 
         gk = Gatekeeper()

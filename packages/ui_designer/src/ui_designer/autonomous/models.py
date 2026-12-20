@@ -167,6 +167,16 @@ class EngineeringDependency(BaseModel):
     depends_on_id: StrictStr
 
 
+WorkItemStatus = Literal["PENDING", "RUNNING", "COMPLETED", "FAILED", "BLOCKED", "SKIPPED"]
+CertificationVerdict = Literal[
+    "P12_PASS",
+    "P12_CONDITIONAL_PASS",
+    "P12_PARTIALLY_COMPLETE",
+    "P12_BLOCKED",
+    "P12_FAIL",
+]
+
+
 class EngineeringWorkItem(BaseModel):
     """Bounded unit of work inside the orchestrator DAG."""
 
@@ -181,7 +191,7 @@ class EngineeringWorkItem(BaseModel):
     expected_outputs: List[StrictStr] = Field(default_factory=list)
     retry_limit: StrictInt = Field(default=1, ge=0, le=5)
     timeout_seconds: StrictInt = Field(default=120, ge=1, le=900)
-    status: Literal["PENDING", "RUNNING", "COMPLETED", "FAILED", "BLOCKED", "SKIPPED"] = "PENDING"
+    status: WorkItemStatus = "PENDING"
     error_message: Optional[StrictStr] = None
 
 
@@ -371,13 +381,7 @@ class EngineeringCertification(BaseModel):
     schema_version: StrictStr = "1.0"
     run_id: StrictStr
     app_name: StrictStr
-    verdict: Literal[
-        "P12_PASS",
-        "P12_CONDITIONAL_PASS",
-        "P12_PARTIALLY_COMPLETE",
-        "P12_BLOCKED",
-        "P12_FAIL",
-    ]
+    verdict: CertificationVerdict
     autonomy_level: AutonomyLevel
     requirement_coverage: RequirementCoverageReport
     build_result: Optional[BuildExecutionResult] = None

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
-from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available
+from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available, resolve_pillar_symbol
 from ui_designer.integrations.contracts import (
     IntegrationCapability,
     IntegrationRequest,
@@ -75,8 +75,9 @@ class UniBusAdapter(BasePillarAdapter):
             )
 
         try:
-            from unibus import EventPriority, UniBus
-        except (ImportError, OSError, RuntimeError) as exc:
+            EventPriority = resolve_pillar_symbol("unibus", "EventPriority")
+            UniBus = resolve_pillar_symbol("unibus", "UniBus")
+        except (ImportError, OSError, RuntimeError, AttributeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"UniBus unavailable: {exc}")
 
         db_path = request.payload.get("db_path")

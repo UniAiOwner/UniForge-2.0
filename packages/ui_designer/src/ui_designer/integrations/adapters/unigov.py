@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, Optional
 
-from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available
+from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available, resolve_pillar_symbol
 from ui_designer.integrations.contracts import (
     IntegrationCapability,
     IntegrationRequest,
@@ -119,9 +119,9 @@ class UniGovAdapter(BasePillarAdapter):
             )
 
         try:
-            from unigov.auditor import check_ecosystem_sync
-            from unigov.sentinel import check_file_invariants
-        except (ImportError, OSError, RuntimeError) as exc:
+            check_ecosystem_sync = resolve_pillar_symbol("unigov.auditor", "check_ecosystem_sync")
+            check_file_invariants = resolve_pillar_symbol("unigov.sentinel", "check_file_invariants")
+        except (ImportError, OSError, RuntimeError, AttributeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"UniGov unavailable: {exc}")
 
         if op == "check_ecosystem_sync":

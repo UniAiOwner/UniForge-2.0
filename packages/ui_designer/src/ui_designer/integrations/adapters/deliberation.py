@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available
+from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available, resolve_pillar_symbol
 from ui_designer.integrations.contracts import (
     IntegrationCapability,
     IntegrationRequest,
@@ -41,8 +41,8 @@ class DeliberationAdapter(BasePillarAdapter):
             return self._error(request, IntegrationErrorCode.CONTRACT_INVALID, "topic and spec_or_code are required")
 
         try:
-            from councils import UniCortexFrontalLobe
-        except (ImportError, OSError, RuntimeError) as exc:
+            UniCortexFrontalLobe = resolve_pillar_symbol("councils", "UniCortexFrontalLobe")
+        except (ImportError, OSError, RuntimeError, AttributeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"Councils Deliberation unavailable: {exc}")
 
         lobe = UniCortexFrontalLobe()

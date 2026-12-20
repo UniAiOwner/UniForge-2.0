@@ -16,6 +16,7 @@ from ui_designer.autonomous.models import (
     ApplicationEngineeringPlan,
     AutonomyLevel,
     BuildExecutionResult,
+    CertificationVerdict,
     EngineeringCertification,
     EngineeringCheckpoint,
     EngineeringEvent,
@@ -27,6 +28,7 @@ from ui_designer.autonomous.models import (
     RiskDisposition,
     TestExecutionResult,
     VisualFeedbackResult,
+    WorkItemStatus,
 )
 from ui_designer.autonomous.planning import ApplicationPlanningEngine
 from ui_designer.autonomous.requirements import RequirementsIntelligenceEngine
@@ -350,12 +352,12 @@ class AutonomousEngineeringOrchestrator:
         self,
         plan: ApplicationEngineeringPlan,
         work_item_id: str,
-        status: str,
+        status: WorkItemStatus,
         err: Optional[str] = None,
     ) -> None:
         for item in plan.work_items:
             if item.work_item_id == work_item_id:
-                item.status = status  # type: ignore[assignment]
+                item.status = status
                 item.error_message = err
                 break
 
@@ -363,7 +365,7 @@ class AutonomousEngineeringOrchestrator:
         self,
         run: EngineeringRun,
         *,
-        forced_verdict: Optional[str] = None,
+        forced_verdict: Optional[CertificationVerdict] = None,
     ) -> None:
         assert run.plan is not None
         cov = self.verification_engine.compute_requirement_coverage(run.plan, run.build_result, run.test_result)
@@ -374,6 +376,7 @@ class AutonomousEngineeringOrchestrator:
         if run.visual_feedback:
             limitations.extend(run.visual_feedback.limitations)
 
+        verdict: CertificationVerdict
         if forced_verdict:
             verdict = forced_verdict
         elif (
@@ -393,7 +396,7 @@ class AutonomousEngineeringOrchestrator:
         run.certification = EngineeringCertification(
             run_id=run.run_id,
             app_name=run.brief.app_name,
-            verdict=verdict,  # type: ignore[arg-type]
+            verdict=verdict,
             autonomy_level=run.autonomy_level,
             requirement_coverage=cov,
             build_result=run.build_result,

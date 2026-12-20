@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import re
 from collections.abc import Mapping
@@ -193,7 +194,7 @@ def from_json(raw: str) -> UniDesignContract:
 def is_yaml_available() -> bool:
     """Return True when PyYAML is importable in the current environment."""
     try:
-        import yaml  # noqa: F401
+        importlib.import_module("yaml")
         return True
     except ImportError:
         return False

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available
+from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available, resolve_pillar_symbol
 from ui_designer.integrations.contracts import (
     IntegrationCapability,
     IntegrationRequest,
@@ -44,8 +44,9 @@ class ScreenStudioAdapter(BasePillarAdapter):
             return self._error(request, IntegrationErrorCode.CONTRACT_INVALID, f"Invalid screen_path: {screen_path}")
 
         try:
-            from unigov.screen_renderer import extract_screen_blueprint, render_screen_bundle
-        except (ImportError, OSError, RuntimeError) as exc:
+            extract_screen_blueprint = resolve_pillar_symbol("unigov.screen_renderer", "extract_screen_blueprint")
+            render_screen_bundle = resolve_pillar_symbol("unigov.screen_renderer", "render_screen_bundle")
+        except (ImportError, OSError, RuntimeError, AttributeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"Screen Studio unavailable: {exc}")
 
         if request.operation == "extract_blueprint":

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available
+from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available, resolve_pillar_symbol
 from ui_designer.integrations.contracts import (
     IntegrationCapability,
     IntegrationRequest,
@@ -60,8 +60,8 @@ class UniWatchAdapter(BasePillarAdapter):
             )
 
         try:
-            from uniwatch import audit_file
-        except (ImportError, OSError, RuntimeError) as exc:
+            audit_file = resolve_pillar_symbol("uniwatch", "audit_file")
+        except (ImportError, OSError, RuntimeError, AttributeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"UniWatch unavailable: {exc}")
 
         res = audit_file(target)

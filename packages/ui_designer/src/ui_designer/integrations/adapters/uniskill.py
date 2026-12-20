@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List
 
-from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available
+from ui_designer.integrations.adapters._base import BasePillarAdapter, module_available, resolve_pillar_symbol
 from ui_designer.integrations.contracts import (
     IntegrationCapability,
     IntegrationRequest,
@@ -54,8 +54,9 @@ class UniSkillAdapter(BasePillarAdapter):
             return self._ok(request, result={"name": name, "trusted": True, "source": source})
 
         try:
-            from uniskill.router import list_skills, route_skills_for_task
-        except (ImportError, OSError, RuntimeError) as exc:
+            list_skills = resolve_pillar_symbol("uniskill.router", "list_skills")
+            route_skills_for_task = resolve_pillar_symbol("uniskill.router", "route_skills_for_task")
+        except (ImportError, OSError, RuntimeError, AttributeError) as exc:
             return self._error(request, IntegrationErrorCode.TARGET_UNAVAILABLE, f"UniSkill unavailable: {exc}")
 
         db_arg = request.payload.get("db_path")
