@@ -444,3 +444,13 @@ def test_mcp_dispatch_rejects_non_dict_request() -> None:
 def test_mcp_check_drift_fails_closed_on_non_git_tmp_path(tmp_path: Path) -> None:
     res = handle_unigov_check_drift({"project_path": str(tmp_path)})
     assert res["is_clean"] is False
+
+
+def test_mcp_submodules_direct_contract(tmp_path: Path) -> None:
+    from unigov.mcp_core_handlers import handle_unigov_status as core_status
+    from unigov.mcp_lifecycle_handlers import handle_unigov_invoke as lifecycle_invoke
+    from unigov.mcp_manifest import TOOLS_MANIFEST
+
+    assert any(t["name"] == "unigov_status" for t in TOOLS_MANIFEST)
+    assert core_status({"project_path": str(tmp_path)})["status"] == "UNINITIALIZED"
+    assert lifecycle_invoke({"project_path": str(tmp_path), "capability_id": ""})["status"] == "FAILED"
