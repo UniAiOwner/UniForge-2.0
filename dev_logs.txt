@@ -2079,3 +2079,21 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-20 — `CODE_COMPACTNESS` Phase 2: Modularize `global_intelligence` & `unigov.executor`
+
+### 🚀 Major Achievements:
+- Split `packages/unimemory/src/unimemory/project_intelligence/global_intelligence.py` (1625 -> 514 LOC) into `global_schema.py` (213 LOC), `global_approvals.py` (575 LOC), and `global_sharing.py` (429 LOC) using leaf mixins + strict schema setup.
+- Split `packages/unigov/src/unigov/executor.py` (1531 -> 257 LOC) into `executor_patching.py` (532 LOC), `executor_sandbox.py` (418 LOC), and `executor_verify.py` (473 LOC) with monkeypatch-safe `_exec_attr` resolution and `__all__` re-exports.
+- Added `packages/unimemory/tests/test_global_modules.py` and updated `tests/test_uf_ma_02_wp3_p2_direct_write_elimination.py` to audit `executor.py + executor_verify.py`.
+
+### 🧪 Verification:
+- `ruff` across all refactored modules: All checks passed.
+- Combined `pytest` (global intelligence, executor confinement, sandbox, direct-write elimination, hardening): passed with zero failures.
+- `uniforge evolve awareness`: `429` modules, `269` test files, **`0` Tarjan SCC cycles**, **`Untested High-Blast (>=3): 0`**.
+
+### 📌 Current State:
+- Top 4 largest non-locked orchestrators/CLIs modularized and pushed to `origin/master`.
+
+---
+*Signed by: Shoeb Ahmad*

@@ -118,9 +118,11 @@ class TestUFMA02WP3P2DirectWriteElimination(unittest.TestCase):
         self.assertFalse(details["promoted"])
         self.assertEqual(hashlib.sha256(self.canonical_lessons.read_bytes()).hexdigest(), self.baseline_hash)
 
-        exec_src = (
-            Path(__file__).resolve().parents[1] / "packages" / "unigov" / "src" / "unigov" / "executor.py"
-        ).read_text(encoding="utf-8")
+        unigov_src_dir = Path(__file__).resolve().parents[1] / "packages" / "unigov" / "src" / "unigov"
+        exec_src = "\n".join(
+            (unigov_src_dir / fname).read_text(encoding="utf-8")
+            for fname in ("executor.py", "executor_verify.py")
+        )
         self.assertIn('source_component="unigov.executor"', exec_src)
         self.assertNotIn("LESSONS_LEARNED.md", exec_src)
 
