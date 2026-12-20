@@ -23,6 +23,7 @@
 | UD-D016 | Flagship visual reference | User-provided UniDesign Adaptive Business Dashboard image | User-approved reference asset; visual north star, not a pixel-perfect template |
 | UD-D017 | Visual Constitution | VISUAL_CONSTITUTION.md v1.0.0 | Formalized baseline; review and conformance specifications pending |
 | UD-D018 | Visual System Specification | VISUAL_SYSTEM_SPECIFICATION.md v1.0.0-draft | User-approved work stage; candidate token values and component contracts pending validation |
+| UD-D019 | Component Architecture | COMPONENT_ARCHITECTURE.md v1.0.0-draft | Architecture proposal; requires component-level validation and review |
 
 ## Open decisions
 
@@ -34,7 +35,7 @@
 6. Exact boundary between user preference, runtime policy and explicit authorization.
 7. Contrast-verified semantic palette and final dark-theme mappings.
 8. Typeface licensing, script coverage and platform fallback.
-9. Component API and state matrices for each target renderer.
+9. Exact anatomy, state and adaptation contracts for the first shared component set.
 10. Standalone repository timing and ownership/governance model.
 11. Pilot workflow and measurable acceptance thresholds.
 12. Exact A2UI protocol/renderer version support, license and migration risk for Android.
