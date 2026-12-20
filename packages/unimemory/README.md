@@ -2,212 +2,82 @@
 
 **Sovereign Cognitive Memory Substrate for UniCortex and UniForge**
 
-UniMemory is an offline-first memory and project-intelligence system built around a deterministic SQLite foundation. It preserves working context, experiences, semantic facts, code structure and procedural rules, while adding source-grounded project knowledge, change-impact analysis, traceability and governed knowledge evolution.
+UniMemory is an offline-first memory, project-intelligence, and graph-intelligence substrate built around a deterministic SQLite foundation. It preserves working context, episodic lessons, bitemporal semantic facts, code symbols, and procedural rules, while adding source-grounded project knowledge (`UM-PIE`), governed knowledge evolution (`UPIS`), and read-only Graph Intelligence Fabric (`Uni-GIF` / `unimemory.graph_intelligence`).
 
-> **Architecture status:** Core memory, UM-PIE and multiple UPIS capabilities exist in the repository. **Uni-GIF (Graph Intelligence Fabric) is a proposed next evolution and is not yet an implemented runtime subsystem.** See the planning documents before treating any proposed engine as available.
+**Package metadata**: [pyproject.toml](pyproject.toml) · **Source overview**: [src/unimemory/README.md](src/unimemory/README.md) · **Test suite**: [tests/](tests/)
 
-## What UniMemory does
+---
 
-- **Remember:** persist working context, episodes, semantic facts, code symbols and procedural invariants.
-- **Retrieve:** combine SQLite FTS5/BM25 with bounded graph traversal and deterministic Personalized PageRank (PPR).
-- **Understand projects:** ingest plans, ADRs, reports and source files into source-grounded project knowledge.
-- **Track change:** preserve source versions, reconcile revisions and conflicts, and maintain knowledge lifecycle state.
-- **Assess impact:** explore upstream/downstream dependencies, simulate proposed changes and produce traceability reports.
-- **Govern evolution:** preserve provenance, authority, approvals, signed events and explicit project boundaries.
-
-## Architecture at a glance
+## Architecture at a Glance
 
 ```mermaid
 flowchart TD
-    A[UniCortex / UniForge consumers] --> B[UniMemory Engine API]
-    B --> C[Core Memory Substrate]
-    B --> D[UM-PIE Project Intelligence]
-    D --> E[UPIS: Immutable history, proposals, approvals and events]
-    C --> F[SQLite + WAL + FTS5]
-    D --> G[Project-scoped knowledge stores]
-    C --> H[BM25 + bounded graph traversal + PPR]
-    E --> I[Evidence, provenance and governance]
-    H --> J[Unified recall and project context]
-    I --> J
-    K[Uni-GIF - proposed] -. future read-only projections .-> C
-    K -. specialist graph engines .-> D
+    A["UniCortex / UniForge"] --> B["UniMemoryEngine"]
+    B --> C["5-Tier Core Memory"]
+    B --> D["UM-PIE & UPIS"]
+    C --> E["SQLite + WAL + FTS5"]
+    D --> F["Project-Scoped Stores"]
+    C --> G["BM25 + Graph + PPR"]
+    G --> H["Uni-GIF Projections"]
+    H --> I["Shadow + UPIS Gate"]
 ```
 
-### Core memory capabilities
+### 1. Core Memory Substrate ([`src/unimemory/`](src/unimemory/README.md))
 
-| Capability | Responsibility |
-|---|---|
-| Working memory | Active, scoped context with bounded lifecycle |
-| Episodic memory | Task histories, outcomes and failure lessons |
-| Semantic memory | Bi-temporal entity–predicate–object facts |
-| Codebase VFS | Indexed source symbols and code navigation |
-| Procedural memory | Governed invariants and approved operational rules |
-| Beacon control plane | Mission scope, allowed paths and anti-drift boundaries |
+| Tier / Component | Module | Responsibility |
+| :--- | :--- | :--- |
+| **Tier 1: Working** | [working.py](src/unimemory/working.py) | Scoped `(project_scope, key)` active context with `SESSION`/`TASK` bounds, TTL, and capacity eviction |
+| **Tier 2: Episodic** | [episodic.py](src/unimemory/episodic.py) | Task histories, outcomes, and failure lessons |
+| **Tier 3: Semantic** | [semantic.py](src/unimemory/semantic.py) | Bitemporal (valid-time + transaction-time) entity-predicate-object facts, alias resolution, bounded k-hop neighborhoods, and deterministic HippoRAG 2 Personalized PageRank (PPR) |
+| **Tier 4: Codebase VFS** | [codebase_vfs.py](src/unimemory/codebase_vfs.py) | Indexed source symbols and code navigation |
+| **Tier 5: Procedural** | [procedural.py](src/unimemory/procedural.py) | Governed invariants and approved operational rules |
+| **Beacon Control Plane** | [beacon.py](src/unimemory/beacon.py) | Single-active-beacon mission anchor, allowed paths, and anti-drift checks |
+| **Unified Retriever** | [retriever.py](src/unimemory/retriever.py) | Combines SQLite FTS5/BM25, bitemporal graph traversal, HippoRAG 2 PPR, per-tier normalization, and cross-tier deduplication |
 
-Beacon is a control-plane safeguard, not an additional memory store.
+### 2. Project Intelligence & Governance ([`src/unimemory/project_intelligence/`](src/unimemory/project_intelligence/README.md))
 
-### Project intelligence: UM-PIE
+- **UM-PIE (UniMemory Project Intelligence Engine)**: Deterministic ingestion of plans, ADRs, reports, and source files (`extractor.py`, `sync_pipeline.py`), authority-aware reconciliation (`reconciler.py`, `authority.py`), project context retrieval (`context_retriever.py`), 10-dimension change-impact analysis & cycle simulation (`impact.py`, `impact_simulation.py`), and requirement-to-code/test traceability (`traceability.py`).
+- **UPIS (UniMemory Project Intelligence System)**: Immutable source-version history, entity resolution without silent merges (`resolution.py`), durable `KnowledgeProposalManager` (`proposals.py`), signed event envelopes & key lifecycle (`event_security.py`, `event_signing.py`, `event_verification.py`), and consent-gated `GlobalIntelligenceLayer` (`global_intelligence.py`).
 
-The **UniMemory Project Intelligence Engine (UM-PIE)** adds a project-aware knowledge lifecycle:
+### 3. Graph Intelligence Fabric (`Uni-GIF`, [`src/unimemory/graph_intelligence/`](src/unimemory/graph_intelligence/README.md))
 
-- Deterministic ingestion of project documents and supported source formats.
-- Source registry, content hashes and incremental processing.
-- Typed knowledge extraction and relationship discovery.
-- Authority-aware reconciliation, conflict detection and supersession.
-- Project context retrieval and historical decision context.
-- Change-impact analysis, simulation and requirement-to-code/test traceability.
-- Project registry and isolated project databases.
+- **Read-Only Projections ([`projection/`](src/unimemory/graph_intelligence/projection/README.md))**: `GraphProjectionBuilder`, `GraphSnapshotStore`, and `ApprovedAggregateProjectionBuilder` materialize disposable, content-digested snapshots without mutating authoritative SQLite tables.
+- **Engines & Isolation ([`engines/`](src/unimemory/graph_intelligence/engines/README.md))**: `DeterministicGraphEngine`, `EngineCapabilityRegistry`, `IsolatedWorkerManager` (`python -I` subprocess containment), and optional ML adapters (`PyKEENAdapter`, `NeoGFMAdapter`) with zero mandatory ML dependencies.
+- **Routing, Fusion, Shadow & Promotion**: `IntelligenceRouter` (`router.py`), evidence-preserving `fuse_engine_results` (`fusion.py`), `ShadowPredictionStore` (`shadow.py`), `GovernedPromotionPipeline` (`promotion.py`) gated on UPIS + UniGov Ed25519 approval, and 10-category `certify_engine_for_task_tier` (`certification.py`) with a `1536.0 MB` (`POCO_F1_MAX_RAM_MB`) budget ceiling.
+- **Temporal & Benchmarks**: Future-leak-free temporal reconstruction and `TemporalRuleReasoner` ([`temporal/`](src/unimemory/graph_intelligence/temporal/README.md)), plus reproducible benchmark harnesses ([`benchmarks/`](src/unimemory/graph_intelligence/benchmarks/README.md)).
 
-### Governed project evolution: UPIS
+---
 
-The **UniMemory Project Intelligence System (UPIS)** builds on UM-PIE with capabilities represented in the current codebase, including:
+## Storage, Invariants & Honest Limitations
 
-- Immutable source-version history and bitemporal project knowledge.
-- Entity-resolution candidates without silent automatic merges.
-- Durable knowledge proposals, ordered operations and approval records.
-- Proposal lifecycle events and idempotency.
-- Signed event envelopes, replay/sequence protection and key-revocation records.
-- Security, recovery and production-readiness test suites.
+- **Core database**: SQLite at `~/.unicortex/brain_memory.db` (or `UNICORTEX_BRAIN_MEMORY_DB`), configured with WAL mode, explicit `ConnectionMode.READ_ONLY` vs read-write (`init_db`), and checksummed schema migrations ([migrator.py](src/unimemory/migrator.py)).
+- **Predicate Cardinality**: Unknown semantic predicates default to `MULTI` (preserving earlier facts); explicitly configured `FUNCTIONAL` predicates use single-current-value replacement.
+- **Project Isolation**: Project-scoped `UniMemoryEngine(..., project_scope=..., expected_database_path=...)` validates that `expected_database_path` matches the resolved `db_path` and raises `ValueError` on mismatch.
+- **Optional ML Adapters**: `PyKEENAdapter` (`pykeen` + `torch`), `NeoGFMAdapter` (`neogfm` + `torch`), `GraphPFNAdapter`, `TGNTemporalAdapter`, and `LightRAGExternalProbe` probe runtime availability via `importlib.util.find_spec`; when unprovisioned, they fail closed (`EngineUnavailableError`) or fall back deterministically to `DeterministicGraphEngine` / `TemporalRuleReasoner` / `NeighborhoodNodeBaseline` / `LightRAGPatternRetriever`.
 
-These capabilities are versioned and should be verified against the exact commit and test run being deployed.
+---
 
-## Storage and retrieval
-
-- **Core database:** SQLite at `~/.unicortex/brain_memory.db` by default.
-- **Journal mode:** SQLite WAL, with explicit read/write connection modes.
-- **Text retrieval:** SQLite FTS5 with BM25 ranking.
-- **Associative retrieval:** bounded local graph neighborhood plus deterministic PPR.
-- **Typed graph traversal:** a bounded neighborhood API preserves predicate, edge direction, provenance, authority and bitemporal metadata for downstream projections.
-- **Predicate cardinality:** unknown predicates are multi-valued by default; explicitly configured functional predicates retain single-current-value replacement semantics.
-- **Project knowledge:** managed through UM-PIE and the project registry; project stores are not interchangeable with the global core database.
-- **Migrations:** ordered, checksummed schema migration ledger.
-
-UniMemory does not require a hosted graph database, vector database, cloud inference service or LLM for its deterministic core.
-
-## Quick start
-
-Install the package in the repository's supported Python environment:
+## Quick Start & Verification
 
 ```bash
 python -m pip install -e packages/unimemory
 ```
 
-Useful CLI commands:
-
 ```bash
-# Search across memory capabilities
 unimemory recall "architecture decisions" --top-k 5
-
-# Store a semantic relationship
 unimemory store "UniMemory" "PART_OF" "UniForge"
-
-# Record an execution lesson
-unimemory episode "UniForge" "Complete baseline audit" "Record the exact commit and test evidence"
-
-# Set active working context
-unimemory working "active_mission" "UM-GIF-01" --project "UniForge"
-
-# Index codebase symbols
+unimemory episode "UniForge" "Baseline audit" "Record exact commit and test evidence"
 unimemory sync "/path/to/project"
-
-# Ingest plans, ADRs, reports and code into UM-PIE
 unimemory sync-knowledge "/path/to/project" --scope "UniForge"
-
-# Inspect project knowledge and conflicts
-unimemory project-state --scope "UniForge"
-unimemory conflicts --scope "UniForge" --status "OPEN"
-
-# Run health checks and inspect current state
 unimemory doctor
 unimemory status
 ```
 
-For the complete command surface, run `unimemory --help` and `unimemory upis --help`.
-
-Semantic graph policy example (using a `SemanticGraphManager` instance):
-
-```python
-# Default for unknown predicates is MULTI: adding another edge preserves earlier facts.
-sem.add_fact("UniForge", "CONTAINS", "UniMemory")
-sem.add_fact("UniForge", "CONTAINS", "UniVerify")
-
-# Opt in to replacement only when the domain predicate is truly functional.
-sem.set_predicate_policy("CURRENT_RELEASE", "FUNCTIONAL")
-
-# Typed graph traversal keeps the original directed relation and its evidence.
-edges = sem.get_typed_local_neighborhood(["UniForge"], max_hops=2)
-```
-
-## Design principles
-
-1. **Deterministic core:** identical data and configuration should produce reproducible deterministic results.
-2. **Offline-first:** core memory and retrieval remain useful without network access.
-3. **Provenance by design:** important knowledge must retain source, authority, time and processing history.
-4. **Human authority:** high-impact knowledge promotion and policy decisions require explicit governance.
-5. **No silent data loss:** failed migrations, incomplete scans and integrity failures must be visible.
-6. **Fail closed:** uncertain security boundaries deny unsafe operations.
-7. **Project isolation:** project knowledge is scoped; cross-project sharing requires explicit governance.
-8. **Backward-compatible evolution:** schema changes use versioned migrations and regression tests.
-9. **Explainable retrieval:** retrieval results should expose their source and selection rationale.
-10. **Optional intelligence:** external models must never become mandatory dependencies of the deterministic core.
-
-## Uni-GIF: proposed next evolution
-
-**UniMemory Graph Intelligence Fabric (UM-GIF-01)** is the proposed model-independent orchestration layer for specialist graph capabilities.
-
-Candidate research areas:
-
-| Candidate | Intended experiment |
-|---|---|
-| Graphiti | Temporal knowledge lifecycle and provenance patterns |
-| PyKEEN | Typed knowledge-graph link prediction |
-| NeoGFM | Structural graph prediction and node embeddings |
-| GraphPFN | Node classification and regression |
-| TLogic | Temporal rule-based prediction |
-| TGN | Dynamic event-graph learning |
-| LightRAG | Document-to-graph retrieval patterns |
-
-No candidate is approved as a production dependency by this README. Each must pass license, compatibility, quality, resource, isolation and governance evaluation. Engines will consume versioned, read-only graph projections and return evidence-linked candidates; they must not write directly to authoritative memory.
-
-## Repository layout
-
-```text
-packages/unimemory/
-├── src/unimemory/
-│   ├── db.py                    # SQLite, migrations and FTS helpers
-│   ├── semantic.py              # Semantic graph and PPR
-│   ├── retriever.py             # Unified deterministic retrieval
-│   ├── engine.py                # Public engine orchestration
-│   ├── models.py                # Typed data contracts
-│   ├── beacon.py                # Mission boundary controls
-│   └── project_intelligence/    # UM-PIE and UPIS capabilities
-├── tests/                       # Core, security, retrieval, UM-PIE and UPIS tests
-├── PLANNING/                    # Architecture, execution and audit records
-├── README.md
-└── pyproject.toml
-```
-
-The tree above highlights the main architectural areas; it is not an exhaustive file inventory.
-
-## Engineering and verification
-
-Run from the repository root:
+Run tests and lint from the repository root:
 
 ```bash
 ruff check packages/unimemory
 pytest packages/unimemory/tests -v --tb=short
 ```
 
-A green historical report is not proof that the current checkout passes. Record the exact commit SHA, environment, command and complete output for every certification claim.
-
-## Planning documents
-
-- [UniMemory 2.0 Master Blueprint](PLANNING/UNIMEMORY_2_0_MASTER_BLUEPRINT.md) — historical design baseline; see its reconciliation notice.
-- [UM-PIE Completion Report](PLANNING/UM_PIE_COMPLETION_REPORT.md) — historical completion evidence; not a substitute for current-master verification.
-- [Uni-GIF Repository Fit Audit](PLANNING/UM_GIF_REPOSITORY_FIT_AUDIT.md)
-- [Uni-GIF Master Plan](PLANNING/UM_GIF_MASTER_PLAN.md)
-- [Legacy DAG Spec](PLANNING/UNIMEMORY_2_0_DAG_SPEC.md) — retained for traceability and explicitly marked historical.
-
-## License
-
-MIT. See the repository license and individual dependency licenses before redistributing bundled components.
+Planning and historical audit documents live in [PLANNING/](PLANNING/).

@@ -190,3 +190,41 @@ def evolve_rollback_cmd(
     else:
         _console.print(f"[bold red]✗ {msg}[/bold red]")
         raise typer.Exit(code=1)
+
+
+@evolve_app.command("docs")
+def evolve_docs_cmd(
+    repo: Path = typer.Option(Path("."), "--repo", "-r", help="Repository root to audit"),
+    strict: bool = typer.Option(False, "--strict", help="Exit non-zero if any README or relative link is missing/broken"),
+    json_out: bool = typer.Option(False, "--json", help="Emit structured JSON docs audit report"),
+) -> None:
+    """Audit hierarchical README coverage and relative link integrity across pillars and sub-modules."""
+    from uniforge.docs_audit import audit_repository_docs
+
+    report = audit_repository_docs(repo)
+    if json_out:
+        typer.echo(report.model_dump_json(indent=2))
+    else:
+        status = "[bold green]PASS[/bold green]" if report.ok else "[bold red]FAIL[/bold red]"
+        _console.print(
+            Panel(
+                f"[bold]Status:[/bold] {status}\n"
+                f"[bold]Required Directories:[/bold] {report.checked_directories} | "
+                f"[bold]READMEs Present:[/bold] {report.checked_readmes}\n"
+                f"[bold]Missing READMEs:[/bold] {len(report.missing_readmes)} | "
+                f"[bold]Broken Links:[/bold] {len(report.broken_links)}",
+                title="UniForge Hierarchical README Audit",
+                border_style="green" if report.ok else "red",
+            )
+        )
+        if report.missing_readmes:
+            _console.print("[bold yellow]Missing README.md directories:[/bold yellow]")
+            for rel in report.missing_readmes:
+                _console.print(f"  - {rel}")
+        if report.broken_links:
+            _console.print("[bold red]Broken relative Markdown links:[/bold red]")
+            for item in report.broken_links:
+                _console.print(f"  - {item.readme_path} -> {item.target}")
+
+    if strict and not report.ok:
+        raise typer.Exit(code=1)
