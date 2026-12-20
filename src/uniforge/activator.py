@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from rich.console import Console
 
+from uniforge.sqlite_utils import connect_sqlite
 from uniforge.workspace import init_workspace, get_workspace_status, install_git_hooks
 
 console = Console()
@@ -184,7 +185,7 @@ def _sync_unigov_tasks(abs_root: Path, *, timeout_seconds: float = 10.0) -> Dict
         from unigov.db import resolve_gov_dir
 
         gov_dir = resolve_gov_dir(abs_root)
-        c = sqlite3.connect(gov_dir / "state.db", timeout=min(timeout_seconds, 5.0))
+        c = connect_sqlite(gov_dir / "state.db", timeout=min(timeout_seconds, 5.0))
         try:
             task_count = c.execute("SELECT count(*) FROM tasks").fetchone()[0]
             if task_count == 0 and (abs_root / "AGENTS.md").exists():

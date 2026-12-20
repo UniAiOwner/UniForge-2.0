@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Callable, Generator
 
 from uniwatch.config import MONITORED_EXTENSIONS, IGNORED_DIRECTORIES, DEFAULT_DEBOUNCE_MS, MAX_SCAN_BYTES
-from uniwatch.inotify import NativeInotify
+from uniwatch.inotify import IN_CLOSE_WRITE, IN_CREATE, IN_ISDIR, IN_MOVED_TO, NativeInotify
 from uniwatch.parsers import validate_file_syntax
 from uniwatch.sentinel import (
     check_unibus_lease,
@@ -28,10 +28,26 @@ class FileWatchAuditResult:
         self.warnings = warnings
 
 
-def audit_file(path: Path, bus: Optional[Any] = None) -> FileWatchAuditResult:
+def audit_file(
+    path: Path,
+    bus: Optional[Any] = None,
+    root_dir: Optional[Path] = None,
+) -> FileWatchAuditResult:
     """Synchronous full-spectrum audit of a single file."""
     errors: List[str] = []
     warnings: List[str] = []
+
+    if path.is_symlink():
+        logger.debug("Skipping symlink: %s", path)
+        return FileWatchAuditResult(path, True, [], [])
+
+    if root_dir is not None:
+        try:
+            if not path.resolve().is_relative_to(root_dir.resolve()):
+                logger.warning("Skipping path escaping root_dir (%s): %s", root_dir, path)
+                return FileWatchAuditResult(path, True, [], [])
+        except OSError:
+            return FileWatchAuditResult(path, True, [], [])
 
     if not path.exists() or not path.is_file():
         return FileWatchAuditResult(path, False, [f"File not found: {path}"], [])
@@ -64,7 +80,7 @@ def audit_file(path: Path, bus: Optional[Any] = None) -> FileWatchAuditResult:
         errors.append(drift_warn)
 
     # 4. UniBus Lease Status Check
-    lease_ok, lease_warn = check_unibus_lease(path, bus=bus)
+    lease_ok, lease_warn = check_unibus_lease(path, bus=bus, root_dir=root_dir)
     if lease_warn:
         warnings.append(lease_warn)
 
@@ -100,9 +116,14 @@ class WatcherLoop:
         if not self.root_dir.exists():
             return snapshot
         for item in self.root_dir.rglob("*"):
-            if not item.is_file():
+            if item.is_symlink() or not item.is_file():
                 continue
-            rel_parts = item.relative_to(self.root_dir).parts[:-1]
+            try:
+                if not item.resolve().is_relative_to(self.root_dir):
+                    continue
+                rel_parts = item.relative_to(self.root_dir).parts[:-1]
+            except (OSError, ValueError):
+                continue
             if any(part in IGNORED_DIRECTORIES or part.startswith(".") for part in rel_parts):
                 continue
             if item.suffix.lower() not in MONITORED_EXTENSIONS:
@@ -113,13 +134,17 @@ class WatcherLoop:
                 continue
         return snapshot
 
-    def _iter_events(self) -> Generator[str, None, None]:
+    def _iter_events(self, timeout_seconds: float = 0.05) -> Generator[str, None, None]:
         if self.inotify.available:
-            for full_path, _ in self.inotify.read_events(timeout_seconds=0.05):
+            for full_path, mask in self.inotify.read_events(timeout_seconds=timeout_seconds):
+                if mask & IN_ISDIR:
+                    continue
+                if (mask & IN_CREATE) and not (mask & (IN_CLOSE_WRITE | IN_MOVED_TO)):
+                    continue
                 yield full_path
             return
 
-        time.sleep(0.1)
+        time.sleep(min(0.1, max(0.01, timeout_seconds)))
         current = self._snapshot_tree_mtimes()
         for path_str, mtime in current.items():
             prev = self._mtime_snapshot.get(path_str)
@@ -133,11 +158,27 @@ class WatcherLoop:
         max_age = max(5.0, (self.debounce_ms / 1000.0) * 10.0)
         self.last_seen_times = {
             k: v for k, v in self.last_seen_times.items()
-            if (now - v) < max_age and Path(k).exists()
+            if (now - v) < max_age
         }
+        if len(self.last_seen_times) > 5000:
+            # Evict oldest entries in O(n log n) only when >5000 distinct files burst within max_age
+            newest = sorted(self.last_seen_times.items(), key=lambda item: item[1], reverse=True)[:5000]
+            self.last_seen_times = dict(newest)
+
+    def _is_safe_target(self, path: Path) -> bool:
+        if path.is_symlink():
+            logger.debug("Skipping symlink event: %s", path)
+            return False
+        try:
+            return path.resolve().is_relative_to(self.root_dir)
+        except OSError:
+            return False
 
     def start(self, max_events: Optional[int] = None):
         """Starts monitoring (Linux inotify, or mtime polling fallback on Windows/macOS)."""
+        if not self.inotify.available and hasattr(self.inotify, "reopen"):
+            self.inotify.reopen()
+
         if self.inotify.available:
             self.inotify.add_watch_recursive(self.root_dir)
         else:
@@ -145,24 +186,44 @@ class WatcherLoop:
 
         self.is_running = True
         events_processed = 0
+        pending_events: Dict[str, float] = {}
 
         try:
             while self.is_running:
-                for full_path in self._iter_events():
+                now = time.monotonic()
+                poll_timeout = 0.05
+                if pending_events:
+                    debounce_s = max(0.0, self.debounce_ms / 1000.0)
+                    oldest = min(pending_events.values())
+                    remaining = max(0.0, debounce_s - (now - oldest))
+                    poll_timeout = min(0.05, max(0.005, remaining))
+
+                for full_path in self._iter_events(timeout_seconds=poll_timeout):
                     p = Path(full_path)
                     if p.suffix.lower() not in MONITORED_EXTENSIONS:
                         continue
-
-                    # Debounce
-                    now = time.time()
-                    last_time = self.last_seen_times.get(full_path, 0.0)
-                    if (now - last_time) * 1000.0 < self.debounce_ms:
+                    if not self._is_safe_target(p):
                         continue
-                    self.last_seen_times[full_path] = now
+                    # Trailing-edge coalescing debounce: record latest write timestamp
+                    pending_events[full_path] = time.monotonic()
+
+                now = time.monotonic()
+                ready_paths = [
+                    path_str for path_str, ts in pending_events.items()
+                    if (now - ts) * 1000.0 >= self.debounce_ms
+                ]
+
+                for path_str in ready_paths:
+                    pending_events.pop(path_str, None)
+                    p = Path(path_str)
+                    if not self._is_safe_target(p):
+                        continue
+
+                    self.last_seen_times[path_str] = now
                     self._prune_debounce_cache(now)
 
                     # Audit
-                    res = audit_file(p, bus=self.bus)
+                    res = audit_file(p, bus=self.bus, root_dir=self.root_dir)
                     self.total_scans += 1
                     events_processed += 1
 

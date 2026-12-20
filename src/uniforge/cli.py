@@ -341,7 +341,7 @@ def test_cmd(
             win_cache.mkdir(parents=True, exist_ok=True)
             win_tmp_root.mkdir(parents=True, exist_ok=True)
             cmd.extend(["-o", f"cache_dir={win_cache}", f"--basetemp={win_basetemp}"])
-        res = subprocess.run(cmd, cwd=str(pkg_dir))
+        res = subprocess.run(cmd, cwd=str(pkg_dir), timeout=300)
         if res.returncode != 0:
             all_passed = False
 
@@ -349,7 +349,7 @@ def test_cmd(
         root_tests = home_root / "tests"
         if root_tests.is_dir():
             console.print("\n[bold cyan]=== Testing uniforge root suite ===[/bold cyan]")
-            res = subprocess.run([python_bin, "-m", "pytest", str(root_tests)], cwd=str(home_root))
+            res = subprocess.run([python_bin, "-m", "pytest", str(root_tests)], cwd=str(home_root), timeout=300)
             if res.returncode != 0:
                 all_passed = False
 
@@ -732,6 +732,7 @@ def unireview_cmd(
             cwd=str(root),
             capture_output=True,
             text=True,
+            timeout=15,
             check=False,
         )
         changed_files: List[Path] = []
@@ -739,7 +740,12 @@ def unireview_cmd(
             if len(raw_line) < 4:
                 continue
             rel = raw_line[3:].strip().split(" -> ")[-1].strip('"')
-            cand = (root / rel).resolve()
+            raw_cand = root / rel
+            if raw_cand.is_symlink():
+                continue
+            cand = raw_cand.resolve()
+            if not cand.is_relative_to(root):
+                continue
             if cand.is_file() and cand.suffix.lower() in SUPPORTED_EXTENSIONS:
                 changed_files.append(cand)
         if not changed_files:

@@ -9,28 +9,89 @@ Connects filesystem mutations to:
 import logging
 import os
 import shutil
+import subprocess
+import time
+from pathlib import Path
+from typing import Any, List, Optional, Set, Tuple
 
 logger = logging.getLogger(__name__)
-import subprocess
-from pathlib import Path
-from typing import List, Any, Tuple, Optional
+
+_cached_bus: Optional[Any] = None
+_last_notify_time: float = 0.0
+_NOTIFY_COOLDOWN_SECONDS: float = 2.0
 
 
-def check_unibus_lease(file_path: Path, bus: Optional[Any] = None) -> Tuple[bool, Optional[str]]:
+def _get_unibus(bus: Optional[Any] = None) -> Any:
+    """Returns injected UniBus or lazily caches a singleton UniBus instance."""
+    global _cached_bus
+    if bus is not None:
+        return bus
+    if _cached_bus is None:
+        from unibus import UniBus
+
+        _cached_bus = UniBus()
+    return _cached_bus
+
+
+def _lease_match_candidates(file_path: Path, root_dir: Optional[Path] = None) -> Set[str]:
+    """Builds exact relative and absolute resource_id candidates without basename collisions."""
+    candidates: Set[str] = set()
+    try:
+        resolved = file_path.resolve()
+    except OSError:
+        resolved = file_path
+
+    for p_str in {str(resolved), resolved.as_posix()}:
+        candidates.add(p_str)
+        candidates.add(f"file:{p_str}")
+
+    if root_dir is not None:
+        try:
+            root_resolved = root_dir.resolve()
+            if resolved.is_relative_to(root_resolved):
+                rel = resolved.relative_to(root_resolved).as_posix()
+                candidates.add(rel)
+                candidates.add(f"file:{rel}")
+        except OSError:
+            pass
+
+    if not file_path.is_absolute():
+        raw_rel = file_path.as_posix()
+        while raw_rel.startswith("./"):
+            raw_rel = raw_rel[2:]
+        if raw_rel:
+            candidates.add(raw_rel)
+            candidates.add(f"file:{raw_rel}")
+
+    try:
+        cwd_resolved = Path.cwd().resolve()
+        if resolved.is_relative_to(cwd_resolved):
+            rel_cwd = resolved.relative_to(cwd_resolved).as_posix()
+            candidates.add(rel_cwd)
+            candidates.add(f"file:{rel_cwd}")
+    except OSError:
+        pass
+
+    return candidates
+
+
+def check_unibus_lease(
+    file_path: Path,
+    bus: Optional[Any] = None,
+    root_dir: Optional[Path] = None,
+) -> Tuple[bool, Optional[str]]:
     """Checks if the file is currently locked under an active lease in UniBus."""
     try:
-        if bus is None:
-            from unibus import UniBus
-            bus = UniBus()
-        leases = bus.list_leases(active_only=True)
-        res_key = f"file:{file_path.name}"
-        res_full = f"file:{file_path}"
+        target_bus = _get_unibus(bus)
+        leases = target_bus.list_leases(active_only=True)
+        candidates = _lease_match_candidates(file_path, root_dir=root_dir)
 
         for lease in leases:
-            if lease.resource_id in (res_key, res_full, str(file_path)):
+            if lease.resource_id in candidates:
                 return True, f"Active lease held by '{lease.owner_agent}' (expires {lease.expires_at[:19]})"
         return True, None
-    except Exception:
+    except Exception as exc:
+        logger.warning("UniBus lease check failed for %s: %s", file_path, exc)
         return True, None
 
 
@@ -70,12 +131,14 @@ def dispatch_reflex_alert(
     priority: str = "CRITICAL",
     bus: Optional[Any] = None,
 ) -> bool:
-    """Publishes reflex alert onto UniBus and dispatches desktop notification."""
+    """Publishes reflex alert onto UniBus and dispatches non-blocking desktop notification."""
+    global _last_notify_time
     published = False
     # 1. Publish to UniBus
     try:
-        from unibus import UniBus, EventPriority
-        target_bus = bus if bus is not None else UniBus()
+        from unibus import EventPriority
+
+        target_bus = _get_unibus(bus)
         p_enum = getattr(EventPriority, priority.upper(), EventPriority.CRITICAL)
         target_bus.publish_event(
             topic="watch.syntax_violation",
@@ -83,16 +146,24 @@ def dispatch_reflex_alert(
             priority=p_enum
         )
         published = True
-    except Exception:
+    except Exception as exc:
+        logger.warning("Failed to publish UniWatch alert to UniBus for %s: %s", file_path, exc)
         published = False
 
-    # 2. Desktop notification via notify-send
-    if shutil.which("notify-send") and os.environ.get("DISPLAY"):
+    # 2. Non-blocking, rate-limited desktop notification via notify-send
+    now = time.monotonic()
+    if (
+        (now - _last_notify_time) >= _NOTIFY_COOLDOWN_SECONDS
+        and shutil.which("notify-send")
+        and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    ):
+        _last_notify_time = now
         try:
-            subprocess.run(
+            subprocess.Popen(
                 ["notify-send", "-u", "critical", "UniWatch Alert", f"{file_path.name}: {error_message}"],
-                capture_output=True,
-                timeout=1
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
             )
         except (OSError, subprocess.SubprocessError) as exc:
             logger.debug("Desktop notify-send alert failed for %s: %s", file_path.name, exc)

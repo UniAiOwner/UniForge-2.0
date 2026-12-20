@@ -10,6 +10,8 @@ from typing import List, Optional, Tuple
 from rich.console import Console
 from rich.tree import Tree
 
+from uniforge.sqlite_utils import sqlite_connection
+
 console = Console()
 
 class TaskDefinition:
@@ -193,52 +195,56 @@ class SovereignRoadmapPlanner:
     def compile_plan_to_unigov(self, tasks: List[TaskDefinition]) -> Tuple[int, int]:
         """Compile synthesized tasks directly into .unigov/state.db with cycle detection."""
         self.gov_dir.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-
         from unigov.db import init_schema
-        init_schema(conn)
 
-        # Clear existing tasks
-        conn.execute("DELETE FROM task_dependencies")
-        conn.execute("DELETE FROM tasks")
+        with sqlite_connection(self.db_path, row_factory=sqlite3.Row) as conn:
+            init_schema(conn)
 
-        inserted_tasks = 0
-        inserted_deps = 0
+            # Clear existing tasks
+            conn.execute("DELETE FROM task_dependencies")
+            conn.execute("DELETE FROM tasks")
 
-        for t in tasks:
-            status = "READY" if (t.level == "TASK" and not t.depends_on) else "PENDING"
-            conn.execute("""
-                INSERT OR REPLACE INTO tasks (task_id, parent_id, level, layer, title, description, target_files_json, verify_cmd, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                t.task_id,
-                t.parent_id,
-                t.level,
-                t.layer,
-                t.title,
-                t.description,
-                json.dumps(t.target_files),
-                t.verify_cmd,
-                status
-            ))
-            inserted_tasks += 1
+            inserted_tasks = 0
+            inserted_deps = 0
 
-        for t in tasks:
-            for dep in t.depends_on:
-                conn.execute(
-                    "INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id) VALUES (?, ?)",
-                    (t.task_id, dep)
-                )
-                inserted_deps += 1
+            for t in tasks:
+                status = "READY" if (t.level == "TASK" and not t.depends_on) else "PENDING"
+                conn.execute("""
+                    INSERT OR REPLACE INTO tasks (task_id, parent_id, level, layer, title, description, target_files_json, verify_cmd, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    t.task_id,
+                    t.parent_id,
+                    t.level,
+                    t.layer,
+                    t.title,
+                    t.description,
+                    json.dumps(t.target_files),
+                    t.verify_cmd,
+                    status
+                ))
+                inserted_tasks += 1
 
-        conn.commit()
-        conn.close()
-        return inserted_tasks, inserted_deps
+            for t in tasks:
+                for dep in t.depends_on:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id) VALUES (?, ?)",
+                        (t.task_id, dep)
+                    )
+                    inserted_deps += 1
+
+            conn.commit()
+            return inserted_tasks, inserted_deps
 
     def export_markdown_plan(self, tasks: List[TaskDefinition], out_path: Path) -> None:
         """Export structured roadmap into a beautiful Markdown document."""
-        out_path.parent.mkdir(parents=True, exist_ok=True)
+        candidate = out_path if out_path.is_absolute() else (self.workspace_root / out_path)
+        if candidate.is_symlink():
+            raise ValueError(f"Refusing to write roadmap through symlink: {out_path}")
+        resolved_out = candidate.resolve()
+        if not resolved_out.is_relative_to(self.workspace_root):
+            raise ValueError(f"Path traversal blocked: {out_path} escapes {self.workspace_root}")
+        resolved_out.parent.mkdir(parents=True, exist_ok=True)
         
         md_lines = [
             "# 🌌 UniAI-OS v3.0.0: Sovereign Frontier Master Roadmap (2026–2030)",
@@ -290,8 +296,8 @@ class SovereignRoadmapPlanner:
                     ""
                 ])
 
-        out_path.write_text("\n".join(md_lines), encoding="utf-8")
-        console.print(f"[bold green]✓ Master roadmap markdown exported to {out_path}[/bold green]")
+        resolved_out.write_text("\n".join(md_lines), encoding="utf-8")
+        console.print(f"[bold green]✓ Master roadmap markdown exported to {resolved_out}[/bold green]")
 
     def render_terminal_tree(self, tasks: List[TaskDefinition]) -> None:
         """Render Rich Tree visualization of the roadmap in terminal."""

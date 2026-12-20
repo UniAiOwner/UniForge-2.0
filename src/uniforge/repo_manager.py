@@ -89,7 +89,7 @@ class GitHubRepoManager:
     def __init__(self, repo_root: Path):
         self.repo_root = Path(repo_root).resolve()
 
-    def _run_git(self, args: List[str], check: bool = False) -> subprocess.CompletedProcess:
+    def _run_git(self, args: List[str], check: bool = False, timeout: int = 30) -> subprocess.CompletedProcess:
         env = dict(os.environ)
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GCM_INTERACTIVE"] = "never"
@@ -98,6 +98,7 @@ class GitHubRepoManager:
             capture_output=True,
             text=True,
             env=env,
+            timeout=timeout,
             check=check,
         )
 

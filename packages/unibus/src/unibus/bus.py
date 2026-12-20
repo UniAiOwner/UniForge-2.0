@@ -10,8 +10,9 @@ Single source of truth for:
 """
 
 import json
+import logging
 import uuid
-from typing import List, Optional, Any, Dict, Tuple
+from typing import List, Optional, Any, Dict, Tuple, Iterator
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -36,7 +37,22 @@ from unibus.models import (
     AgentHeartbeatRecord,
     AgentStatus,
     get_current_utc_iso,
+    parse_utc_iso,
 )
+
+logger = logging.getLogger(__name__)
+
+_SQL_BATCH_SIZE = 500
+
+
+def _batched(items: List[str], batch_size: int = _SQL_BATCH_SIZE) -> Iterator[List[str]]:
+    for idx in range(0, len(items), batch_size):
+        yield items[idx : idx + batch_size]
+
+
+def _topic_to_like_pattern(topic: str) -> str:
+    escaped = topic.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return escaped.replace("*", "%")
 
 
 class UniBus:
@@ -227,10 +243,10 @@ class UniBus:
         resource_id: str,
         owner_agent: str,
         ttl_seconds: int = DEFAULT_LEASE_TTL_SECONDS,
-        metadata: Optional[Dict[str, Any]] = None
+        metadata: Optional[Dict[str, Any]] = None,
+        scope: str = "global",
     ) -> Tuple[bool, Optional[WorkLeaseRecord], str]:
         ttl_seconds = max(1, min(int(ttl_seconds), MAX_LEASE_TTL_SECONDS))
-        meta_json = json.dumps(metadata or {})
         now_dt = datetime.now(timezone.utc)
         now_iso = now_dt.isoformat()
         exp_dt = now_dt + timedelta(seconds=ttl_seconds)
@@ -242,13 +258,16 @@ class UniBus:
                 (resource_id,)
             ).fetchone()
 
+            preserved_meta_json: Optional[str] = None
             if existing:
                 cur_owner = existing["owner_agent"]
                 cur_exp_str = existing["expires_at"]
                 try:
-                    cur_exp_dt = datetime.fromisoformat(cur_exp_str)
+                    cur_exp_dt = parse_utc_iso(cur_exp_str)
                     is_active = now_dt <= cur_exp_dt
-                except Exception:
+                except (ValueError, TypeError) as exc:
+                    logger.warning("Invalid expires_at on lease %s: %s", resource_id, exc)
+                    cur_exp_dt = now_dt
                     is_active = False
 
                 if is_active and cur_owner != owner_agent:
@@ -256,18 +275,24 @@ class UniBus:
                     rec = WorkLeaseRecord(**dict(existing))
                     return False, rec, f"Resource locked by '{cur_owner}' for another {remaining:.1f}s"
 
+                if cur_owner == owner_agent and metadata is None:
+                    preserved_meta_json = existing["metadata_json"]
+
+            meta_json = preserved_meta_json if preserved_meta_json is not None else json.dumps(metadata or {})
+
             conn.execute(
                 """
-                INSERT INTO work_leases (resource_id, owner_agent, acquired_at, expires_at, ttl_seconds, metadata_json)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO work_leases (resource_id, owner_agent, acquired_at, expires_at, ttl_seconds, scope, metadata_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(resource_id) DO UPDATE SET
                     owner_agent = excluded.owner_agent,
                     acquired_at = excluded.acquired_at,
                     expires_at = excluded.expires_at,
                     ttl_seconds = excluded.ttl_seconds,
+                    scope = excluded.scope,
                     metadata_json = excluded.metadata_json
                 """,
-                (resource_id, owner_agent, now_iso, exp_iso, ttl_seconds, meta_json)
+                (resource_id, owner_agent, now_iso, exp_iso, ttl_seconds, scope, meta_json)
             )
 
         new_rec = WorkLeaseRecord(
@@ -276,15 +301,21 @@ class UniBus:
             acquired_at=now_iso,
             expires_at=exp_iso,
             ttl_seconds=ttl_seconds,
+            scope=scope,
             metadata_json=meta_json
         )
         return True, new_rec, "Lease acquired successfully"
 
-    def release_lease(self, resource_id: str, owner_agent: Optional[str] = None) -> bool:
+    def release_lease(
+        self,
+        resource_id: str,
+        owner_agent: Optional[str] = None,
+        force: bool = False,
+    ) -> bool:
         with self.db.transaction() as conn:
             query = "DELETE FROM work_leases WHERE resource_id = ?"
-            params = [resource_id]
-            if owner_agent:
+            params: List[Any] = [resource_id]
+            if not force and owner_agent is not None:
                 query += " AND owner_agent = ?"
                 params.append(owner_agent)
             cursor = conn.execute(query, params)
@@ -314,11 +345,10 @@ class UniBus:
                 return False, rec, f"Lease owned by '{existing['owner_agent']}'"
 
             try:
-                cur_exp_dt = datetime.fromisoformat(existing["expires_at"])
-                if cur_exp_dt.tzinfo is None:
-                    cur_exp_dt = cur_exp_dt.replace(tzinfo=timezone.utc)
+                cur_exp_dt = parse_utc_iso(existing["expires_at"])
                 is_active = now_dt <= cur_exp_dt
-            except Exception:
+            except (ValueError, TypeError) as exc:
+                logger.warning("Invalid expires_at on lease %s during renew: %s", resource_id, exc)
                 is_active = False
 
             if not is_active:
@@ -338,6 +368,7 @@ class UniBus:
                 acquired_at=rec.acquired_at,
                 expires_at=new_exp_iso,
                 ttl_seconds=ttl_seconds,
+                scope=rec.scope,
                 metadata_json=rec.metadata_json,
             )
             return True, updated, "Lease renewed successfully"
@@ -360,22 +391,24 @@ class UniBus:
             expired_ids = []
             for row in rows:
                 try:
-                    exp_dt = datetime.fromisoformat(row["expires_at"])
-                    if exp_dt.tzinfo is None:
-                        exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                    exp_dt = parse_utc_iso(row["expires_at"])
                     if now_dt > exp_dt:
                         expired_ids.append(row["resource_id"])
-                except Exception:
+                except (ValueError, TypeError) as exc:
+                    logger.warning("Invalid expires_at on lease %s during reap: %s", row["resource_id"], exc)
                     expired_ids.append(row["resource_id"])
 
             if not expired_ids:
                 return 0
-            placeholders = ",".join("?" for _ in expired_ids)
-            cursor = conn.execute(
-                f"DELETE FROM work_leases WHERE resource_id IN ({placeholders})",
-                expired_ids,
-            )
-            return cursor.rowcount
+            deleted = 0
+            for batch in _batched(expired_ids):
+                placeholders = ",".join("?" for _ in batch)
+                cursor = conn.execute(
+                    f"DELETE FROM work_leases WHERE resource_id IN ({placeholders})",
+                    batch,
+                )
+                deleted += cursor.rowcount
+            return deleted
 
     # ==========================================
     # 4. Priority Event Queue & Real-Time Broadcast
@@ -386,10 +419,12 @@ class UniBus:
         topic: str,
         payload: Dict[str, Any],
         priority: EventPriority = EventPriority.NORMAL,
-        event_id: Optional[str] = None
+        event_id: Optional[str] = None,
+        max_retries: int = 3,
     ) -> EventRecord:
         eid = event_id or f"evt_{uuid.uuid4().hex[:12]}"
         now_iso = get_current_utc_iso()
+        max_retries = max(1, int(max_retries))
         payload_json = json.dumps(payload)
         payload_bytes = len(payload_json.encode("utf-8"))
         if payload_bytes > MAX_EVENT_BYTES:
@@ -402,10 +437,10 @@ class UniBus:
             conn.execute(
                 """
                 INSERT INTO bus_events
-                (event_id, topic, priority, payload_json, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                (event_id, topic, priority, payload_json, status, max_retries, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (eid, topic, priority.value, payload_json, EventStatus.PENDING.value, now_iso)
+                (eid, topic, priority.value, payload_json, EventStatus.PENDING.value, max_retries, now_iso)
             )
 
         event_rec = EventRecord(
@@ -414,6 +449,7 @@ class UniBus:
             priority=priority,
             payload_json=payload_json,
             status=EventStatus.PENDING,
+            max_retries=max_retries,
             created_at=now_iso
         )
 
@@ -434,9 +470,8 @@ class UniBus:
 
         if topic:
             if "*" in topic:
-                pattern = topic.replace("*", "%")
-                query += " AND topic LIKE ?"
-                params.append(pattern)
+                query += " AND topic LIKE ? ESCAPE '\\'"
+                params.append(_topic_to_like_pattern(topic))
             else:
                 query += " AND topic = ?"
                 params.append(topic)
@@ -464,14 +499,15 @@ class UniBus:
             conn.close()
 
     def claim_event(self, event_id: str, agent_name: str) -> bool:
+        now_iso = get_current_utc_iso()
         with self.db.transaction() as conn:
             cursor = conn.execute(
                 """
                 UPDATE bus_events 
-                SET status = 'CLAIMED', claimed_by = ? 
+                SET status = 'CLAIMED', claimed_by = ?, claimed_at = ? 
                 WHERE event_id = ? AND status = 'PENDING'
                 """,
-                (agent_name, event_id)
+                (agent_name, now_iso, event_id)
             )
             return cursor.rowcount > 0
 
@@ -498,8 +534,8 @@ class UniBus:
         params: List[Any] = []
         if topic:
             if "*" in topic:
-                query += " AND topic LIKE ?"
-                params.append(topic.replace("*", "%"))
+                query += " AND topic LIKE ? ESCAPE '\\'"
+                params.append(_topic_to_like_pattern(topic))
             else:
                 query += " AND topic = ?"
                 params.append(topic)
@@ -514,6 +550,7 @@ class UniBus:
             END ASC, created_at ASC LIMIT 1
         """
 
+        now_iso = get_current_utc_iso()
         with self.db.transaction() as conn:
             row = conn.execute(query, params).fetchone()
             if not row:
@@ -522,10 +559,10 @@ class UniBus:
             cursor = conn.execute(
                 """
                 UPDATE bus_events
-                SET status = 'CLAIMED', claimed_by = ?
+                SET status = 'CLAIMED', claimed_by = ?, claimed_at = ?
                 WHERE event_id = ? AND status = 'PENDING'
                 """,
-                (agent_name, row["event_id"])
+                (agent_name, now_iso, row["event_id"])
             )
             if cursor.rowcount == 0:
                 return None
@@ -533,24 +570,101 @@ class UniBus:
             data = dict(row)
             data["status"] = EventStatus.CLAIMED
             data["claimed_by"] = agent_name
+            data["claimed_at"] = now_iso
             return EventRecord(**data)
 
     def nack_event(self, event_id: str, agent_name: Optional[str] = None) -> bool:
-        """Release a claimed event back to PENDING for retry/crash recovery."""
+        """Release a claimed event back to PENDING, or DEAD_LETTER if max_retries exceeded."""
         with self.db.transaction() as conn:
-            query = "UPDATE bus_events SET status = 'PENDING', claimed_by = NULL WHERE event_id = ? AND status = 'CLAIMED'"
-            params: List[Any] = [event_id]
-            if agent_name:
-                query += " AND claimed_by = ?"
-                params.append(agent_name)
-            cursor = conn.execute(query, params)
-            return cursor.rowcount > 0
+            row = conn.execute(
+                "SELECT status, claimed_by, nack_count, max_retries FROM bus_events WHERE event_id = ?",
+                (event_id,),
+            ).fetchone()
+            if not row or row["status"] != EventStatus.CLAIMED.value:
+                return False
+            if agent_name is not None and row["claimed_by"] != agent_name:
+                return False
 
-    def expire_old_events(self, ttl_seconds: int = 3600) -> int:
-        """Mark PENDING events older than ttl_seconds as EXPIRED."""
+            new_nack = (row["nack_count"] or 0) + 1
+            max_retries = row["max_retries"] if row["max_retries"] is not None else 3
+            if new_nack >= max_retries:
+                conn.execute(
+                    """
+                    UPDATE bus_events
+                    SET status = 'DEAD_LETTER', claimed_by = NULL, claimed_at = NULL, nack_count = ?
+                    WHERE event_id = ? AND status = 'CLAIMED'
+                    """,
+                    (new_nack, event_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE bus_events
+                    SET status = 'PENDING', claimed_by = NULL, claimed_at = NULL, nack_count = ?
+                    WHERE event_id = ? AND status = 'CLAIMED'
+                    """,
+                    (new_nack, event_id),
+                )
+            return True
+
+    def reap_stale_claimed_events(self, claim_timeout_seconds: int = 300) -> int:
+        """Recover CLAIMED events stuck beyond claim_timeout_seconds back to PENDING or DEAD_LETTER."""
+        claim_timeout_seconds = max(0, int(claim_timeout_seconds))
+        cutoff_dt = datetime.now(timezone.utc) - timedelta(seconds=claim_timeout_seconds)
+
+        with self.db.transaction() as conn:
+            rows = conn.execute(
+                "SELECT event_id, claimed_at, created_at, nack_count, max_retries FROM bus_events WHERE status = 'CLAIMED'"
+            ).fetchall()
+            requeue_ids: List[Tuple[int, str]] = []
+            dead_letter_ids: List[Tuple[int, str]] = []
+
+            for row in rows:
+                ts_str = row["claimed_at"] or row["created_at"]
+                is_stale = False
+                try:
+                    ts_dt = parse_utc_iso(ts_str)
+                    if ts_dt <= cutoff_dt:
+                        is_stale = True
+                except (ValueError, TypeError) as exc:
+                    logger.warning("Invalid claimed_at/created_at on event %s: %s", row["event_id"], exc)
+                    is_stale = True
+
+                if not is_stale:
+                    continue
+
+                new_nack = (row["nack_count"] or 0) + 1
+                max_retries = row["max_retries"] if row["max_retries"] is not None else 3
+                if new_nack >= max_retries:
+                    dead_letter_ids.append((new_nack, row["event_id"]))
+                else:
+                    requeue_ids.append((new_nack, row["event_id"]))
+
+            recovered = 0
+            if requeue_ids:
+                conn.executemany(
+                    "UPDATE bus_events SET status = 'PENDING', claimed_by = NULL, claimed_at = NULL, nack_count = ? WHERE event_id = ? AND status = 'CLAIMED'",
+                    requeue_ids,
+                )
+                recovered += len(requeue_ids)
+            if dead_letter_ids:
+                conn.executemany(
+                    "UPDATE bus_events SET status = 'DEAD_LETTER', claimed_by = NULL, claimed_at = NULL, nack_count = ? WHERE event_id = ? AND status = 'CLAIMED'",
+                    dead_letter_ids,
+                )
+                recovered += len(dead_letter_ids)
+            return recovered
+
+    def expire_old_events(
+        self,
+        ttl_seconds: int = 3600,
+        claim_timeout_seconds: Optional[int] = None,
+    ) -> int:
+        """Mark PENDING events older than ttl_seconds as EXPIRED, and optionally recover stale CLAIMED events."""
         ttl_seconds = max(0, int(ttl_seconds))
         cutoff_dt = datetime.now(timezone.utc) - timedelta(seconds=ttl_seconds)
 
+        updated = 0
         with self.db.transaction() as conn:
             rows = conn.execute(
                 "SELECT event_id, created_at FROM bus_events WHERE status = 'PENDING'"
@@ -558,22 +672,25 @@ class UniBus:
             expired_ids = []
             for row in rows:
                 try:
-                    created_dt = datetime.fromisoformat(row["created_at"])
-                    if created_dt.tzinfo is None:
-                        created_dt = created_dt.replace(tzinfo=timezone.utc)
+                    created_dt = parse_utc_iso(row["created_at"])
                     if created_dt <= cutoff_dt:
                         expired_ids.append(row["event_id"])
-                except Exception:
+                except (ValueError, TypeError) as exc:
+                    logger.warning("Invalid created_at on event %s during expire: %s", row["event_id"], exc)
                     expired_ids.append(row["event_id"])
 
-            if not expired_ids:
-                return 0
-            placeholders = ",".join("?" for _ in expired_ids)
-            cursor = conn.execute(
-                f"UPDATE bus_events SET status = 'EXPIRED' WHERE event_id IN ({placeholders})",
-                expired_ids,
-            )
-            return cursor.rowcount
+            for batch in _batched(expired_ids):
+                placeholders = ",".join("?" for _ in batch)
+                cursor = conn.execute(
+                    f"UPDATE bus_events SET status = 'EXPIRED' WHERE event_id IN ({placeholders})",
+                    batch,
+                )
+                updated += cursor.rowcount
+
+        if claim_timeout_seconds is not None:
+            updated += self.reap_stale_claimed_events(claim_timeout_seconds=claim_timeout_seconds)
+
+        return updated
 
     def purge_resolved_events(self, older_than_seconds: int = 86400) -> int:
         """Delete RESOLVED and EXPIRED events older than older_than_seconds."""
@@ -588,22 +705,24 @@ class UniBus:
             for row in rows:
                 ts_str = row["resolved_at"] or row["created_at"]
                 try:
-                    ts_dt = datetime.fromisoformat(ts_str)
-                    if ts_dt.tzinfo is None:
-                        ts_dt = ts_dt.replace(tzinfo=timezone.utc)
+                    ts_dt = parse_utc_iso(ts_str)
                     if ts_dt <= cutoff_dt:
                         purge_ids.append(row["event_id"])
-                except Exception:
+                except (ValueError, TypeError) as exc:
+                    logger.warning("Invalid timestamp on event %s during purge: %s", row["event_id"], exc)
                     purge_ids.append(row["event_id"])
 
             if not purge_ids:
                 return 0
-            placeholders = ",".join("?" for _ in purge_ids)
-            cursor = conn.execute(
-                f"DELETE FROM bus_events WHERE event_id IN ({placeholders})",
-                purge_ids,
-            )
-            return cursor.rowcount
+            deleted = 0
+            for batch in _batched(purge_ids):
+                placeholders = ",".join("?" for _ in batch)
+                cursor = conn.execute(
+                    f"DELETE FROM bus_events WHERE event_id IN ({placeholders})",
+                    batch,
+                )
+                deleted += cursor.rowcount
+            return deleted
 
     # ==========================================
     # 5. Agent Heartbeats & Telemetry
@@ -679,7 +798,8 @@ class UniBus:
                 conn = self.db.get_connection()
                 conn.execute("SELECT 1")
                 db_writable = True
-            except Exception:
+            except Exception as exc:
+                logger.warning("UniBus DB health check failed for %s: %s", self.db_path, exc)
                 db_writable = False
             finally:
                 if conn is not None:
@@ -688,6 +808,7 @@ class UniBus:
         uds_alive = is_uds_server_alive(self.socket_path)
         active_leases = len(self.list_leases(active_only=True))
         stale_reaped = self.reap_expired_leases()
+        stale_claimed_reaped = self.reap_stale_claimed_events()
         constraints_count = len(self.list_constraints())
         decisions_count = len(self.list_decisions())
         pending_events = len(self.poll_events(limit=100))
@@ -703,6 +824,7 @@ class UniBus:
             "decisions_count": decisions_count,
             "active_leases": active_leases,
             "expired_leases_reaped": stale_reaped,
+            "stale_claimed_events_reaped": stale_claimed_reaped,
             "pending_events_count": pending_events,
         }
 

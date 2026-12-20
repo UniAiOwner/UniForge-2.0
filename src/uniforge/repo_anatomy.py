@@ -61,6 +61,7 @@ def resolve_or_clone_repo(repo_source: str, clone_base_dir: Optional[Path] = Non
             ["git", *INERT_GIT_FLAGS, "-C", str(target_dir), "pull", "--ff-only"],
             capture_output=True,
             text=True,
+            timeout=60,
         )
         if proc.returncode != 0:
             # Keep existing local clone if offline or non-ff, but surface cleanly
@@ -74,6 +75,7 @@ def resolve_or_clone_repo(repo_source: str, clone_base_dir: Optional[Path] = Non
         ["git", *INERT_GIT_FLAGS, "clone", "--depth", "1", repo_source, str(target_dir)],
         capture_output=True,
         text=True,
+        timeout=120,
     )
     if proc.returncode != 0:
         raise RuntimeError(f"Failed to clone '{repo_source}': {proc.stderr.strip() or proc.stdout.strip()}")

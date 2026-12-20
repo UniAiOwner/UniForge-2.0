@@ -16,10 +16,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from uniforge.sqlite_utils import sqlite_connection
 
 _SECRET_PATTERNS = [
     re.compile(r"\bAI" + r"za[0-9A-Za-z\-_]{35}\b"),
@@ -198,14 +199,10 @@ class EvidenceIntelligenceEngine:
         if not state_db.is_file():
             return {"status": "SKIPPED", "reason": "No .unigov/state.db"}
 
-        ro_uri = f"file:{state_db}?mode=ro"
-        conn = sqlite3.connect(ro_uri, uri=True)
-        try:
+        with sqlite_connection(state_db, readonly=True) as conn:
             rows = conn.execute(
                 "SELECT task_id, level, title, status, verify_cmd, failure_reason FROM tasks ORDER BY task_id"
             ).fetchall()
-        finally:
-            conn.close()
 
         ingested = 0
         for tid, level, title, status, verify_cmd, failure_reason in rows:

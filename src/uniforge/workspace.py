@@ -15,6 +15,7 @@ console = Console()
 logger = logging.getLogger(__name__)
 
 from unigov.db import init_workspace_folders, get_db, resolve_gov_dir
+from uniforge.sqlite_utils import connect_sqlite
 
 
 def init_workspace(
@@ -119,8 +120,7 @@ def get_workspace_status(project_path: Path) -> Dict[str, Any]:
             "message": f"Workspace not initialized at {abs_path}. Run 'uniforge init' first.",
         }
     
-    conn = sqlite3.connect(db_file)
-    conn.row_factory = sqlite3.Row
+    conn = connect_sqlite(db_file, row_factory=sqlite3.Row)
     try:
         vision_row = conn.execute("SELECT project_name, core_objective, hard_constraints_json FROM project_vision WHERE id = 1").fetchone()
         if not vision_row:

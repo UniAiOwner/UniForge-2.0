@@ -60,6 +60,9 @@ CREATE TABLE IF NOT EXISTS bus_events (
     payload_json TEXT NOT NULL DEFAULT '{}',
     status TEXT NOT NULL DEFAULT 'PENDING',
     claimed_by TEXT,
+    claimed_at TEXT,
+    nack_count INTEGER NOT NULL DEFAULT 0,
+    max_retries INTEGER NOT NULL DEFAULT 3,
     created_at TEXT NOT NULL,
     resolved_at TEXT
 );
@@ -121,6 +124,14 @@ class DatabaseManager:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(work_leases)").fetchall()}
             if "scope" not in cols:
                 conn.execute("ALTER TABLE work_leases ADD COLUMN scope TEXT NOT NULL DEFAULT 'global';")
+
+            event_cols = {r[1] for r in conn.execute("PRAGMA table_info(bus_events)").fetchall()}
+            if "claimed_at" not in event_cols:
+                conn.execute("ALTER TABLE bus_events ADD COLUMN claimed_at TEXT;")
+            if "nack_count" not in event_cols:
+                conn.execute("ALTER TABLE bus_events ADD COLUMN nack_count INTEGER NOT NULL DEFAULT 0;")
+            if "max_retries" not in event_cols:
+                conn.execute("ALTER TABLE bus_events ADD COLUMN max_retries INTEGER NOT NULL DEFAULT 3;")
             conn.commit()
         finally:
             conn.close()

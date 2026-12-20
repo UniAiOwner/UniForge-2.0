@@ -6,6 +6,7 @@ import os
 import ast
 import json
 import hashlib
+import logging
 from pathlib import Path
 from typing import Dict, List, Any, Tuple
 from collections import defaultdict
@@ -14,6 +15,7 @@ from rich.table import Table
 from rich.panel import Panel
 
 console = Console()
+logger = logging.getLogger(__name__)
 
 IGNORED_DIRS = {
     ".git", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache",
@@ -90,7 +92,8 @@ class MultiRepoSynthesizer:
                 meta.ast_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
                 self._calculate_quality(meta)
 
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to analyze file %s: %s", meta.full_path, exc)
             meta.quality_score = 0.0
 
     def _record_ast_node(self, node: ast.AST, meta: CodeFileMetadata, norm_tokens: List[str]) -> tuple[int, int]:

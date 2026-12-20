@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -11,6 +12,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Callable, List, Optional
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
+_ANDROID_PACKAGE_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$")
 
 
 class ToolchainInfo(BaseModel):
@@ -167,7 +171,8 @@ class AndroidEngine:
                 proc = subprocess.run([str(java_bin), "-version"], capture_output=True, text=True, timeout=5)
                 first_line = (proc.stderr or proc.stdout).splitlines()[0] if (proc.stderr or proc.stdout) else ""
                 java_ver = first_line.strip()
-            except Exception:
+            except Exception as exc:
+                logger.warning("Failed to detect Java version via %s: %s", java_bin, exc)
                 java_ver = java_home.name
 
         android_home = self._find_android_home()
@@ -412,6 +417,12 @@ class AndroidEngine:
     def adb_qa(
         self, apk_path: Path, package_name: str, screenshot_out: Optional[Path] = None
     ) -> AdbQaReport:
+        if not _ANDROID_PACKAGE_RE.fullmatch(package_name or ""):
+            return AdbQaReport(
+                apk_path=str(apk_path),
+                passed=False,
+                message=f"Invalid Android package name: {package_name!r}",
+            )
         tc = self.detect_toolchain()
         if not tc.adb_path:
             return AdbQaReport(apk_path=str(apk_path), message="adb binary not found in ANDROID_HOME/platform-tools")

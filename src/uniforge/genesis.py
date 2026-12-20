@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from uniforge.sqlite_utils import sqlite_connection
 
 from pydantic import BaseModel, Field
 from rich.console import Console
@@ -553,8 +554,7 @@ class VisionGenesisArchitect:
         db_path = gov_dir / "state.db"
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
-        conn = sqlite3.connect(str(db_path))
-        try:
+        with sqlite_connection(db_path) as conn:
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS project_meta (
@@ -616,12 +616,16 @@ class VisionGenesisArchitect:
                     count += 1
             conn.commit()
             return count
-        finally:
-            conn.close()
 
     @staticmethod
     def _write_if_allowed(target_dir: Path, rel_path: str, content: str, force: bool, created: List[str]) -> None:
-        dest = target_dir / rel_path
+        base_dir = target_dir.resolve()
+        dest_unres = base_dir / rel_path
+        if dest_unres.is_symlink():
+            raise ValueError(f"Refusing to write through symlink: {rel_path}")
+        dest = dest_unres.resolve()
+        if not dest.is_relative_to(base_dir):
+            raise ValueError(f"Path traversal blocked: {rel_path} escapes {base_dir}")
         if dest.exists() and not force:
             return
         dest.parent.mkdir(parents=True, exist_ok=True)

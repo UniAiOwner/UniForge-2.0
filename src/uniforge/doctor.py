@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Tuple
 from rich.console import Console
 from rich.table import Table
 
+from uniforge.sqlite_utils import sqlite_connection
+
 console = Console()
 logger = logging.getLogger(__name__)
 
@@ -306,7 +308,7 @@ def check_runtime_data_governance(home_dir: Path | None = None) -> Dict[str, Any
             continue
         checked_dbs += 1
         try:
-            with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0) as conn:
+            with sqlite_connection(db_path, readonly=True, timeout=2.0) as conn:
                 res = conn.execute("PRAGMA quick_check(1)").fetchone()
                 if not res or res[0] != "ok":
                     issues.append(f"{db_path.name}: quick_check failed ({res})")
@@ -372,7 +374,7 @@ def check_vision_north_star(suite_root: Path | None = None) -> Dict[str, Any]:
     beacon_status = "MISSING"
     if db_path.is_file():
         try:
-            with sqlite3.connect(db_path) as conn:
+            with sqlite_connection(db_path) as conn:
                 row = conn.execute(
                     "SELECT status FROM cognitive_beacons WHERE beacon_id='UNIFORGE_NORTH_STAR'"
                 ).fetchone()

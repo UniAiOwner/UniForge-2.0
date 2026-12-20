@@ -122,12 +122,12 @@ class LiveUniExecPort:
                 )
 
         script_file = Path(request.script_path)
-        if not script_file.is_file():
+        if script_file.is_symlink() or not script_file.is_file():
             return ExecutionResponseContract(
                 executed=False,
                 exit_code=1,
-                error_code="SCRIPT_NOT_FOUND",
-                error_message=f"Script not found: {script_file}",
+                error_code="INVALID_SCRIPT_PATH" if script_file.is_symlink() else "SCRIPT_NOT_FOUND",
+                error_message=f"Rejected symlink or non-file script path: {script_file}",
             )
 
         engine = UniExecEngine(backend=backend)

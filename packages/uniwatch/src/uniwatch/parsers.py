@@ -227,8 +227,20 @@ def validate_delimiter_balance(source: str, filename: str = "code.kt") -> Tuple[
                 i += 2
                 continue
 
-        # Start of character literal?
+        # Start of character literal or Rust lifetime ('a, 'static, '_, 'label)?
         if char == '\'':
+            if i + 1 < n and source[i + 1] == '\\':
+                in_single_quote_char = True
+                i += 1
+                continue
+            if i + 2 < n and source[i + 2] == '\'' and source[i + 1] != '\n':
+                i += 3
+                continue
+            if filename.lower().endswith(".rs") and i + 1 < n and (source[i + 1].isalpha() or source[i + 1] == '_'):
+                i += 1
+                while i < n and (source[i].isalnum() or source[i] == '_'):
+                    i += 1
+                continue
             in_single_quote_char = True
             i += 1
             continue

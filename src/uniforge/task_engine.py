@@ -18,6 +18,7 @@ from typing import Callable, List, Optional
 from pydantic import BaseModel, Field
 
 from uniforge.spec_architect import FileGraphBlueprint, SpecArchitect
+from uniforge.sqlite_utils import connect_sqlite
 
 logger = logging.getLogger(__name__)
 
@@ -65,42 +66,45 @@ class TaskEngine:
 
     def _connect(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path))
-        conn.row_factory = sqlite3.Row
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS tasks (
-                task_id TEXT PRIMARY KEY,
-                parent_id TEXT,
-                level TEXT NOT NULL,
-                title TEXT NOT NULL,
-                description TEXT NOT NULL,
-                target_files_json TEXT,
-                verify_cmd TEXT,
-                status TEXT NOT NULL DEFAULT 'PENDING',
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                completed_at DATETIME
-            );
-            CREATE TABLE IF NOT EXISTS task_dependencies (
-                task_id TEXT NOT NULL,
-                depends_on_task_id TEXT NOT NULL,
-                PRIMARY KEY (task_id, depends_on_task_id)
-            );
-            """
-        )
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)").fetchall()}
-        if "retry_count" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0")
-        if "last_error" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN last_error TEXT")
-        if "assigned_agent" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN assigned_agent TEXT")
-        if "layer" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN layer TEXT NOT NULL DEFAULT 'GENERAL'")
-        if "is_baseline" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN is_baseline INTEGER NOT NULL DEFAULT 0")
-        if "started_at" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN started_at DATETIME")
+        conn = connect_sqlite(self.db_path, row_factory=sqlite3.Row)
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS tasks (
+                    task_id TEXT PRIMARY KEY,
+                    parent_id TEXT,
+                    level TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    target_files_json TEXT,
+                    verify_cmd TEXT,
+                    status TEXT NOT NULL DEFAULT 'PENDING',
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    completed_at DATETIME
+                );
+                CREATE TABLE IF NOT EXISTS task_dependencies (
+                    task_id TEXT NOT NULL,
+                    depends_on_task_id TEXT NOT NULL,
+                    PRIMARY KEY (task_id, depends_on_task_id)
+                );
+                """
+            )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)").fetchall()}
+            if "retry_count" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0")
+            if "last_error" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN last_error TEXT")
+            if "assigned_agent" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN assigned_agent TEXT")
+            if "layer" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN layer TEXT NOT NULL DEFAULT 'GENERAL'")
+            if "is_baseline" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN is_baseline INTEGER NOT NULL DEFAULT 0")
+            if "started_at" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN started_at DATETIME")
+        except Exception:
+            conn.close()
+            raise
         return conn
 
     @staticmethod
@@ -335,7 +339,10 @@ class TaskEngine:
         try:
             from unibus.bus import UniBus
             bus = UniBus()
-        except Exception:
+        except ModuleNotFoundError:
+            bus = None
+        except Exception as exc:
+            logger.warning("Failed to initialize UniBus lease client: %s", exc)
             bus = None
 
         conn = self._connect()
@@ -596,6 +603,7 @@ class TaskEngine:
                         cwd=str(self.repo_root),
                         capture_output=True,
                         text=True,
+                        timeout=15,
                         check=False,
                     )
                     if chk.returncode == 0:
@@ -622,6 +630,7 @@ class TaskEngine:
                                 ["git", "checkout", "--", *tracked_targets],
                                 cwd=str(self.repo_root),
                                 capture_output=True,
+                                timeout=30,
                                 check=False,
                             )
                     self.fail_task(item.task_id, reason=err_reason)
