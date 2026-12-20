@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 from unibus import MeshEnvelope, UniBus
 from uniforge.mesh.dispatcher import MeshContext, MeshDispatcher, make_idempotency_key
+from uniforge.sqlite_utils import sqlite_connection
 
 logger = logging.getLogger(__name__)
 
@@ -307,6 +309,42 @@ class UniGovMeshAdapter:
         "mesh.proposal.converged",
     )
 
+    def _persist_task_if_db_exists(self, project_root: Path, task_record: dict) -> bool:
+        state_db = project_root / ".unigov" / "state.db"
+        if not state_db.is_file():
+            return False
+        try:
+            with sqlite_connection(state_db) as conn:
+                has_tasks = conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'"
+                ).fetchone()
+                if has_tasks is None:
+                    return False
+                target_files = list(
+                    task_record["payload"].get("scope", [task_record["payload"].get("file_path", "")])
+                )
+                target_files = [str(p) for p in target_files if p]
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO tasks (
+                        task_id, parent_id, level, title, description,
+                        target_files_json, verify_cmd, status
+                    )
+                    VALUES (?, NULL, 'TASK', ?, ?, ?, '', 'READY')
+                    """,
+                    (
+                        task_record["task_id"],
+                        f"[{task_record['source_pillar']}] {task_record['topic']}",
+                        task_record["intent_why"],
+                        json.dumps(target_files),
+                    ),
+                )
+                conn.commit()
+                return True
+        except Exception as exc:
+            logger.warning("Failed to persist mesh task %s into %s: %s", task_record["task_id"], state_db, exc)
+            return False
+
     def on_mesh_event(
         self,
         envelope: MeshEnvelope,
@@ -322,13 +360,15 @@ class UniGovMeshAdapter:
             "trace_id": envelope.trace_id,
             "status": "READY",
         }
+        persisted = self._persist_task_if_db_exists(ctx.project_root, task_record)
+        task_record["persisted_to_state_db"] = persisted
         ctx.proposed_tasks.append(task_record)
         bus.upsert_blackboard(
             mission_id=ctx.mission_id,
             pillar=self.pillar_name,
             status="DONE",
             intent_why=f"Governed task queued from {envelope.source_pillar}",
-            hypothesis=f"Queued {task_record['task_id']} ({envelope.topic})",
+            hypothesis=f"Queued {task_record['task_id']} ({envelope.topic}, persisted={persisted})",
             affected_paths=list(envelope.payload.get("scope", [envelope.payload.get("file_path", "")])),
             trace_id=envelope.trace_id,
         )

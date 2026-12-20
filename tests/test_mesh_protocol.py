@@ -108,3 +108,44 @@ def test_mesh_loop_breaker_stops_infinite_ping_pong(tmp_path: Path) -> None:
     res = dispatcher.run_until_quiescent(max_rounds=10)
     assert res["dropped_loops"] >= 1
     assert res["processed"] == 3  # hop 0, hop 1, hop 2; hop 3 dropped by loop guard
+
+
+def test_task_engine_and_cli_mesh_wiring_persists_to_state_db(tmp_path: Path) -> None:
+    import json
+    from typer.testing import CliRunner
+    from uniforge.cli import app
+    from uniforge.task_engine import TaskEngine
+
+    ui_file = tmp_path / "CheckoutScreen.kt"
+    ui_file.write_text("@Suppress(\"Unused\")\nfun PayButton() {}\n", encoding="utf-8")
+
+    engine = TaskEngine(tmp_path)
+    conn = engine._connect()
+    try:
+        conn.execute(
+            """
+            INSERT INTO tasks (task_id, parent_id, level, title, description, target_files_json, verify_cmd, status)
+            VALUES ('T-UI-1', NULL, 'TASK', 'Edit checkout', 'Update PayButton', ?, '', 'READY')
+            """,
+            (json.dumps(["CheckoutScreen.kt"]),),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert engine.complete_task("T-UI-1") is True
+    board = engine.get_board()
+    mesh_tasks = [t for t in board.next_ready_tasks if t.task_id.startswith("MESH-")]
+    assert len(mesh_tasks) >= 1
+
+    res = CliRunner().invoke(
+        app,
+        ["mesh", "--project", str(tmp_path), "--file", "CheckoutScreen.kt", "--mission", "cli-check", "--json"],
+    )
+    assert res.exit_code == 0, res.output
+    data = json.loads(res.stdout)
+    assert data["summary"]["failed"] == 0
+    assert data["summary"]["processed"] >= 3
+    assert len(data["proposed_tasks"]) >= 1
+    assert any(p["persisted_to_state_db"] is True for p in data["proposed_tasks"])
+    assert len(data["blackboard"]) >= 3

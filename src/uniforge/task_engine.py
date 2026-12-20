@@ -264,8 +264,20 @@ class TaskEngine:
             conn.close()
 
     def complete_task(self, task_id: str) -> bool:
+        target_files: List[str] = []
         conn = self._connect()
         try:
+            row = conn.execute(
+                "SELECT target_files_json FROM tasks WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
+            if row and row["target_files_json"]:
+                try:
+                    parsed = json.loads(row["target_files_json"])
+                    if isinstance(parsed, list):
+                        target_files = [str(p) for p in parsed if p]
+                except json.JSONDecodeError:
+                    target_files = []
             now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             cur = conn.execute(
                 "UPDATE tasks SET status = 'COMPLETED', completed_at = ? WHERE task_id = ?",
@@ -282,6 +294,31 @@ class TaskEngine:
                 UniBus().release_lease(self._lease_key(task_id))
             except (ImportError, OSError, RuntimeError) as exc:
                 logger.warning("Failed to release UniBus lease for %s: %s", task_id, exc)
+            if target_files:
+                try:
+                    from unibus import UniBus
+                    from uniforge.mesh import UniWatchMeshAdapter, build_default_mesh
+
+                    mesh_bus = UniBus(
+                        db_path=self.repo_root / ".unigov" / "unibus.db",
+                        socket_path=self.repo_root / ".unigov" / "unibus.sock",
+                    )
+                    dispatcher, _ = build_default_mesh(
+                        self.repo_root,
+                        bus=mesh_bus,
+                        mission_id=f"task-{task_id}",
+                    )
+                    for tf in target_files:
+                        dispatcher.emit(
+                            UniWatchMeshAdapter.build_file_changed_envelope(
+                                trace_id=f"task-{task_id}",
+                                file_path=tf,
+                                intent_why=f"Task {task_id} completed",
+                            )
+                        )
+                    dispatcher.run_until_quiescent(max_rounds=6)
+                except Exception as exc:
+                    logger.warning("Reactive mesh dispatch skipped for %s: %s", task_id, exc)
         return updated
 
     def implement_next_wave(self, graph: FileGraphBlueprint, scaffold_missing: bool = True) -> dict:

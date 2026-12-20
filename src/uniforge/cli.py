@@ -1149,5 +1149,56 @@ def acf_status_cmd(
     console.print_json(data=list_uniacf_objectives(project))
 
 
+@app.command(name="mesh")
+def mesh_cmd(
+    project: Path = typer.Option(Path("."), "--project", "-p", help="Project root directory"),
+    file_path: Optional[str] = typer.Option(None, "--file", "-f", help="Changed relative file path to propagate through reactive mesh"),
+    mission: str = typer.Option("cli-mesh", "--mission", "-m", help="Mesh mission identifier"),
+    json_out: bool = typer.Option(False, "--json", help="Emit JSON output"),
+) -> None:
+    """Run 2-way/multi-way UMP-01 reactive pillar mesh and inspect live blackboard state."""
+    import uuid
+    from unibus import UniBus
+    from uniforge.mesh import UniWatchMeshAdapter, build_default_mesh
+
+    root = project.resolve()
+    bus = UniBus(
+        db_path=root / ".unigov" / "unibus.db",
+        socket_path=root / ".unigov" / "unibus.sock",
+    )
+    dispatcher, ctx = build_default_mesh(root, bus=bus, mission_id=mission)
+    emit_res = None
+    if file_path:
+        trace_id = f"cli-{uuid.uuid4().hex[:10]}"
+        emit_res = dispatcher.emit(
+            UniWatchMeshAdapter.build_file_changed_envelope(
+                trace_id=trace_id,
+                file_path=file_path,
+                intent_why="Triggered via `uniforge mesh --file`",
+            )
+        )
+    summary = dispatcher.run_until_quiescent(max_rounds=8)
+    board = [b.model_dump() for b in bus.read_blackboard(mission_id=mission)]
+    payload = {
+        "project_root": str(root),
+        "mission_id": mission,
+        "emit": emit_res,
+        "summary": summary,
+        "proposed_tasks": ctx.proposed_tasks,
+        "blackboard": board,
+    }
+    if json_out:
+        console.print_json(data=payload)
+    else:
+        console.print(
+            f"[bold cyan]UniForge Mesh ({mission}):[/bold cyan] "
+            f"processed={summary['processed']}, emitted={summary['emitted']}, "
+            f"dropped_loops={summary['dropped_loops']}, proposed_tasks={len(ctx.proposed_tasks)}, "
+            f"blackboard_entries={len(board)}"
+        )
+        for entry in board:
+            console.print(f"  [{entry['pillar']}] {entry['status']}: {entry['intent_why']} -> {entry['hypothesis']}")
+
+
 if __name__ == "__main__":
     app()
