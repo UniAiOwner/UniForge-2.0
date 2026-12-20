@@ -1226,5 +1226,14 @@ def mesh_cmd(
             console.print(f"  [{entry['pillar']}] {entry['status']}: {entry['intent_why']} -> {entry['hypothesis']}")
 
 
+def _register_evolve_subapp() -> None:
+    from uniforge.cli_subapps.evolve import evolve_app
+
+    app.add_typer(evolve_app, name="evolve")
+
+
+_register_evolve_subapp()
+
+
 if __name__ == "__main__":
     app()

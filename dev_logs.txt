@@ -2016,3 +2016,24 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-20 — UniForge Rattle-Grade Self-Awareness & `uniforge evolve` Hub
+
+### 🚀 Major Achievements:
+- Built `src/uniforge/self_awareness.py` with AST anatomy introspection, iterative Tarjan SCC cycle detection (`tarjan_scc_cycles`), BFS transitive blast-radius cardinality, SHA-256 delta tracking (`.unigov/self_awareness.json`), Anti-Rogue kernel-lock tagging (`AntiRogueSentinel.is_path_immutable`), and evidence-backed upgrade suggester (`generate_upgrade_suggestions`).
+- Created `src/uniforge/cli_subapps/evolve.py` and wired `uniforge evolve` (`awareness`, `suggest`, `list`, `show`, `approve`, `rollback`) into `src/uniforge/cli.py`.
+- Added regression tests in `tests/test_self_awareness_and_evolve.py`.
+
+### 🧪 Verification:
+- `ruff` (`self_awareness.py`, `evolve.py`, `cli.py`, `test_self_awareness_and_evolve.py`): All checks passed.
+- `pytest tests/test_self_awareness_and_evolve.py tests/test_cli_subapps.py packages/unigov/tests/test_evolution.py`: `16 passed in 9.25s`.
+- Live self-introspection on UniForge: `416` modules, `257` test files, `112,781` LOC, `0` Tarjan SCC cycles, `96` ranked upgrade suggestions surfaced.
+
+### 📌 Current State:
+- Pushed cleanly to `origin/master`.
+
+### 📝 Next Steps:
+- Optionally resolve top `INVARIANT_STRENGTHENING` / `CODE_COMPACTNESS` suggestions or switch focus to product delivery.
+
+---
+*Signed by: Shoeb Ahmad*
