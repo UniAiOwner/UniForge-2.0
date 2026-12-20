@@ -525,14 +525,178 @@ Define exact Kotlin/Python models, MVI UiState/UiIntent/UiEffect, Room DDL, or A
             unwired_entrypoints=unwired_entrypoints, missing_exports=missing_exports, passed=passed,
         )
 
+    @staticmethod
+    def _render_python_cli_file(
+        node: FileNode,
+        slug: str,
+        project_name: str,
+    ) -> str:
+        """Render runnable, Law-000-compliant starter modules for python_cli blueprints."""
+        if node.file_id == "domain_models":
+            return (
+                f'"""Domain models for {project_name} (integer paise, zero float currency)."""\n\n'
+                "from __future__ import annotations\n\n"
+                "from pydantic import BaseModel, Field, field_validator\n\n\n"
+                "class LedgerEntry(BaseModel):\n"
+                "    label: str = Field(..., min_length=1)\n"
+                "    amount_paise: int = Field(..., ge=0)\n\n"
+                "    @field_validator(\"label\")\n"
+                "    @classmethod\n"
+                "    def _strip_label(cls, value: str) -> str:\n"
+                "        cleaned = value.strip()\n"
+                "        if not cleaned:\n"
+                "            raise ValueError(\"label must not be blank\")\n"
+                "        return cleaned\n\n\n"
+                "class LedgerSummary(BaseModel):\n"
+                "    count: int = 0\n"
+                "    total_paise: int = 0\n"
+            )
+        if node.file_id == "domain_core":
+            return (
+                f'"""Core domain engine for {project_name}."""\n\n'
+                "from __future__ import annotations\n\n"
+                "from typing import Sequence\n\n"
+                f"from {slug}.models import LedgerEntry, LedgerSummary\n\n\n"
+                "class DomainEngine:\n"
+                "    def build_entry(self, label: str, amount_paise: int) -> LedgerEntry:\n"
+                "        if isinstance(amount_paise, bool) or not isinstance(amount_paise, int):\n"
+                "            raise TypeError(\"amount_paise must be an int\")\n"
+                "        return LedgerEntry(label=label, amount_paise=amount_paise)\n\n"
+                "    def summarize(self, entries: Sequence[LedgerEntry]) -> LedgerSummary:\n"
+                "        return LedgerSummary(\n"
+                "            count=len(entries),\n"
+                "            total_paise=sum(item.amount_paise for item in entries),\n"
+                "        )\n"
+            )
+        if node.file_id == "data_store":
+            return (
+                f'"""SQLite WAL persistence for {project_name}."""\n\n'
+                "from __future__ import annotations\n\n"
+                "import sqlite3\n"
+                "from pathlib import Path\n"
+                "from typing import List\n\n"
+                f"from {slug}.models import LedgerEntry\n\n\n"
+                "class SQLiteStore:\n"
+                "    def __init__(self, db_path: Path) -> None:\n"
+                "        self.db_path = Path(db_path)\n"
+                "        self.db_path.parent.mkdir(parents=True, exist_ok=True)\n"
+                "        with self._connect() as conn:\n"
+                "            conn.execute(\n"
+                "                \"CREATE TABLE IF NOT EXISTS entries (\"\n"
+                "                \"id INTEGER PRIMARY KEY AUTOINCREMENT, \"\n"
+                "                \"label TEXT NOT NULL, \"\n"
+                "                \"amount_paise INTEGER NOT NULL CHECK(amount_paise >= 0))\"\n"
+                "            )\n"
+                "            conn.commit()\n\n"
+                "    def _connect(self) -> sqlite3.Connection:\n"
+                "        conn = sqlite3.connect(self.db_path, timeout=10.0)\n"
+                "        conn.execute(\"PRAGMA journal_mode=WAL;\")\n"
+                "        conn.execute(\"PRAGMA synchronous=NORMAL;\")\n"
+                "        return conn\n\n"
+                "    def add(self, entry: LedgerEntry) -> int:\n"
+                "        with self._connect() as conn:\n"
+                "            cur = conn.execute(\n"
+                "                \"INSERT INTO entries (label, amount_paise) VALUES (?, ?)\",\n"
+                "                (entry.label, entry.amount_paise),\n"
+                "            )\n"
+                "            conn.commit()\n"
+                "            return int(cur.lastrowid or 0)\n\n"
+                "    def list_all(self) -> List[LedgerEntry]:\n"
+                "        with self._connect() as conn:\n"
+                "            rows = conn.execute(\"SELECT label, amount_paise FROM entries ORDER BY id ASC\").fetchall()\n"
+                "        return [LedgerEntry(label=row[0], amount_paise=int(row[1])) for row in rows]\n"
+            )
+        if node.file_id == "cli_entry":
+            return (
+                f'"""Typer CLI entrypoint for {project_name}."""\n\n'
+                "from __future__ import annotations\n\n"
+                "from pathlib import Path\n"
+                "import typer\n\n"
+                f"from {slug}.engine import DomainEngine\n"
+                f"from {slug}.models import LedgerSummary\n"
+                f"from {slug}.storage import SQLiteStore\n\n"
+                f'app = typer.Typer(help="{project_name} CLI")\n\n\n'
+                "@app.command(\"add\")\n"
+                "def add_cmd(\n"
+                "    label: str = typer.Argument(..., help=\"Entry label\"),\n"
+                "    amount_paise: int = typer.Argument(..., help=\"Amount in integer paise\"),\n"
+                f'    db: Path = typer.Option(Path(".{slug}.db"), "--db", help="SQLite DB path"),\n'
+                ") -> None:\n"
+                "    engine = DomainEngine()\n"
+                "    entry = engine.build_entry(label=label, amount_paise=amount_paise)\n"
+                "    row_id = SQLiteStore(db).add(entry)\n"
+                "    typer.echo(f\"Added #{row_id}: {entry.label} ({entry.amount_paise} paise)\")\n\n\n"
+                "@app.command(\"summary\")\n"
+                "def summary_cmd(\n"
+                f'    db: Path = typer.Option(Path(".{slug}.db"), "--db", help="SQLite DB path"),\n'
+                ") -> None:\n"
+                "    entries = SQLiteStore(db).list_all()\n"
+                "    snap: LedgerSummary = DomainEngine().summarize(entries)\n"
+                "    typer.echo(f\"count={snap.count} total_paise={snap.total_paise}\")\n"
+            )
+        if node.file_id == "unit_tests":
+            return (
+                f'"""Regression tests for {project_name}."""\n\n'
+                "from __future__ import annotations\n\n"
+                "from pathlib import Path\n"
+                "from typing import Any\n"
+                "import pytest\n"
+                "from typer.testing import CliRunner\n\n"
+                f"from {slug}.cli import app\n"
+                f"from {slug}.engine import DomainEngine\n"
+                f"from {slug}.models import LedgerEntry\n"
+                f"from {slug}.storage import SQLiteStore\n\n\n"
+                "def test_engine_and_wal_store_roundtrip(tmp_path: Path) -> None:\n"
+                "    engine = DomainEngine()\n"
+                "    entry = engine.build_entry(\"Invoice #1\", 12500)\n"
+                "    assert isinstance(entry, LedgerEntry)\n"
+                "    store = SQLiteStore(tmp_path / \"ledger.db\")\n"
+                "    store.add(entry)\n"
+                "    items = store.list_all()\n"
+                "    assert len(items) == 1\n"
+                "    assert engine.summarize(items).total_paise == 12500\n\n\n"
+                "def test_engine_rejects_bool_amount() -> None:\n"
+                "    bad_amount: Any = True\n"
+                "    with pytest.raises(TypeError):\n"
+                "        DomainEngine().build_entry(\"bad\", bad_amount)\n\n\n"
+                "def test_cli_add_and_summary(tmp_path: Path) -> None:\n"
+                "    db_path = tmp_path / \"cli.db\"\n"
+                "    runner = CliRunner()\n"
+                "    res_add = runner.invoke(app, [\"add\", \"Sale\", \"5000\", \"--db\", str(db_path)])\n"
+                "    assert res_add.exit_code == 0, res_add.output\n"
+                "    res_sum = runner.invoke(app, [\"summary\", \"--db\", str(db_path)])\n"
+                "    assert res_sum.exit_code == 0, res_sum.output\n"
+                "    assert \"count=1 total_paise=5000\" in res_sum.output\n"
+            )
+        return f'"""{node.responsibility} (Layer: {node.layer})."""\n'
+
     def scaffold_graph_stubs(
         self,
         graph: FileGraphBlueprint,
         repo_root: Path,
         force: bool = False,
+        runnable: bool = False,
     ) -> List[str]:
         root = Path(repo_root).resolve()
         created: List[str] = []
+        slug = re.sub(r"[^a-z0-9_]+", "_", graph.project_name.lower()).strip("_") or "app"
+        is_runnable_py = runnable and graph.stack == "python_cli"
+        if is_runnable_py:
+            init_file = root / "src" / slug / "__init__.py"
+            if force or not init_file.exists():
+                init_file.parent.mkdir(parents=True, exist_ok=True)
+                init_file.write_text(f'"""{graph.project_name} package."""\n', encoding="utf-8")
+                created.append(f"src/{slug}/__init__.py")
+            pyproject_file = root / "pyproject.toml"
+            if force or not pyproject_file.exists():
+                pyproject_file.write_text(
+                    f'[project]\nname = "{slug}"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
+                    'dependencies = ["pydantic>=2.0", "typer>=0.9"]\n\n'
+                    '[tool.pytest.ini_options]\npythonpath = ["src"]\n',
+                    encoding="utf-8",
+                )
+                created.append("pyproject.toml")
+
         for node in graph.nodes:
             target = root / node.path
             if target.exists() and not force:
@@ -546,6 +710,8 @@ Define exact Kotlin/Python models, MVI UiState/UiIntent/UiEffect, Room DDL, or A
                     pkg_dir = parts[1].rsplit("/", 1)[0].replace("/", ".")
                     pkg_line = f"package {pkg_dir}\n\n"
                 content = f"{pkg_line}// Responsibility: {node.responsibility}\n// Layer: {node.layer}\n"
+            elif node.path.endswith(".py") and is_runnable_py:
+                content = self._render_python_cli_file(node, slug=slug, project_name=graph.project_name)
             elif node.path.endswith(".py"):
                 content = f'"""{node.responsibility} (Layer: {node.layer})."""\n'
             else:

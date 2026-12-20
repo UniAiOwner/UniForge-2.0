@@ -230,13 +230,27 @@ def auto_build_cmd(
 
     if from_stage <= 4:
         if not dry_run:
-            architect.scaffold_graph_stubs(graph, repo_root)
+            import subprocess as _subprocess
+            import sys as _sys
+
+            architect.scaffold_graph_stubs(graph, repo_root, runnable=True)
             wiring = architect.verify_wiring(graph, repo_root)
             state["wiring_passed"] = wiring.passed
             mgr = GitHubRepoManager(repo_root)
             mgr.harden(fix_tracked=False)
             if (repo_root / ".git").exists():
                 state["repo_audit_passed"] = mgr.audit().passed
+            if graph.stack == "python_cli" and (repo_root / "tests").is_dir():
+                test_proc = _subprocess.run(
+                    [_sys.executable, "-m", "pytest", "-q"],
+                    cwd=str(repo_root),
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                state["tests_passed"] = test_proc.returncode == 0
+                lines = [ln.strip() for ln in test_proc.stdout.splitlines() if ln.strip()]
+                state["tests_summary"] = lines[-1] if lines else f"exit={test_proc.returncode}"
         state["last_completed_stage"] = 4
         state["dry_run"] = dry_run
         state_file.write_text(_json.dumps(state, indent=2), encoding="utf-8")
