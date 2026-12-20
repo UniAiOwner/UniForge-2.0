@@ -5,12 +5,19 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List
 
-from unireview.quality_review import (  # noqa: F401
+from unireview.quality_review import (
     QualityReviewEngine as _BaseQualityReviewEngine,
     QualityReviewReport,
     ReviewIssue,
     ReviewLoopResult,
 )
+
+__all__ = [
+    "QualityReviewEngine",
+    "QualityReviewReport",
+    "ReviewIssue",
+    "ReviewLoopResult",
+]
 
 
 def _uniforge_android_auditor(abs_root: Path) -> List[ReviewIssue]:

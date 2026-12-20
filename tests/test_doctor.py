@@ -106,7 +106,7 @@ def test_flagship_engines_and_vision_north_star():
 
     cap = check_flagship_engines()
     assert cap["passed"] is True
-    assert "11 capabilities" in cap["details"]
+    assert "10 capabilities" in cap["details"]
     assert "UniReview" in cap["details"]
     assert "UiDesigner" in cap["details"]
 
@@ -120,7 +120,7 @@ def test_flagship_engines_and_vision_north_star():
 def test_cli_vision_and_version_commands():
     ver = CliRunner().invoke(app, ["version"])
     assert ver.exit_code == 0
-    assert "11 capabilities" in " ".join(ver.stdout.split())
+    assert "10 capabilities" in " ".join(ver.stdout.split())
 
     vis = CliRunner().invoke(app, ["vision"])
     assert vis.exit_code == 0

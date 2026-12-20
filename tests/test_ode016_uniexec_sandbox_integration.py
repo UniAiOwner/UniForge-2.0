@@ -16,7 +16,6 @@ from unigov.unified_invocation import (
     CLIInvocationAdapter,
     CapabilityRegistry,
     CapabilitySpec,
-    InvocationRequest,
     InvocationStatus,
     PrincipalType,
     UnifiedInvocationDispatcher,

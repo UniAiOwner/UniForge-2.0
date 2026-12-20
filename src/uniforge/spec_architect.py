@@ -410,13 +410,13 @@ Define exact Kotlin/Python models, MVI UiState/UiIntent/UiEffect, Room DDL, or A
             f"---\n\n"
             f"## 1. Visual Module & File Wiring Graph (Mermaid DAG)\n\n"
             f"```mermaid\n" + "\n".join(mermaid_lines) + "\n```\n\n"
-            f"---\n\n"
-            f"## 2. Topological Build Order (Zero-Error Coding Sequence)\n\n"
+            "---\n\n"
+            "## 2. Topological Build Order (Zero-Error Coding Sequence)\n\n"
             + "\n".join(wave_lines) + "\n\n"
-            f"---\n\n"
-            f"## 3. Pre-Code File Dependency & Responsibility Matrix\n\n"
-            f"| Layer | File Path | Single Responsibility | Depends On | Wired To |\n"
-            f"|---|---|---|---|---|\n" + "\n".join(rows) + "\n"
+            "---\n\n"
+            "## 3. Pre-Code File Dependency & Responsibility Matrix\n\n"
+            "| Layer | File Path | Single Responsibility | Depends On | Wired To |\n"
+            "|---|---|---|---|---|\n" + "\n".join(rows) + "\n"
         )
 
     def build_python_cli_graph(self, project_name: str) -> FileGraphBlueprint:

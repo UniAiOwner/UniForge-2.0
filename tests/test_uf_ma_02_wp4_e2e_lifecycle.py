@@ -17,7 +17,6 @@ from unigov.governance_approvals import (
 from unigov.sentinel import SkillsCatalogSentinelHandler
 from uniskill.cli import app as uniskill_app
 from uniskill.learner import distill_lesson_into_skill
-from uniskill.learning_lifecycle import EpisodeObservationRef
 from uniskill.lifecycle_inspector import INSPECTED_TABLES, inspect_learning_lifecycle
 from uniskill.promotion_engine import DurablePromotionEngine, SyncStatus
 from uniskill.registry import compute_file_sha256

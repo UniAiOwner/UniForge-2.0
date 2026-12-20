@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -12,16 +11,13 @@ from pathlib import Path
 
 from unigov.db import get_db, init_workspace_folders
 from unigov.governance_approvals import (
-    create_approval_request,
     evaluate_governance_approval,
-    record_human_decision,
     revoke_policy_decision,
 )
 from uniskill.evolution import SkillEvolutionEngine
 from uniskill.learning_lifecycle import (
     EpisodeObservationRef,
     LearningLifecycleError,
-    LearningProposalLedger,
     LearningProposalStatus,
 )
 from uniskill.promotion_engine import (

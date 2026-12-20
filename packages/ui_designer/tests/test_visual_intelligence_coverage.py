@@ -32,7 +32,6 @@ from ui_designer.visual_intelligence.models import (
     VisualElementRole,
     VisualFindingCategory,
     VisualInput,
-    VisualQualityReport,
     VisualSourceKind,
 )
 from ui_designer.visual_intelligence.structure import (

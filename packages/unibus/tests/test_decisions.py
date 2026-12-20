@@ -32,8 +32,8 @@ def test_log_decision(bus: UniBus):
 
 
 def test_supersede_decision(bus: UniBus):
-    dec1 = bus.log_decision(title="V1 Memory Buffer", decision_id="adr_mem_v1")
-    dec2 = bus.log_decision(title="V2 Memory Buffer", decision_id="adr_mem_v2")
+    bus.log_decision(title="V1 Memory Buffer", decision_id="adr_mem_v1")
+    bus.log_decision(title="V2 Memory Buffer", decision_id="adr_mem_v2")
 
     superseded = bus.supersede_decision("adr_mem_v1", "adr_mem_v2")
     assert superseded is True
@@ -48,7 +48,7 @@ def test_supersede_decision(bus: UniBus):
 
 
 def test_revoke_decision(bus: UniBus):
-    dec = bus.log_decision(title="Experimental Cache", decision_id="adr_cache_exp")
+    bus.log_decision(title="Experimental Cache", decision_id="adr_cache_exp")
     revoked = bus.revoke_decision("adr_cache_exp", rationale="Found memory leak")
     assert revoked is True
 

@@ -5,7 +5,6 @@ to separate empirically reproducible findings from theoretical false positives.
 """
 
 import time
-from typing import Optional
 
 from ..contracts.models import PocVerificationResult
 

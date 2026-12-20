@@ -14,7 +14,6 @@ from unimemory.project_intelligence.proposals import (
     ApprovalGovernanceError,
     KnowledgeProposalManager,
     upis_proposal_approval_scope,
-    upis_proposal_operation_id,
 )
 
 

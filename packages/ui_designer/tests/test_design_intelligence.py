@@ -123,7 +123,7 @@ def test_originos7_visual_foundation_and_corpus() -> None:
 
     assert any(s.source_id == "src_vivo_originos7" for s in get_research_sources())
     assert any(t.scale_id == "type_originos7_spatial" for t in get_typography_scales())
-    assert any(l.layout_id == "lay_originos7_bento" for l in get_layout_patterns())
+    assert any(pat.layout_id == "lay_originos7_bento" for pat in get_layout_patterns())
     assert any(m.motion_id == "mot_originos7_fluid" for m in get_motion_patterns())
     assert any(p.pattern_id == "pat_originos7_60_30_10" for p in get_design_patterns())
     assert any(r.rule_id == "DQR-ORIGIN7-603010" for r in get_design_quality_rules())

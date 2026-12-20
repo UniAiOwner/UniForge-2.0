@@ -8,7 +8,6 @@ import re
 import time
 import tracemalloc
 from collections import defaultdict
-from collections.abc import Sequence
 
 from pydantic import Field
 

@@ -30,7 +30,6 @@ from unigov.unified_invocation import (
     InvocationStatus,
     build_default_dispatcher,
 )
-from unimemory.engine import UniMemoryEngine
 
 
 def _make_workspace(tmp_path: Path) -> Path:

@@ -7,8 +7,6 @@ from typer.testing import CliRunner
 
 from uniforge.cli import app
 from uniforge.repo_manager import GitHubRepoManager
-from uniforge.spec_architect import SpecArchitect
-from uniforge.task_engine import TaskEngine
 from univerify.invariants import InvariantGuard
 
 

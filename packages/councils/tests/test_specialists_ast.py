@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from councils.contracts.models import AdapterState, FindingSeverity
+from councils.contracts.models import AdapterState
 from councils.specialists.external_adapters import probe_external_tools
 from councils.specialists.kotlin_ast import KotlinSpecialist
 from councils.specialists.python_ast import PythonSpecialist

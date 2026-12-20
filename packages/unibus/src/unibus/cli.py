@@ -287,9 +287,9 @@ def lease_list(
     table.add_column("Expires At", style="dim")
     table.add_column("Status")
 
-    for l in leases:
-        status_str = "[red]EXPIRED[/red]" if l.is_expired() else "[green]ACTIVE[/green]"
-        table.add_row(l.resource_id, l.owner_agent, l.expires_at[:19], status_str)
+    for lease in leases:
+        status_str = "[red]EXPIRED[/red]" if lease.is_expired() else "[green]ACTIVE[/green]"
+        table.add_row(lease.resource_id, lease.owner_agent, lease.expires_at[:19], status_str)
     console.print(table)
 
 

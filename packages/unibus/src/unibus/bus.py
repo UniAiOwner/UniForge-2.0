@@ -348,7 +348,7 @@ class UniBus:
             rows = conn.execute("SELECT * FROM work_leases ORDER BY acquired_at DESC").fetchall()
             leases = [WorkLeaseRecord(**dict(r)) for r in rows]
             if active_only:
-                leases = [l for l in leases if not l.is_expired()]
+                leases = [lease for lease in leases if not lease.is_expired()]
             return leases
         finally:
             conn.close()

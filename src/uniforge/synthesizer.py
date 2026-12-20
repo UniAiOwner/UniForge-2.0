@@ -90,7 +90,7 @@ class MultiRepoSynthesizer:
                 meta.ast_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
                 self._calculate_quality(meta)
 
-        except Exception as e:
+        except Exception:
             meta.quality_score = 0.0
 
     def _record_ast_node(self, node: ast.AST, meta: CodeFileMetadata, norm_tokens: List[str]) -> tuple[int, int]:

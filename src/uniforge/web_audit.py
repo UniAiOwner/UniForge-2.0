@@ -10,7 +10,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.parse import urlparse
+from urllib.request import build_opener
 
 _NEXT_ERROR_MARKERS = (
     "Application error: a client-side exception has occurred",
@@ -216,10 +217,14 @@ def run_web_project_audit(
     browser_res: Dict[str, Any] = {"browser_audit_executed": False, "reason": "No --url supplied"}
 
     if url:
+        opener = build_opener()
         for route in target_routes:
             target = url.rstrip("/") + route
+            if urlparse(target).scheme not in {"http", "https"}:
+                html_findings.append({"code": "INVALID_URL_SCHEME", "severity": "HIGH", "route": route, "detail": f"Unsupported scheme for {target}"})
+                continue
             try:
-                with urlopen(target, timeout=10) as resp:  # noqa: S310
+                with opener.open(target, timeout=10) as resp:
                     body = resp.read().decode("utf-8", errors="ignore")
                 html_res = audit_html_document(body, route=route)
                 html_findings.extend(html_res["findings"])

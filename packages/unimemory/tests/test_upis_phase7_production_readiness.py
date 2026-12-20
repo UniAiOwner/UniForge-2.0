@@ -38,7 +38,7 @@ from unimemory.project_intelligence.event_security import (
     sign_event_envelope,
 )
 from unimemory.project_intelligence.global_intelligence import GlobalGovernanceError
-from unimemory.project_intelligence.proposals import ApprovalGovernanceError, KnowledgeProposalManager
+from unimemory.project_intelligence.proposals import KnowledgeProposalManager
 from unimemory.project_intelligence.registry import ProjectRegistry
 from uniwatch.watcher import audit_file
 

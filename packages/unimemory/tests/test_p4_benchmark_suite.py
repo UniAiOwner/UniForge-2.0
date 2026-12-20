@@ -21,7 +21,6 @@ from unimemory.graph_intelligence.benchmarks.p4_dataset import (
     generate_p4_benchmark_dataset,
     verify_anti_leakage,
 )
-from unimemory.graph_intelligence.contracts import ScopeKind
 from unimemory.graph_intelligence.engines import (
     EngineTaskKind,
     EngineUnavailableError,

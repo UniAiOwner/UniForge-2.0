@@ -9,7 +9,6 @@ normalization, cross-tier deduplication, and explainable candidate ranking.
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 import time
 import unicodedata

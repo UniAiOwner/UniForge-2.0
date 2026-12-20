@@ -42,7 +42,7 @@ class DesignDecisionEngine:
         palettes = palette_map_by_id()
         vl_map = {v.profile: v for v in get_visual_languages()}
         type_map = {t.scale_id: t for t in get_typography_scales()}
-        lay_map = {l.layout_id: l for l in get_layout_patterns()}
+        lay_map = {pat.layout_id: pat for pat in get_layout_patterns()}
         mot_map = {m.motion_id: m for m in get_motion_patterns()}
 
         pal_base, type_id, lay_id, mot_id = _PROFILE_BINDINGS[profile]

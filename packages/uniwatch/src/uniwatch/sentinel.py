@@ -26,9 +26,9 @@ def check_unibus_lease(file_path: Path, bus: Optional[Any] = None) -> Tuple[bool
         res_key = f"file:{file_path.name}"
         res_full = f"file:{file_path}"
 
-        for l in leases:
-            if l.resource_id in (res_key, res_full, str(file_path)):
-                return True, f"Active lease held by '{l.owner_agent}' (expires {l.expires_at[:19]})"
+        for lease in leases:
+            if lease.resource_id in (res_key, res_full, str(file_path)):
+                return True, f"Active lease held by '{lease.owner_agent}' (expires {lease.expires_at[:19]})"
         return True, None
     except Exception:
         return True, None

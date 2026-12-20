@@ -8,11 +8,10 @@ from typing import Callable, Protocol
 
 from pydantic import Field
 
-from unimemory.graph_intelligence.contracts import ContractModel, GraphProjection, ProjectionScope
+from unimemory.graph_intelligence.contracts import ContractModel, GraphProjection
 from unimemory.graph_intelligence.engines.contracts import (
     EngineCapability,
     EngineTaskKind,
-    ExecutionPolicy,
     IntelligenceRequest,
     IntelligenceResult,
     PredictionCandidate,

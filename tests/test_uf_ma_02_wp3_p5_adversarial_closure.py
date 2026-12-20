@@ -26,7 +26,7 @@ from uniskill.learning_lifecycle import (
     LearningProposalLedger,
     LearningProposalStatus,
 )
-from uniskill.promotion_engine import DurablePromotionEngine, SyncStatus
+from uniskill.promotion_engine import DurablePromotionEngine
 from uniskill.registry import compute_file_sha256
 from uniskill.sync import (
     ENVIRONMENTS,
