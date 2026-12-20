@@ -22,6 +22,7 @@
 | UD-D015 | Candidate protocol stack | A2UI for UI surfaces; AG-UI for agent events when needed; MCP for tools/data; host-owned policy layer | Preliminary candidate; requires implementation spike |
 | UD-D016 | Flagship visual reference | User-provided UniDesign Adaptive Business Dashboard image | User-approved reference asset; visual north star, not a pixel-perfect template |
 | UD-D017 | Visual Constitution | VISUAL_CONSTITUTION.md v1.0.0 | Formalized baseline; review and conformance specifications pending |
+| UD-D018 | Visual System Specification | VISUAL_SYSTEM_SPECIFICATION.md v1.0.0-draft | User-approved work stage; candidate token values and component contracts pending validation |
 
 ## Open decisions
 
@@ -31,10 +32,12 @@
 4. Experience IR schema, component model and versioning strategy, if a distinct semantic contract is justified.
 5. Context permission model and inference retention policy.
 6. Exact boundary between user preference, runtime policy and explicit authorization.
-7. Exact semantic token values, type scale, geometry, elevation and motion scales.
-8. Standalone repository timing and ownership/governance model.
-9. Pilot workflow and measurable acceptance thresholds.
-10. Exact A2UI protocol/renderer version support, license and migration risk for Android.
+7. Contrast-verified semantic palette and final dark-theme mappings.
+8. Typeface licensing, script coverage and platform fallback.
+9. Component API and state matrices for each target renderer.
+10. Standalone repository timing and ownership/governance model.
+11. Pilot workflow and measurable acceptance thresholds.
+12. Exact A2UI protocol/renderer version support, license and migration risk for Android.
 
 ## Change protocol
 
