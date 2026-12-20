@@ -1,19 +1,14 @@
-# `research/unitie` — UniTIE Incubation Prototype (`UF-TIE-01`)
+# `research/unitie` — UniTIE Incubation Prototype (`UF-TIE-01` .. `UF-TIE-08`)
 
 Isolated, ADR-authorized incubation workspace for **UniTIE (Temporal Intelligence & Software Evolution)**. See [`PLANNING/unitie/UF_TIE_01_ADR_AND_CONTRACTS.md`](../../PLANNING/unitie/UF_TIE_01_ADR_AND_CONTRACTS.md).
 
-## Current Scope (`UF-TIE-01` + `UF-TIE-02`)
+## Current Scope (`UF-TIE-01` .. `UF-TIE-08` Incubation Complete)
 
-- **Implemented & Verified:**
-  - `UF-TIE-01`: Typed Pydantic contracts (`ArtifactRef` with 64-char SHA-256 + `renamed_from` lineage, `EvidenceRef`, `TemporalEdge`, `TemporalSystemSnapshot`, `CurrentSystemModel`, `EvolutionSignal`, `CausalHypothesis`, `Forecast`, `ScenarioSpec`/`ScenarioResult`, `EngineeringRecommendation`, `ForecastOutcome`) and read-only `Protocol` ports (`src/unitie/contracts.py`).
-  - `UF-TIE-02`: `TemporalEvidenceLedger` (`.uniforge/unitie.db` SQLite WAL, content-addressed SHA-256 blobs, `last_indexed_commit_sha` watermark, zero future-leakage `reconstruct_snapshot`), `ingest_git_history` (`git diff-tree -M` rename tracking + shallow-repo detection), and `scrub_sensitive_text` / `hash_author_identity`.
-- **Not Yet Implemented:** Current-state drift projector (`UF-TIE-03`), causal/forecasting/simulation engines (`UF-TIE-04`–`07`), and Rule-of-Three qualification (`UF-TIE-08`).
-
-## Boundaries
-
-- Zero `uniforge` imports inside `src/unitie/`.
-- Zero direct writes to frozen `UPIS v1.0` or `UniGov` SQLite databases.
-- Not a standalone `packages/unitie/` pillar until `Workflow A + B` pass all qualification gates.
+- **`UF-TIE-01` (`contracts.py`):** 12 canonical Pydantic models (`ArtifactRef` full 64-char SHA-256 + `renamed_from` lineage, `EvidenceRef`, `TemporalEdge`, `TemporalSystemSnapshot`, `CurrentSystemModel`, `EvolutionSignal`, `CausalHypothesis`, `Forecast`, `ScenarioSpec`/`ScenarioResult`, `EngineeringRecommendation`, `ForecastOutcome`) + 3 read-only `Protocol` ports.
+- **`UF-TIE-02` (`ledger.py`, `history.py`, `redaction.py`):** `.uniforge/unitie.db` SQLite WAL store with SHA-256 blobs, incremental commit watermark, `git diff-tree -M` rename lineage, shallow-repo `partial_history` flag, and secret/PII scrubbing.
+- **`UF-TIE-03` (`current_state.py`):** Cross-domain `CurrentSystemModel` with Python AST signatures, domain coverage, and `DOC_PATH_MISSING` drift detection.
+- **`UF-TIE-04` .. `UF-TIE-07` (`evolution.py`, `forecasting.py`, `simulation.py`, `direction.py`):** Churn/hotspot signals, falsifiable causal hypotheses, persistence-baseline EMA forecasts (`MAE`, `Brier`, `80%` interval, concept-drift invalidation), non-mutating what-if impact propagation, and human-gated `EngineeringRecommendation`.
+- **`UF-TIE-08` (`tests/test_evolution_and_proofs.py`):** Rule-of-Three **Workflow A** (`UniForge` repo) & **Workflow B** (`UiDesigner` token -> code -> test) verified end-to-end.
 
 ## Verification
 
