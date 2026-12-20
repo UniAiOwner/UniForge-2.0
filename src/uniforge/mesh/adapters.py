@@ -1,0 +1,355 @@
+"""Concrete reactive pillar adapters wired onto UniBus without breaking the 10-package DAG."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Callable, List, Optional, Tuple
+
+from unibus import MeshEnvelope, UniBus
+from uniforge.mesh.dispatcher import MeshContext, MeshDispatcher, make_idempotency_key
+
+logger = logging.getLogger(__name__)
+
+
+class UniWatchMeshAdapter:
+    """Publishes filesystem change events with intent context onto the mesh."""
+
+    pillar_name = "uniwatch"
+    subscribed_topics: Tuple[str, ...] = ()
+
+    def on_mesh_event(
+        self,
+        envelope: MeshEnvelope,
+        bus: UniBus,
+        ctx: MeshContext,
+    ) -> List[MeshEnvelope]:
+        return []
+
+    @staticmethod
+    def build_file_changed_envelope(
+        *,
+        trace_id: str,
+        file_path: str,
+        modified_symbols: Optional[List[str]] = None,
+        intent_why: str = "Filesystem modification detected by UniWatch sentinel",
+    ) -> MeshEnvelope:
+        symbols = modified_symbols or []
+        return MeshEnvelope(
+            trace_id=trace_id,
+            hop_count=0,
+            max_hops=3,
+            idempotency_key=make_idempotency_key("watch", trace_id, file_path, ",".join(symbols)),
+            source_pillar="uniwatch",
+            target_pillar="*",
+            topic="mesh.watch.file_changed",
+            intent_why=intent_why,
+            payload={"file_path": file_path, "modified_symbols": symbols},
+        )
+
+
+class UniReviewMeshAdapter:
+    """Reacts to code edits & UI proposals; shares blast radius and raises 2-way challenges."""
+
+    pillar_name = "unireview"
+    subscribed_topics: Tuple[str, ...] = (
+        "mesh.watch.file_changed",
+        "mesh.proposal.created",
+    )
+
+    def __init__(
+        self,
+        blast_fn: Optional[Callable[[Path, str], List[str]]] = None,
+    ) -> None:
+        self._blast_fn = blast_fn
+
+    def _compute_dependents(self, root: Path, rel_path: str) -> List[str]:
+        if self._blast_fn is not None:
+            return self._blast_fn(root, rel_path)
+        try:
+            from unireview.diff_blast import compute_blast_radius
+
+            report = compute_blast_radius(root, changed_files=[rel_path])
+            return [str(p) for p in getattr(report, "scoped_files", []) if str(p) != rel_path]
+        except Exception as exc:
+            logger.warning("UniReview blast-radius lookup fallback for %s: %s", rel_path, exc)
+            return []
+
+    def on_mesh_event(
+        self,
+        envelope: MeshEnvelope,
+        bus: UniBus,
+        ctx: MeshContext,
+    ) -> List[MeshEnvelope]:
+        rel_path = str(envelope.payload.get("file_path", ""))
+        if not rel_path:
+            return []
+
+        dependents = self._compute_dependents(ctx.project_root, rel_path)
+        if envelope.topic == "mesh.watch.file_changed":
+            bus.upsert_blackboard(
+                mission_id=ctx.mission_id,
+                pillar=self.pillar_name,
+                status="WORKING",
+                intent_why=f"Checking AST blast radius for {rel_path}",
+                hypothesis=f"{len(dependents)} dependent file(s) impacted",
+                affected_paths=[rel_path, *dependents],
+                trace_id=envelope.trace_id,
+            )
+            if dependents:
+                return [
+                    envelope.next_hop(
+                        source_pillar=self.pillar_name,
+                        target_pillar="unigov",
+                        topic="mesh.review.finding",
+                        intent_why=f"Blast radius covers {len(dependents)} dependent file(s)",
+                        idempotency_key=make_idempotency_key("review", envelope.trace_id, rel_path),
+                        payload={"file_path": rel_path, "dependents": dependents},
+                    )
+                ]
+            return []
+
+        if envelope.topic == "mesh.proposal.created":
+            proposer = str(envelope.payload.get("proposer", envelope.source_pillar))
+            if dependents:
+                reason = f"{len(dependents)} dependent screen(s)/module(s) rely on {rel_path}: {dependents}"
+                bus.upsert_blackboard(
+                    mission_id=ctx.mission_id,
+                    pillar=self.pillar_name,
+                    status="CHALLENGED",
+                    intent_why="Preventing downstream regression on proposed token/API edit",
+                    hypothesis=reason,
+                    affected_paths=[rel_path, *dependents],
+                    blocking_reason=reason,
+                    trace_id=envelope.trace_id,
+                )
+                ctx.negotiation_log.append(
+                    {"stage": "CHALLENGED", "by": self.pillar_name, "target": proposer, "reason": reason}
+                )
+                return [
+                    envelope.next_hop(
+                        source_pillar=self.pillar_name,
+                        target_pillar=proposer,
+                        topic="mesh.proposal.challenged",
+                        intent_why=reason,
+                        idempotency_key=make_idempotency_key("challenge", envelope.trace_id, rel_path),
+                        payload={
+                            "proposal_id": envelope.payload.get("proposal_id"),
+                            "file_path": rel_path,
+                            "dependents": dependents,
+                            "reason": reason,
+                        },
+                    )
+                ]
+            return [
+                envelope.next_hop(
+                    source_pillar=self.pillar_name,
+                    target_pillar="unigov",
+                    topic="mesh.proposal.converged",
+                    intent_why=f"No downstream blast-radius conflicts for {rel_path}",
+                    idempotency_key=make_idempotency_key("converged", envelope.trace_id, rel_path),
+                    payload=envelope.payload,
+                )
+            ]
+
+        return []
+
+
+class UiDesignerMeshAdapter:
+    """Reacts to UI file edits and adjusts proposals when challenged by UniReview."""
+
+    pillar_name = "ui_designer"
+    subscribed_topics: Tuple[str, ...] = (
+        "mesh.watch.file_changed",
+        "mesh.proposal.challenged",
+    )
+
+    UI_EXTENSIONS = (".kt", ".tsx", ".jsx", ".css")
+
+    def on_mesh_event(
+        self,
+        envelope: MeshEnvelope,
+        bus: UniBus,
+        ctx: MeshContext,
+    ) -> List[MeshEnvelope]:
+        rel_path = str(envelope.payload.get("file_path", ""))
+        if envelope.topic == "mesh.watch.file_changed":
+            if not rel_path.endswith(self.UI_EXTENSIONS):
+                return []
+            bus.upsert_blackboard(
+                mission_id=ctx.mission_id,
+                pillar=self.pillar_name,
+                status="WORKING",
+                intent_why=f"Evaluating UI contrast & 48dp touch targets for {rel_path}",
+                hypothesis="Proposing scoped UI token update",
+                affected_paths=[rel_path],
+                trace_id=envelope.trace_id,
+            )
+            proposal_id = f"prop-{make_idempotency_key(envelope.trace_id, rel_path)[:8]}"
+            ctx.negotiation_log.append(
+                {"stage": "PROPOSED", "by": self.pillar_name, "proposal_id": proposal_id, "file": rel_path}
+            )
+            return [
+                envelope.next_hop(
+                    source_pillar=self.pillar_name,
+                    target_pillar="*",
+                    topic="mesh.proposal.created",
+                    intent_why=f"UI polish proposal for {rel_path}",
+                    idempotency_key=make_idempotency_key("ui-prop", envelope.trace_id, rel_path),
+                    payload={
+                        "proposal_id": proposal_id,
+                        "proposer": self.pillar_name,
+                        "file_path": rel_path,
+                        "scope": [rel_path],
+                    },
+                )
+            ]
+
+        if envelope.topic == "mesh.proposal.challenged":
+            dependents = list(envelope.payload.get("dependents", []))
+            expanded_scope = [rel_path, *[str(d) for d in dependents]]
+            proposal_id = str(envelope.payload.get("proposal_id", "prop-adjusted"))
+            bus.upsert_blackboard(
+                mission_id=ctx.mission_id,
+                pillar=self.pillar_name,
+                status="CONVERGED",
+                intent_why="Adjusted UI token proposal to include all challenged dependents",
+                hypothesis=f"Expanded scope to {len(expanded_scope)} file(s)",
+                affected_paths=expanded_scope,
+                trace_id=envelope.trace_id,
+            )
+            ctx.negotiation_log.append(
+                {"stage": "ADJUSTED_AND_CONVERGED", "by": self.pillar_name, "scope": expanded_scope}
+            )
+            return [
+                envelope.next_hop(
+                    source_pillar=self.pillar_name,
+                    target_pillar="unigov",
+                    topic="mesh.proposal.converged",
+                    intent_why="Proposal adjusted to satisfy UniReview blast-radius challenge",
+                    idempotency_key=make_idempotency_key("ui-converged", envelope.trace_id, proposal_id),
+                    payload={
+                        "proposal_id": proposal_id,
+                        "proposer": self.pillar_name,
+                        "file_path": rel_path,
+                        "scope": expanded_scope,
+                    },
+                )
+            ]
+
+        return []
+
+
+class UniVerifyMeshAdapter:
+    """Checks deterministic Law-000 & invariant rules on changed files."""
+
+    pillar_name = "univerify"
+    subscribed_topics: Tuple[str, ...] = ("mesh.watch.file_changed",)
+
+    def __init__(
+        self,
+        verify_fn: Optional[Callable[[Path], Tuple[bool, str]]] = None,
+    ) -> None:
+        self._verify_fn = verify_fn
+
+    def on_mesh_event(
+        self,
+        envelope: MeshEnvelope,
+        bus: UniBus,
+        ctx: MeshContext,
+    ) -> List[MeshEnvelope]:
+        rel_path = str(envelope.payload.get("file_path", ""))
+        if not rel_path:
+            return []
+
+        target = ctx.project_root / rel_path
+        passed = True
+        reason = "Invariants clean"
+        if self._verify_fn is not None:
+            passed, reason = self._verify_fn(target)
+        elif target.is_file():
+            text = target.read_text(encoding="utf-8", errors="replace")
+            if "@Suppress(" in text or "# type: ignore" in text:
+                passed = False
+                reason = "Law-000 suppression annotation detected"
+
+        bus.upsert_blackboard(
+            mission_id=ctx.mission_id,
+            pillar=self.pillar_name,
+            status="DONE" if passed else "BLOCKED",
+            intent_why=f"Verifying Law-000 & invariants for {rel_path}",
+            hypothesis=reason,
+            affected_paths=[rel_path],
+            blocking_reason=None if passed else reason,
+            trace_id=envelope.trace_id,
+        )
+        if not passed:
+            return [
+                envelope.next_hop(
+                    source_pillar=self.pillar_name,
+                    target_pillar="unigov",
+                    topic="mesh.verify.failed",
+                    intent_why=reason,
+                    idempotency_key=make_idempotency_key("verify-fail", envelope.trace_id, rel_path),
+                    payload={"file_path": rel_path, "reason": reason},
+                )
+            ]
+        return []
+
+
+class UniGovMeshAdapter:
+    """Sole governance gatekeeper: converts mesh findings & converged proposals into tasks."""
+
+    pillar_name = "unigov"
+    subscribed_topics: Tuple[str, ...] = (
+        "mesh.review.finding",
+        "mesh.verify.failed",
+        "mesh.proposal.converged",
+    )
+
+    def on_mesh_event(
+        self,
+        envelope: MeshEnvelope,
+        bus: UniBus,
+        ctx: MeshContext,
+    ) -> List[MeshEnvelope]:
+        task_record = {
+            "task_id": f"MESH-{make_idempotency_key(envelope.trace_id, envelope.topic, envelope.idempotency_key)[:8]}",
+            "source_pillar": envelope.source_pillar,
+            "topic": envelope.topic,
+            "intent_why": envelope.intent_why,
+            "payload": envelope.payload,
+            "trace_id": envelope.trace_id,
+            "status": "READY",
+        }
+        ctx.proposed_tasks.append(task_record)
+        bus.upsert_blackboard(
+            mission_id=ctx.mission_id,
+            pillar=self.pillar_name,
+            status="DONE",
+            intent_why=f"Governed task queued from {envelope.source_pillar}",
+            hypothesis=f"Queued {task_record['task_id']} ({envelope.topic})",
+            affected_paths=list(envelope.payload.get("scope", [envelope.payload.get("file_path", "")])),
+            trace_id=envelope.trace_id,
+        )
+        return []
+
+
+def build_default_mesh(
+    project_root: Path,
+    *,
+    bus: Optional[UniBus] = None,
+    mission_id: str = "default-mission",
+    blast_fn: Optional[Callable[[Path, str], List[str]]] = None,
+    verify_fn: Optional[Callable[[Path], Tuple[bool, str]]] = None,
+) -> Tuple[MeshDispatcher, MeshContext]:
+    """Wire all 5 reactive pillar adapters onto a UniBus-backed MeshDispatcher."""
+    resolved_bus = bus if bus is not None else UniBus()
+    ctx = MeshContext(project_root=Path(project_root), mission_id=mission_id)
+    dispatcher = MeshDispatcher(bus=resolved_bus, ctx=ctx)
+    dispatcher.register(UniWatchMeshAdapter())
+    dispatcher.register(UniReviewMeshAdapter(blast_fn=blast_fn))
+    dispatcher.register(UiDesignerMeshAdapter())
+    dispatcher.register(UniVerifyMeshAdapter(verify_fn=verify_fn))
+    dispatcher.register(UniGovMeshAdapter())
+    return dispatcher, ctx

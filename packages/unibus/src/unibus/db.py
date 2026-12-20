@@ -77,6 +77,33 @@ CREATE TABLE IF NOT EXISTS agent_heartbeats (
     last_seen TEXT NOT NULL,
     metadata_json TEXT NOT NULL DEFAULT '{}'
 );
+
+-- 6. Live Mesh Shared Blackboard (Pillar Intent & Working Context)
+CREATE TABLE IF NOT EXISTS mesh_blackboard (
+    entry_id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL,
+    pillar TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'WORKING',
+    intent_why TEXT NOT NULL,
+    hypothesis TEXT NOT NULL DEFAULT '',
+    affected_paths_json TEXT NOT NULL DEFAULT '[]',
+    blocking_reason TEXT,
+    trace_id TEXT,
+    ttl_seconds INTEGER NOT NULL DEFAULT 300,
+    expires_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_blackboard_mission ON mesh_blackboard(mission_id, pillar);
+CREATE INDEX IF NOT EXISTS idx_blackboard_expires ON mesh_blackboard(expires_at);
+
+-- 7. Mesh Idempotency Deduplication Ledger
+CREATE TABLE IF NOT EXISTS mesh_dedup (
+    idempotency_key TEXT PRIMARY KEY,
+    trace_id TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mesh_dedup_trace ON mesh_dedup(trace_id);
 """
 
 

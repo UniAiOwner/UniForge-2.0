@@ -147,3 +147,77 @@ class AgentHeartbeatRecord(BaseModel):
         except (ValueError, TypeError) as exc:
             logger.warning("Invalid last_seen timestamp on agent %s: %s", self.agent_name, exc)
             return True
+
+
+class MeshEnvelope(BaseModel):
+    """Causal, loop-bounded 2-way/multi-way message envelope for UniForge Mesh Protocol."""
+
+    trace_id: str = Field(..., description="Root causal trace identifier across reactive hops")
+    causation_id: Optional[str] = Field(None, description="Upstream event/envelope ID that caused this message")
+    hop_count: int = Field(0, ge=0, description="Current reactive hop depth")
+    max_hops: int = Field(3, ge=1, le=10, description="Hard loop-breaker ceiling for reactive chains")
+    idempotency_key: str = Field(..., description="Deterministic dedup key preventing duplicate reactions")
+    source_pillar: str = Field(..., description="Origin pillar name (e.g. uniwatch, ui_designer, unireview)")
+    target_pillar: str = Field("*", description="Target pillar name or '*' for broadcast")
+    topic: str = Field(..., description="Mesh topic (e.g. mesh.watch.file_changed, mesh.proposal.created)")
+    intent_why: str = Field(..., description="Human-readable rationale explaining why this message was emitted")
+    payload: Dict[str, Any] = Field(default_factory=dict, description="Structured JSON payload")
+    created_at: str = Field(default_factory=get_current_utc_iso)
+
+    def can_propagate(self) -> bool:
+        return self.hop_count <= self.max_hops
+
+    def next_hop(
+        self,
+        *,
+        source_pillar: str,
+        target_pillar: str = "*",
+        topic: str,
+        intent_why: str,
+        idempotency_key: str,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> "MeshEnvelope":
+        return MeshEnvelope(
+            trace_id=self.trace_id,
+            causation_id=self.idempotency_key,
+            hop_count=self.hop_count + 1,
+            max_hops=self.max_hops,
+            idempotency_key=idempotency_key,
+            source_pillar=source_pillar,
+            target_pillar=target_pillar,
+            topic=topic,
+            intent_why=intent_why,
+            payload=payload if payload is not None else {},
+        )
+
+
+class BlackboardEntry(BaseModel):
+    """Live shared working-context record so every pillar knows what others are doing and why."""
+
+    entry_id: str = Field(..., description="Unique blackboard entry identifier (e.g. mission:pillar)")
+    mission_id: str = Field(..., description="Active mission or trace identifier")
+    pillar: str = Field(..., description="Owning pillar name")
+    status: str = Field("WORKING", description="WORKING, BLOCKED, CHALLENGED, CONVERGED, DONE")
+    intent_why: str = Field(..., description="Why this pillar is performing this work")
+    hypothesis: str = Field("", description="Current working hypothesis or finding summary")
+    affected_paths_json: str = Field("[]", description="JSON array of affected file paths")
+    blocking_reason: Optional[str] = Field(None, description="Blocker or challenge reason if any")
+    trace_id: Optional[str] = Field(None, description="Associated causal trace ID")
+    ttl_seconds: int = Field(300, ge=1)
+    expires_at: str = Field(..., description="ISO UTC expiration timestamp")
+    updated_at: str = Field(default_factory=get_current_utc_iso)
+
+    def get_affected_paths(self) -> list[str]:
+        try:
+            parsed = json.loads(self.affected_paths_json)
+            return [str(p) for p in parsed] if isinstance(parsed, list) else []
+        except json.JSONDecodeError as exc:
+            logger.debug("Failed to parse affected_paths_json for %s: %s", self.entry_id, exc)
+            return []
+
+    def is_expired(self) -> bool:
+        try:
+            return datetime.now(timezone.utc) > parse_utc_iso(self.expires_at)
+        except (ValueError, TypeError) as exc:
+            logger.warning("Invalid expires_at on blackboard entry %s: %s", self.entry_id, exc)
+            return True
