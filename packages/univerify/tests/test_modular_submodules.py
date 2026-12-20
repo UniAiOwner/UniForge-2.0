@@ -1,8 +1,16 @@
 """Contract tests for modularized univerify artifact and execution submodules."""
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
+from univerify.analysis import orchestrator as orchestrator_facade
+from univerify.analysis.semantic_rules import (
+    CURRENCY_KEYWORDS,
+    _analyze_generic_non_python,
+    _analyze_python_semantic,
+    _is_currency_name,
+)
 from univerify.artifact_checks import (
     evaluate_test_evidence,
     inspect_expected_artifacts,
@@ -93,3 +101,21 @@ def test_uniexec_helpers_contracts(tmp_path: Path) -> None:
     req = build_execution_request("print(1)", "task-1", 5.0)
     assert req.task_id == "task-1"
     assert hasattr(UniExecAdapter, "_build_backend")
+
+
+def test_semantic_rules_submodule_contracts() -> None:
+    assert "paise" in CURRENCY_KEYWORDS
+    assert _is_currency_name("total_amount") is True
+    assert _is_currency_name("total_count") is False
+
+    py_code = "def calc(price: float) -> float:\n    return price\n"
+    tree = ast.parse(py_code)
+    py_findings = _analyze_python_semantic(py_code, tree, "billing.py")
+    assert any(f.rule_id == "LAW-ACC-001-INTEGER-PAISE" for f in py_findings)
+
+    kt_code = "val price: Double = 10.5\n"
+    kt_findings = _analyze_generic_non_python(kt_code, filename="Billing.kt", language="kotlin")
+    assert any(f.rule_id == "LAW-ACC-001-INTEGER-PAISE" for f in kt_findings)
+
+    assert orchestrator_facade._analyze_python_semantic is _analyze_python_semantic
+    assert orchestrator_facade._analyze_generic_non_python is _analyze_generic_non_python

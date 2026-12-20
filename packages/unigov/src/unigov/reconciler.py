@@ -1,23 +1,43 @@
-import logging
-import json
+"""UniGov workspace reality reconciler, ghost-file purger, and state recovery."""
 
-logger = logging.getLogger(__name__)
-import re
+from __future__ import annotations
+
+import json
+import logging
 import sqlite3
 from pathlib import Path
 from typing import List, Optional
+
 import typer
 from rich.console import Console
-from rich.table import Table
 from rich.panel import Panel
+from rich.table import Table
 
+from .constants import is_code_file, normalize_posix_path
 from .llm import generate_structured
-from .models import TaskReconciliationResult, ReconciliationSummary
-from .constants import DEFAULT_IGNORE_DIRS, normalize_posix_path, is_code_file
+from .models import ReconciliationSummary, TaskReconciliationResult
+from .reconciler_discovery import (
+    IGNORED_DIRS,
+    check_tier1_deterministic_completion,
+    extract_code_excerpts,
+    find_candidate_files,
+)
 
+__all__ = [
+    "IGNORED_DIRS",
+    "cascade_task_completions",
+    "check_tier1_deterministic_completion",
+    "extract_code_excerpts",
+    "find_candidate_files",
+    "purge_ghost_files",
+    "reconcile_orphan_files",
+    "reconcile_project",
+    "reconcile_single_task",
+    "recover_workspace_state",
+]
+
+logger = logging.getLogger(__name__)
 console = Console()
-
-IGNORED_DIRS = DEFAULT_IGNORE_DIRS
 
 
 def purge_ghost_files(conn: sqlite3.Connection, root_dir: Path = Path(".")) -> List[str]:
@@ -56,7 +76,7 @@ def purge_ghost_files(conn: sqlite3.Connection, root_dir: Path = Path(".")) -> L
             if len(cleaned_files) != len(raw_files) or cleaned_files != raw_files:
                 conn.execute(
                     "UPDATE tasks SET target_files_json = ? WHERE task_id = ?",
-                    (json.dumps(cleaned_files), tid)
+                    (json.dumps(cleaned_files), tid),
                 )
 
     return purged
@@ -71,7 +91,6 @@ def reconcile_orphan_files(conn: sqlite3.Connection, root_dir: Path = Path("."))
 
     ignore_patterns = load_unigovernor_ignores(root_dir)
 
-    # Collect all currently tracked files in DAG
     tasks = conn.execute("SELECT target_files_json FROM tasks").fetchall()
     tracked = set()
     for t in tasks:
@@ -105,7 +124,7 @@ def reconcile_orphan_files(conn: sqlite3.Connection, root_dir: Path = Path("."))
                 if row:
                     conn.execute(
                         "UPDATE tasks SET target_files_json = ? WHERE task_id = ?",
-                        (json.dumps(combined), sub_id)
+                        (json.dumps(combined), sub_id),
                     )
                 else:
                     _, sub_title, layer = classify_source_file(files[0])
@@ -118,178 +137,26 @@ def reconcile_orphan_files(conn: sqlite3.Connection, root_dir: Path = Path("."))
                             '[]', 'echo "Baseline OK"', 'COMPLETED', CURRENT_TIMESTAMP, 1, 'BASELINE'
                         )
                     """)
-                    conn.execute("""
+                    conn.execute(
+                        """
                         INSERT INTO tasks (
                             task_id, parent_id, level, layer, title, description,
                             target_files_json, verify_cmd, status, completed_at, is_baseline, subsystem
                         ) VALUES (
                             ?, 'M0-BASELINE', 'MODULE', ?, ?, ?, ?, 'echo "Subsystem Verified"', 'COMPLETED', CURRENT_TIMESTAMP, 1, ?
                         )
-                    """, (
-                        sub_id,
-                        layer,
-                        sub_title,
-                        f"Subsystem covering {len(combined)} verified production files.",
-                        json.dumps(combined),
-                        sub_id
-                    ))
+                        """,
+                        (
+                            sub_id,
+                            layer,
+                            sub_title,
+                            f"Subsystem covering {len(combined)} verified production files.",
+                            json.dumps(combined),
+                            sub_id,
+                        ),
+                    )
 
     return newly_registered
-
-
-def find_candidate_files(root_dir: Path, target_files: List[str], task_title: str, task_desc: str) -> List[Path]:
-    """Finds exact or fuzzy-matched files in the project corresponding to a task using path and content indexing."""
-    candidates: List[Path] = []
-    seen = set()
-
-    # 1. Exact or relative path check
-    for tf in target_files:
-        norm = normalize_posix_path(tf)
-        p = root_dir / norm
-        if p.exists() and p.is_file():
-            candidates.append(p)
-            seen.add(p.resolve())
-
-    # 2. Determine primary source directory to search first
-    src_roots = []
-    for cand_dir in [root_dir / "app" / "src" / "main", root_dir / "src", root_dir / "lib"]:
-        if cand_dir.exists() and cand_dir.is_dir():
-            src_roots.append(cand_dir)
-    if not src_roots:
-        src_roots = [root_dir]
-
-    # 3. Extract alphanumeric tokens from target files, title and description
-    tokens = set()
-    for tf in target_files:
-        stem = Path(tf).stem
-        for p in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\d|\W|$)", stem):
-            if len(p) >= 3 and p.lower() not in {"file", "test", "impl", "class"}:
-                tokens.add(p)
-
-    for word in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\d|\W|$)", f"{task_title} {task_desc}"):
-        if len(word) >= 4 and word.lower() not in {"build", "update", "implement", "create", "test", "task", "handle", "atomic"}:
-            tokens.add(word)
-
-    # 4. Use ripgrep (rg) if available to locate relevant files by content tokens
-    exts = {".kt", ".java", ".py", ".ts", ".tsx", ".rs", ".go", ".cpp", ".c", ".h"}
-    rg_matches = []
-    if tokens:
-        pattern = "|".join(re.escape(t) for t in tokens if len(t) >= 3)
-        try:
-            import subprocess
-            for sroot in src_roots:
-                cmd = ["rg", "-l", "-i", pattern, str(sroot)]
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
-                for line in res.stdout.splitlines():
-                    lp = Path(line.strip())
-                    if lp.is_file() and lp.suffix in exts and lp.resolve() not in seen:
-                        rg_matches.append(lp)
-        except (OSError, subprocess.SubprocessError) as exc:
-            logger.debug("ripgrep candidate search skipped: %s", exc)
-
-    # 5. Score candidates by token match density
-    scored = []
-    for p in (candidates + rg_matches):
-        try:
-            content = p.read_text(encoding="utf-8", errors="ignore")
-            # Base score: name match = 3, content token matches = 1 each
-            name_score = sum(3 for t in tokens if t.lower() in p.name.lower())
-            body_score = sum(1 for t in tokens if t.lower() in content.lower())
-            scored.append((name_score + body_score, p))
-        except Exception:
-            scored.append((1, p))
-
-    # Also search by basename if still empty
-    if not scored:
-        stem_keywords = {t.lower() for t in tokens}
-        for sroot in src_roots:
-            for path in sroot.rglob("*"):
-                if any(ignored in path.parts for ignored in IGNORED_DIRS):
-                    continue
-                if path.is_file() and path.suffix in exts:
-                    if path.resolve() in seen:
-                        continue
-                    matches = [kw for kw in stem_keywords if kw in path.name.lower()]
-                    if matches:
-                        scored.append((len(matches), path))
-                        seen.add(path.resolve())
-                        if len(scored) >= 6:
-                            break
-
-    scored.sort(key=lambda x: x[0], reverse=True)
-    final_candidates = list(candidates)
-    seen_final = {c.resolve() for c in candidates}
-    for _, path in scored:
-        if path.resolve() not in seen_final:
-            seen_final.add(path.resolve())
-            final_candidates.append(path)
-        if len(final_candidates) >= 6:
-            break
-
-    return final_candidates
-
-
-def extract_code_excerpts(files: List[Path], max_chars: int = 5000) -> str:
-    """Reads structural definitions (classes, functions, interfaces) from candidate files."""
-    excerpts = []
-    for f in files:
-        try:
-            content = f.read_text(encoding="utf-8", errors="replace")
-            # Limit per file to avoid context bloat
-            snippet = content[:max_chars]
-            rel_path = f.as_posix()
-            excerpts.append(f"--- FILE: {rel_path} ---\n{snippet}\n")
-        except Exception:
-            continue
-    return "\n".join(excerpts)
-
-
-def check_tier1_deterministic_completion(
-    root_dir: Path,
-    candidates: List[Path],
-    target_files: List[str],
-    task_title: str,
-    task_desc: str,
-) -> Optional[TaskReconciliationResult]:
-    """Tier-1: Zero-LLM AST/Symbol/File check.
-    Returns TaskReconciliationResult if conclusive, otherwise None (fallback to LLM).
-    """
-    if not candidates or not target_files:
-        return None
-
-    # Check if all target files exist physically on disk
-    existing_targets = []
-    for tf in target_files:
-        norm_tf = normalize_posix_path(tf)
-        for c in candidates:
-            if norm_tf in normalize_posix_path(c):
-                existing_targets.append(c)
-                break
-
-    if len(existing_targets) == len(target_files):
-        classes_or_functions = []
-        for cand in existing_targets:
-            try:
-                text = cand.read_text(encoding="utf-8", errors="ignore")
-                defs = re.findall(r"(class\s+([A-Za-z0-9_]+)|fun\s+([A-Za-z0-9_]+)|def\s+([A-Za-z0-9_]+)|interface\s+([A-Za-z0-9_]+))", text)
-                for d in defs:
-                    symbol = next(s for s in d[1:] if s)
-                    classes_or_functions.append(symbol)
-            except OSError as exc:
-                logger.debug("Failed to read candidate %s during Tier-1 check: %s", cand, exc)
-
-        if classes_or_functions:
-            title_tokens = [w.lower() for w in re.findall(r"[A-Za-z0-9]+", task_title) if len(w) >= 4 and w.lower() not in {"implement", "update", "build", "create", "task"}]
-            matching_symbols = [sym for sym in classes_or_functions if any(t in sym.lower() for t in title_tokens)]
-            if matching_symbols:
-                return TaskReconciliationResult(
-                    task_id="",
-                    status="COMPLETED",
-                    matched_files=[c.as_posix() for c in existing_targets],
-                    evidence=f"Tier-1 Deterministic AST: Found implemented symbol(s) [{', '.join(matching_symbols[:3])}] in target file(s) ({', '.join(c.name for c in existing_targets)}).",
-                    missing_items=[],
-                )
-    return None
 
 
 def reconcile_single_task(
@@ -304,7 +171,6 @@ def reconcile_single_task(
     desc = task_row["description"]
     target_files = json.loads(task_row["target_files_json"] or "[]")
 
-    # 0. Deterministic Pass-Through for already COMPLETED tasks whose target files exist
     if task_row["status"] == "COMPLETED" and target_files:
         existing_targets = [root_dir / tf for tf in target_files if (root_dir / tf).exists()]
         if len(existing_targets) == len(target_files):
@@ -326,7 +192,6 @@ def reconcile_single_task(
             missing_items=target_files or [title],
         )
 
-    # Tier 1: Deterministic Zero-LLM Check
     tier1_res = check_tier1_deterministic_completion(root_dir, candidates, target_files, title, desc)
     if tier1_res:
         tier1_res.task_id = task_id
@@ -383,14 +248,12 @@ def cascade_task_completions(conn: sqlite3.Connection) -> None:
     """Updates parent modules/milestones and unblocks ready dependent tasks via canonical state machine."""
     from .state_machine import _check_dependencies_completed, rollup_parent_states, transition_task
 
-    # 1. Roll up parents whose children are ALL COMPLETED
     children_rows = conn.execute(
         "SELECT task_id FROM tasks WHERE parent_id IS NOT NULL AND status = 'COMPLETED'"
     ).fetchall()
     for ch in children_rows:
         rollup_parent_states(conn, ch["task_id"], actor="reconciler")
 
-    # 2. Promote PENDING tasks whose dependencies are all COMPLETED to READY
     pending_tasks = conn.execute("SELECT task_id FROM tasks WHERE status = 'PENDING' AND level = 'TASK'").fetchall()
     for pt in pending_tasks:
         tid = pt["task_id"]
@@ -538,7 +401,6 @@ def reconcile_project(
     with conn:
         for r in results:
             if r.status == "COMPLETED":
-                # UG-007 / UG-107: Reconciliation MUST NOT manufacture COMPLETED status without verification evidence.
                 conn.execute(
                     "INSERT INTO audit_logs (task_id, check_type, passed, output_snippet) VALUES (?, 'RECONCILE_OBSERVATION', 1, ?)",
                     (
@@ -566,6 +428,7 @@ def reconcile_project(
                         logger.debug("Skipping illegal IN_PROGRESS transition for %s: %s", r.task_id, exc)
         cascade_task_completions(conn)
         from .invariants import apply_topological_phase_locks
+
         apply_topological_phase_locks(conn)
 
     console.print("[bold green]Success:[/bold green] .antigravity/state.db synchronized with codebase reality.")

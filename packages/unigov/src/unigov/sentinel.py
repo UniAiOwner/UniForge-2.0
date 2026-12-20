@@ -5,264 +5,62 @@ verifies constitutional invariants (Law-000 Zero Suppress, Law ACC-001 Integer C
 Zero Secrets), matches changes against active WBS tasks, and logs live sentinel telemetry.
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import logging
-import re
-import subprocess
-import sys
-from datetime import datetime, timezone
-from pathlib import Path
 import sqlite3
+import sys
 import threading
 import time
-from typing import Dict, Any, List, Optional, Tuple
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
-_uniskill_src = Path(__file__).resolve().parents[3] / "uniskill" / "src"
-if _uniskill_src.exists() and str(_uniskill_src) not in sys.path:
-    sys.path.insert(0, str(_uniskill_src))
-
-try:
-    from watchdog.observers import Observer
-    from watchdog.events import FileSystemEventHandler
-    WATCHDOG_AVAILABLE = True
-except ImportError:
-    WATCHDOG_AVAILABLE = False
-
-from .constants import DEFAULT_IGNORE_DIRS, CODE_EXTENSIONS, normalize_posix_path
+from .constants import CODE_EXTENSIONS, DEFAULT_IGNORE_DIRS, normalize_posix_path
+from .db import get_db, resolve_gov_dir
 from .path_confinement import (
     PathConfinementError,
     canonical_relative_posix,
-    confined_read_text,
     confined_write_text,
     get_root_identity,
     resolve_confined_path,
 )
-from .db import resolve_gov_dir, get_db
+from .sentinel_invariants import (
+    SECRET_SIGNATURES,
+    InvariantViolation,
+    auto_heal_file,
+    check_file_invariants,
+    send_desktop_notification,
+)
+
+try:
+    from watchdog.events import FileSystemEventHandler
+    from watchdog.observers import Observer
+
+    WATCHDOG_AVAILABLE = True
+except ImportError:
+    WATCHDOG_AVAILABLE = False
+
+__all__ = [
+    "SECRET_SIGNATURES",
+    "WATCHDOG_AVAILABLE",
+    "InvariantViolation",
+    "ProjectSentinelHandler",
+    "SentinelState",
+    "SkillsCatalogSentinelHandler",
+    "auto_heal_file",
+    "check_file_invariants",
+    "send_desktop_notification",
+    "start_sentinel_monitor",
+]
 
 logger = logging.getLogger("unigov.sentinel")
 
-
-def send_desktop_notification(title: str, message: str, urgency: str = "normal") -> None:
-    """Fires native Linux desktop notification via notify-send."""
-    try:
-        subprocess.run(["notify-send", "-u", urgency, title, message], check=False, capture_output=True)
-    except (OSError, subprocess.SubprocessError) as exc:
-        logger.debug("Desktop notification failed: %s", exc)
-
-SECRET_SIGNATURES = [
-    "AIzaSy",
-    "BEGIN PRIVATE KEY",
-    "BEGIN RSA PRIVATE KEY",
-    "sk-proj-",
-    "ghp_",
-]
-
-
-class InvariantViolation:
-    def __init__(self, rule_id: str, file_path: str, message: str, severity: str = "ERROR"):
-        self.rule_id = rule_id
-        self.file_path = file_path
-        self.message = message
-        self.severity = severity
-        self.timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "rule_id": self.rule_id,
-            "file_path": self.file_path,
-            "message": self.message,
-            "severity": self.severity,
-            "timestamp": self.timestamp,
-        }
-
-
-def check_file_invariants(
-    file_path: Path,
-    rel_path: str,
-    *,
-    workspace_root: Path | None = None,
-    expected_root_identity: Tuple[int, int] | None = None,
-) -> List[InvariantViolation]:
-    """Inspects a modified code file against Constitutional Laws."""
-    violations: List[InvariantViolation] = []
-    ext = file_path.suffix.lower()
-
-    if ext not in CODE_EXTENSIONS:
-        return violations
-
-    try:
-        resolved = resolve_confined_path(
-            file_path,
-            workspace_root,
-            allow_internal=False,
-            require_exists=True,
-            reject_hardlinks=True,
-            expected_root_identity=expected_root_identity,
-        )
-        content = confined_read_text(
-            resolved,
-            workspace_root,
-            allow_internal=False,
-            reject_hardlinks=True,
-            expected_root_identity=expected_root_identity,
-        )
-    except Exception as exc:
-        violations.append(
-            InvariantViolation(
-                rule_id="INSPECTION_FAILED",
-                file_path=rel_path,
-                message=f"Fail-closed sentinel inspection failure: {type(exc).__name__}: {exc}",
-                severity="CRITICAL",
-            )
-        )
-        return violations
-
-    # Law-000: Zero @Suppress Annotations across Kotlin and Java
-    if ext in (".kt", ".java"):
-        if "@Suppress" in content or "@SuppressWarnings" in content:
-            violations.append(
-                InvariantViolation(
-                    rule_id="LAW-000",
-                    file_path=rel_path,
-                    message="Constitutional Violation: @Suppress annotation detected in production code.",
-                    severity="CRITICAL",
-                )
-            )
-
-    # Security: Secret signatures
-    for sig in SECRET_SIGNATURES:
-        if sig in content:
-            # Skip if inside test mock data or constants definition
-            if "test" not in rel_path.lower() and "constants.py" not in rel_path:
-                violations.append(
-                    InvariantViolation(
-                        rule_id="SEC-001",
-                        file_path=rel_path,
-                        message=f"Secret Token Detected: Found potential secret signature '{sig}'.",
-                        severity="CRITICAL",
-                    )
-                )
-
-    # Constitutional: Zero Devanagari & Zero Transport Metaphors
-    try:
-        from uniskill.invariants import check_devanagari_invariant, check_vehicle_metaphor_invariant
-        devs = check_devanagari_invariant(content)
-        if devs:
-            violations.append(
-                InvariantViolation(
-                    rule_id="LANG-001",
-                    file_path=rel_path,
-                    message=f"Devanagari script detected at line {devs[0][0]}: '{devs[0][1]}'",
-                    severity="HIGH",
-                )
-            )
-        metas = check_vehicle_metaphor_invariant(content)
-        if metas:
-            violations.append(
-                InvariantViolation(
-                    rule_id="NOMEN-001",
-                    file_path=rel_path,
-                    message=f"Forbidden application module metaphor '{metas[0][1]}' detected at line {metas[0][0]}",
-                    severity="HIGH",
-                )
-            )
-    except (ImportError, OSError, RuntimeError) as exc:
-        logger.debug("Optional uniskill invariant check skipped for %s: %s", rel_path, exc)
-
-    return violations
-
-
-def auto_heal_file(
-    file_path: Path,
-    *,
-    workspace_root: Path | None = None,
-    expected_root_identity: Tuple[int, int] | None = None,
-) -> Dict[str, Any]:
-    """Surgically repairs constitutional violations and formatting issues.
-
-    Repairs:
-    1. LAW-000: Strips @Suppress / @SuppressWarnings from Kotlin/Java.
-    2. NOMEN-001 & LANG-001: Sanitizes transport metaphors and Devanagari.
-    3. SKILL.md Frontmatter: Repairs multi-line YAML frontmatter using description: >- block scalar.
-    """
-    try:
-        resolved_path = resolve_confined_path(
-            file_path,
-            workspace_root,
-            allow_internal=False,
-            require_exists=True,
-            reject_hardlinks=True,
-            expected_root_identity=expected_root_identity,
-        )
-        if not resolved_path.is_file():
-            return {"healed": False, "actions": []}
-        content = confined_read_text(
-            resolved_path,
-            workspace_root,
-            allow_internal=False,
-            reject_hardlinks=True,
-            expected_root_identity=expected_root_identity,
-        )
-    except Exception as e:
-        return {"healed": False, "error": str(e), "actions": []}
-
-    actions = []
-    modified_content = content
-    ext = file_path.suffix.lower()
-
-    # 1. LAW-000: Strip @Suppress annotations from Kotlin/Java
-    if ext in (".kt", ".java"):
-        suppress_pattern = re.compile(r'^[ \t]*@(Suppress|SuppressWarnings)\s*\([^)]*\)[ \t]*\n?', re.MULTILINE)
-        if suppress_pattern.search(modified_content):
-            count = len(suppress_pattern.findall(modified_content))
-            modified_content = suppress_pattern.sub('', modified_content)
-            actions.append(f"Stripped {count} @Suppress annotation(s)")
-
-    # 2. LANG-001 & NOMEN-001: Sanitize Devanagari & Transport metaphors
-    if ext in CODE_EXTENSIONS or file_path.name == "SKILL.md":
-        try:
-            from uniskill.upgrader import sanitize_text
-            sanitized = sanitize_text(modified_content)
-            if sanitized != modified_content:
-                modified_content = sanitized
-                actions.append("Sanitized nomenclature/Devanagari")
-        except (ImportError, OSError, RuntimeError) as exc:
-            logger.debug("Optional text sanitization skipped for %s: %s", file_path, exc)
-
-    # 3. SKILL.md Frontmatter repair
-    if file_path.name == "SKILL.md":
-        try:
-            from uniskill.invariants import validate_skill_file
-            val = validate_skill_file(file_path)
-            if not val.get("valid"):
-                from uniskill.upgrader import upgrade_skill_file
-                upg_ok, _upg_msg, upg_details = upgrade_skill_file(file_path)
-                if upg_ok and upg_details.get("promoted"):
-                    actions.append("Repaired SKILL.md YAML 1.2 frontmatter")
-                    return {"healed": True, "actions": actions}
-                if upg_ok:
-                    actions.append(f"Staged governed SKILL.md repair proposal ({upg_details.get('proposal_id')})")
-                    return {"healed": False, "proposal_id": upg_details.get("proposal_id"), "actions": actions}
-        except (ImportError, OSError, RuntimeError) as exc:
-            logger.debug("Optional SKILL.md frontmatter auto-repair skipped for %s: %s", file_path, exc)
-
-    if actions and modified_content != content:
-        try:
-            confined_write_text(
-                resolved_path,
-                modified_content,
-                workspace_root,
-                allow_internal=False,
-                create_parents=False,
-                reject_hardlinks=True,
-                expected_root_identity=expected_root_identity,
-            )
-            return {"healed": True, "actions": actions}
-        except Exception as e:
-            return {"healed": False, "error": str(e), "actions": []}
-
-    return {"healed": len(actions) > 0, "actions": actions}
+_uniskill_src = Path(__file__).resolve().parents[3] / "uniskill" / "src"
+if _uniskill_src.exists() and str(_uniskill_src) not in sys.path:
+    sys.path.insert(0, str(_uniskill_src))
 
 
 class SentinelState:
@@ -284,7 +82,13 @@ class SentinelState:
         self.files_monitored: int = 0
         self.last_pulse: str = time.strftime("%Y-%m-%d %H:%M:%S")
 
-    def record_event(self, event_type: str, file_path: str, message: str, violations: Optional[List[InvariantViolation]] = None):
+    def record_event(
+        self,
+        event_type: str,
+        file_path: str,
+        message: str,
+        violations: Optional[List[InvariantViolation]] = None,
+    ) -> None:
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
         self.last_pulse = ts
 
@@ -295,7 +99,7 @@ class SentinelState:
             "message": message,
         }
         self.recent_events.insert(0, event)
-        self.recent_events = self.recent_events[:50]  # Keep last 50 events
+        self.recent_events = self.recent_events[:50]
 
         if violations:
             for v in violations:
@@ -304,11 +108,11 @@ class SentinelState:
 
         self.save()
 
-    def clear_resolved_violations(self, file_path: str):
+    def clear_resolved_violations(self, file_path: str) -> None:
         self.violations = [v for v in self.violations if v["file_path"] != file_path]
         self.save()
 
-    def save(self):
+    def save(self) -> None:
         try:
             payload = {
                 "active": True,
@@ -319,7 +123,6 @@ class SentinelState:
             }
             payload_text = json.dumps(payload, indent=2)
             if self.workspace_root is not None:
-                # Trusted internal governance state path (.unigov/sentinel.json), never watcher-controlled
                 confined_write_text(
                     self.state_file,
                     payload_text,
@@ -363,10 +166,7 @@ class ProjectSentinelHandler(FileSystemEventHandler if WATCHDOG_AVAILABLE else o
     def should_ignore(self, path_str: str) -> bool:
         norm = normalize_posix_path(path_str)
         parts = norm.split("/")
-        for ignored in DEFAULT_IGNORE_DIRS:
-            if ignored in parts:
-                return True
-        return False
+        return any(ignored in parts for ignored in DEFAULT_IGNORE_DIRS)
 
     def on_modified(self, event):
         if event.is_directory or self.should_ignore(event.src_path):
@@ -378,7 +178,7 @@ class ProjectSentinelHandler(FileSystemEventHandler if WATCHDOG_AVAILABLE else o
             return
         self._process_path(Path(event.src_path), "CREATED")
 
-    def _process_path(self, file_path: Path, action: str):
+    def _process_path(self, file_path: Path, action: str) -> None:
         try:
             resolved_path = resolve_confined_path(
                 file_path,
@@ -412,7 +212,6 @@ class ProjectSentinelHandler(FileSystemEventHandler if WATCHDOG_AVAILABLE else o
         )
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
 
-        # Auto-Heal if enabled and violations present
         healed_actions = []
         if violations and self.auto_heal:
             heal_res = auto_heal_file(
@@ -429,7 +228,6 @@ class ProjectSentinelHandler(FileSystemEventHandler if WATCHDOG_AVAILABLE else o
                     expected_root_identity=self.root_identity,
                 )
 
-        # Log to watch.log
         if violations:
             status = f"VIOLATION ({len(violations)} issues)"
             for v in violations:
@@ -446,12 +244,12 @@ class ProjectSentinelHandler(FileSystemEventHandler if WATCHDOG_AVAILABLE else o
 
         log_line = f"[{ts}] [WATCHDOG] {action} {rel_path} -> {status}"
 
-        # JIT Skill recommendation for modified code files
         jit_line = ""
         ext = file_path.suffix.lower()
         if not violations and action == "MODIFIED" and ext in CODE_EXTENSIONS:
             try:
                 from uniskill.router import route_skills_for_task
+
                 file_tokens = f"{file_path.stem} {rel_path}"
                 jit_skills = route_skills_for_task(file_tokens, top_k=1)
                 if jit_skills and jit_skills[0]["relevance_score"] >= 40.0:
@@ -470,7 +268,6 @@ class ProjectSentinelHandler(FileSystemEventHandler if WATCHDOG_AVAILABLE else o
         except OSError as exc:
             logger.warning("Failed to append watch event to %s: %s", self.watch_log, exc)
 
-        # Record in state.db audit_logs (thread-safe: open per-thread connection for file-backed DBs)
         try:
             row_vals = (
                 "WATCHDOG",
@@ -576,7 +373,6 @@ def start_sentinel_monitor(project_root: Optional[Path] = None, run_forever: boo
     observer = Observer()
     observer.schedule(handler, str(root), recursive=True)
 
-    # Inotify watch on skills root for zero-lag catalog synchronization
     skills_root = Path.home() / ".gemini" / "config" / "skills"
     if skills_root.exists() and skills_root.resolve() != root.resolve():
         skills_handler = SkillsCatalogSentinelHandler()

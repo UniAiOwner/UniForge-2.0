@@ -15,12 +15,21 @@ from unimemory.engine_maintenance import (
 )
 from unimemory.engine_pi_mixin import ProjectIntelligenceEngineMixin
 from unimemory.project_intelligence import cli as pi_cli
+from unimemory.project_intelligence import comparison as pi_comparison
 from unimemory.project_intelligence import context_retriever
 from unimemory.project_intelligence import engine as pi_engine
+from unimemory.project_intelligence import global_approvals as pi_global_approvals
+from unimemory.project_intelligence import traceability as pi_traceability
 from unimemory.project_intelligence.cli_common import console as cli_console
 from unimemory.project_intelligence.cli_common import open_project
 from unimemory.project_intelligence.cli_doctor import run_upis_doctor
 from unimemory.project_intelligence.cli_proposals import proposal_app
+from unimemory.project_intelligence.comparison_builders import (
+    build_comparison_entry,
+    build_comparison_explanation,
+    build_comparison_payload,
+    resolve_existing_knowledge,
+)
 from unimemory.project_intelligence.context_graph import (
     DEPENDENCY_PREDICATES,
     project_scoped_triplets,
@@ -34,10 +43,23 @@ from unimemory.project_intelligence.engine_queries import (
     compute_diagnostics,
     get_project_state_rows,
 )
+from unimemory.project_intelligence.global_provenance import (
+    GlobalGovernanceError,
+    aggregate_approval_operation_id,
+    aggregate_approval_scope,
+    aggregate_source_revision_from_connection,
+)
+from unimemory.project_intelligence.global_schema import init_global_schema
 from unimemory.project_intelligence.resolution import EntityResolver
 from unimemory.project_intelligence.sync_pipeline import (
     chunk_large_text,
     source_id,
+)
+from unimemory.project_intelligence.traceability_helpers import (
+    CANONICAL_TRACEABILITY_STATES,
+    classify_traceability_state,
+    is_test_path,
+    norm_tokens,
 )
 from unimemory.semantic_sync import (
     export_semantic_jsonl,
@@ -52,6 +74,9 @@ def test_modularized_all_exports() -> None:
         (engine_module, ("UniMemoryEngine", "get_engine")),
         (pi_cli, ("upis_app", "context_app", "proposal_app", "doctor_cmd")),
         (context_retriever, ("ProjectContextAssembler", "SCORING_VERSION")),
+        (pi_traceability, ("CANONICAL_TRACEABILITY_STATES", "ENGINE_VERSION", "RequirementTraceabilityEngine")),
+        (pi_comparison, ("ChangeClassification", "PlanComparator")),
+        (pi_global_approvals, ("GlobalApprovalsMixin", "GlobalGovernanceError", "PERMITTED_GLOBAL_CATEGORIES")),
     ]:
         exported = getattr(mod, "__all__", [])
         for symbol in expected:
@@ -152,3 +177,87 @@ def test_context_submodules_contracts(tmp_path: Path) -> None:
         assert timeline["revision_count"] == 0
     finally:
         conn.close()
+
+
+def test_traceability_comparison_and_provenance_submodules_contracts(tmp_path: Path) -> None:
+    assert "COMPLETE" in CANONICAL_TRACEABILITY_STATES
+    assert is_test_path("tests/test_example.py") is True
+    assert is_test_path("src/app/service.py") is False
+    assert "service" in norm_tokens("The Service for Auth")
+
+    state, quality, _action = classify_traceability_state(
+        has_mapping_ambiguity=False,
+        failed_evidence=False,
+        is_stale=False,
+        stale_reasons=[],
+        is_underspecified=False,
+        arch_elements={"Arch"},
+        modules={"Mod"},
+        implementation_files={"src/mod.py"},
+        tests={"tests/test_mod.py"},
+        impl_status="IMPLEMENTED",
+        ver_status="VERIFIED",
+        is_partial_impl=False,
+        has_impl=True,
+        has_test=True,
+        has_verified=True,
+        plan_status="APPROVED",
+    )
+    assert state == "COMPLETE" and quality == "EXPLICIT"
+
+    payload = build_comparison_payload(
+        plan_status="APPROVED",
+        impl_status="NOT_STARTED",
+        ver_status="NOT_VERIFIED",
+        metadata={},
+    )
+    entry = build_comparison_entry(
+        order_idx=0,
+        entity_type="Requirement",
+        canonical_name="ReqAlpha",
+        description="Alpha",
+        classification="ADDITION",
+        recommended_operation="ADD",
+        provenance={"relative_path": "plan.md"},
+        confidence=0.95,
+        certainty="EXPLICIT",
+        evidence=["New item"],
+        payload=payload,
+    )
+    impact, explanation = build_comparison_explanation(
+        relative_path="plan.md",
+        source_category="APPROVED_PLAN",
+        source_version_id="v1",
+        content_hash="abcdef1234567890",
+        compared_items=[entry],
+        conflicts=[],
+        supersessions=[],
+        unresolved_items=[],
+        auth_warnings=[],
+    )
+    assert impact == "I2"
+    assert "1 addition(s)" in explanation["why_change_needed"]
+
+    conn = init_db(tmp_path / "cmp.db")
+    try:
+        assert resolve_existing_knowledge(
+            conn,
+            project_scope="proj_a",
+            canonical_name="Missing",
+            as_of_valid_at=None,
+            as_of_tx_at=None,
+        ) == []
+    finally:
+        conn.close()
+
+    gconn = init_db(tmp_path / "glob.db")
+    try:
+        init_global_schema(gconn)
+        rev = aggregate_source_revision_from_connection(gconn)
+        assert len(rev) == 64
+        scope = aggregate_approval_scope("agg-1", rev)
+        op_id = aggregate_approval_operation_id(scope, operation_type="GLOBAL_AGGREGATE_PROJECTION")
+        assert op_id.startswith("global.aggregate.global_aggregate_projection:")
+        assert issubclass(GlobalGovernanceError, PermissionError)
+    finally:
+        gconn.close()

@@ -13,233 +13,60 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import platform
-import sys
-from datetime import datetime, timezone
-from enum import StrEnum
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, FrozenSet, List, Optional, Protocol, Set, Tuple
-
-from pydantic import BaseModel, Field
+from typing import Any, Callable, Dict, List, Optional, Set
 
 from uniskill.contracts.evidence import EvidenceRecord, TrustTier, evaluate_trust_tier
 from uniskill.contracts.lifecycle import SkillLifecycleState
-from uniskill.contracts.manifest import (
-    SkillManifest,
-    compute_artifact_digest,
-    compute_manifest_digest,
-    verify_manifest_and_artifact,
+from uniskill.contracts.manifest import SkillManifest, compute_manifest_digest
+from uniskill.trust_checks import (
+    _scan_filesystem_security,
+    check_compatibility_assurance,
+    check_dependency_assurance,
+    check_integrity_assurance,
+    check_provenance_assurance,
+)
+from uniskill.trust_models import (
+    CURRENT_UNISKILL_API_VERSION,
+    TRUST_ENGINE_VERSION,
+    EnvironmentProfile,
+    EvidenceResolverPort,
+    IntegrityState,
+    PublisherRecord,
+    PublisherStatus,
+    SigningKeyRecord,
+    SourceVerificationPort,
+    SourceVerificationStatus,
+    TrustAssessmentReport,
+    TrustInvalidationEvent,
+    TrustPolicy,
+    _parse_semver_tuple,
+    _satisfies_version_constraint,
+    normalize_repo_url,
 )
 
-CURRENT_UNISKILL_API_VERSION = "2026.1.0"
-TRUST_ENGINE_VERSION = "1.0.0"
-
-
-def _parse_semver_tuple(ver: str) -> Tuple[int, int, int]:
-    core = ver.split("-", 1)[0].split("+", 1)[0]
-    parts = core.split(".")
-    return int(parts[0]), int(parts[1]), int(parts[2])
-
-
-def _satisfies_version_constraint(version: str, constraint: str) -> bool:
-    c = constraint.strip()
-    v_tup = _parse_semver_tuple(version)
-    if c.startswith(">="):
-        return v_tup >= _parse_semver_tuple(c[2:].strip())
-    if c.startswith("<="):
-        return v_tup <= _parse_semver_tuple(c[2:].strip())
-    if c.startswith("=="):
-        return v_tup == _parse_semver_tuple(c[2:].strip())
-    if c.startswith("^"):
-        req = _parse_semver_tuple(c[1:].strip())
-        return v_tup[0] == req[0] and v_tup >= req
-    return v_tup == _parse_semver_tuple(c)
-
-
-class PublisherStatus(StrEnum):
-    ACTIVE = "ACTIVE"
-    SUSPENDED = "SUSPENDED"
-    REVOKED = "REVOKED"
-
-
-class PublisherRecord(BaseModel):
-    publisher_id: str
-    status: PublisherStatus = PublisherStatus.ACTIVE
-    allowed_repos: FrozenSet[str] = Field(default_factory=frozenset)
-
-
-class SigningKeyRecord(BaseModel):
-    key_id: str
-    publisher_id: str
-    valid_from: datetime
-    expires_at: Optional[datetime] = None
-    revoked: bool = False
-
-    def is_valid_at(self, ref: Optional[datetime] = None) -> Tuple[bool, Optional[str]]:
-        if self.revoked:
-            return False, f"Signing key '{self.key_id}' is REVOKED."
-        now = ref or datetime.now(timezone.utc)
-        vf = self.valid_from if self.valid_from.tzinfo else self.valid_from.replace(tzinfo=timezone.utc)
-        if now < vf:
-            return False, f"Signing key '{self.key_id}' is not valid yet."
-        if self.expires_at is not None:
-            exp = self.expires_at if self.expires_at.tzinfo else self.expires_at.replace(tzinfo=timezone.utc)
-            if now >= exp:
-                return False, f"Signing key '{self.key_id}' is EXPIRED."
-        return True, None
-
-
-class IntegrityState(StrEnum):
-    VERIFIED = "VERIFIED"
-    MISMATCH = "MISMATCH"
-    INCOMPLETE = "INCOMPLETE"
-    UNSUPPORTED = "UNSUPPORTED"
-    INDETERMINATE = "INDETERMINATE"
-
-
-class SourceVerificationStatus(StrEnum):
-    VERIFIED = "VERIFIED"
-    MISMATCH = "MISMATCH"
-    INDETERMINATE = "INDETERMINATE"
-
-
-class SourceVerificationPort(Protocol):
-    def verify_source(self, *, source_repo: str, source_revision: str, expected_digest: Optional[str]) -> SourceVerificationStatus: ...
-
-
-class EvidenceResolverPort(Protocol):
-    def resolve_evidence(self, *, skill_id: str, skill_version: str, artifact_digest: str) -> List[EvidenceRecord]: ...
-
-
-def normalize_repo_url(url: str) -> str:
-    """Normalizes repository URLs to resist trailing-slash, .git, and casing manipulation."""
-    cleaned = url.strip().rstrip("/")
-    if cleaned.endswith(".git"):
-        cleaned = cleaned[:-4]
-    return cleaned.lower()
-
-
-class EnvironmentProfile(BaseModel):
-    """Canonical environment compatibility profile (TR-COMP-001)."""
-
-    os_name: str = Field(default_factory=lambda: platform.system().lower())
-    arch: str = Field(default_factory=lambda: platform.machine().lower())
-    python_version: str = Field(
-        default_factory=lambda: f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
-    )
-    uniskill_api: str = CURRENT_UNISKILL_API_VERSION
-    supported_schemas: FrozenSet[str] = Field(default_factory=lambda: frozenset({"1.0.0"}))
-    uniexec_profile: str = "bwrap-default"
-    max_memory_mb: int = 1024
-    max_cpu_seconds: int = 60
-    allow_network: bool = False
-
-    def profile_digest(self) -> str:
-        canonical = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-class TrustPolicy(BaseModel):
-    """Explicit deterministic, versioned trust policy for WS-06."""
-
-    policy_version: str = "1.0.0"
-    trusted_publishers: FrozenSet[str] = Field(default_factory=frozenset)
-    trusted_repos: FrozenSet[str] = Field(default_factory=frozenset)
-    allowed_permissions: FrozenSet[str] = Field(default_factory=frozenset)
-    required_trust_tier: TrustTier = TrustTier.T4_GOVERNANCE_VERIFIED
-    current_api_version: str = CURRENT_UNISKILL_API_VERSION
-    publisher_registry: Dict[str, PublisherRecord] = Field(default_factory=dict)
-    signing_keys: Dict[str, SigningKeyRecord] = Field(default_factory=dict)
-    environment_profile: EnvironmentProfile = Field(default_factory=EnvironmentProfile)
-
-    def policy_digest(self) -> str:
-        canonical = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-class TrustInvalidationEvent(BaseModel):
-    event_id: str
-    skill_id: str
-    version: str
-    trigger: str
-    reason: str
-    triggered_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-
-class TrustAssessmentReport(BaseModel):
-    """Explainable, reproducible trust assessment output (WS-06.7)."""
-
-    assessment_id: str
-    skill_id: str
-    version: str
-    trusted: bool
-    admission_eligible: bool
-    trust_tier: TrustTier
-    confidence_score: float
-    lifecycle_state: SkillLifecycleState
-    integrity_state: IntegrityState
-    provenance_valid: bool
-    integrity_valid: bool
-    dependencies_valid: bool
-    compatibility_valid: bool
-    provenance_changed: bool = False
-    policy_version: str
-    engine_version: str = TRUST_ENGINE_VERSION
-    environment_digest: str
-    input_snapshot_hash: str
-    blocker_codes: List[str] = Field(default_factory=list)
-    warning_codes: List[str] = Field(default_factory=list)
-    passed_checks: List[str] = Field(default_factory=list)
-    failed_checks: List[str] = Field(default_factory=list)
-    reasons: List[str] = Field(default_factory=list)
-    evidence_ids: List[str] = Field(default_factory=list)
-    assessed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-    def to_trace_dict(self) -> Dict[str, object]:
-        return self.model_dump(mode="json")
-
-    def explain(self) -> str:
-        status = "ELIGIBLE" if self.admission_eligible else "NOT ELIGIBLE"
-        lines = [
-            f"Skill: {self.skill_id}@{self.version} | Admission: {status} | Tier: {self.trust_tier.value}",
-            f"Integrity: {self.integrity_state.value} | Provenance: {self.provenance_valid} | Deps: {self.dependencies_valid} | Compat: {self.compatibility_valid}",
-            f"Policy: v{self.policy_version} | Snapshot: {self.input_snapshot_hash[:12]}",
-        ]
-        if self.blocker_codes:
-            lines.append(f"Blockers: {', '.join(self.blocker_codes)}")
-        if self.reasons:
-            lines.append("Reasons: " + "; ".join(self.reasons))
-        return "\n".join(lines)
-
-    def diff(self, previous: "TrustAssessmentReport") -> Dict[str, object]:
-        return {
-            "trusted_changed": self.trusted != previous.trusted,
-            "tier_before": previous.trust_tier.value,
-            "tier_after": self.trust_tier.value,
-            "new_blockers": sorted(set(self.blocker_codes) - set(previous.blocker_codes)),
-            "resolved_blockers": sorted(set(previous.blocker_codes) - set(self.blocker_codes)),
-            "snapshot_changed": self.input_snapshot_hash != previous.input_snapshot_hash,
-        }
-
-
-def _scan_filesystem_security(skill_dir: Path) -> Tuple[bool, Optional[str]]:
-    """Rejects symlink escapes outside skill_dir and unsupported special files."""
-    if not skill_dir.exists() or not skill_dir.is_dir():
-        return False, f"Skill directory missing: {skill_dir}"
-    root = skill_dir.resolve()
-    for dirpath, dirnames, filenames in os.walk(skill_dir, followlinks=False):
-        dp = Path(dirpath)
-        for name in list(dirnames) + list(filenames):
-            entry = dp / name
-            if entry.is_symlink():
-                try:
-                    target = entry.resolve()
-                except OSError as exc:
-                    return False, f"Unresolvable symlink '{entry}': {exc}"
-                if not target.is_relative_to(root):
-                    return False, f"Symlink escape blocked: '{entry}' -> '{target}'"
-    return True, None
+__all__ = [
+    "CURRENT_UNISKILL_API_VERSION",
+    "TRUST_ENGINE_VERSION",
+    "EnvironmentProfile",
+    "EvidenceResolverPort",
+    "IntegrityState",
+    "PublisherRecord",
+    "PublisherStatus",
+    "SigningKeyRecord",
+    "SourceVerificationPort",
+    "SourceVerificationStatus",
+    "TrustAssessmentReport",
+    "TrustInvalidationEvent",
+    "TrustPolicy",
+    "_parse_semver_tuple",
+    "_satisfies_version_constraint",
+    "_scan_filesystem_security",
+    "assess_skill_trust",
+    "handle_trust_invalidation",
+    "normalize_repo_url",
+]
 
 
 def assess_skill_trust(
@@ -274,218 +101,55 @@ def assess_skill_trust(
         reasons.append("Skill version is REVOKED and cannot be trusted.")
 
     # 1. Provenance Assurance (TR-PROV-001..004)
-    provenance_valid = True
-    pub_id = manifest.provenance.publisher_id
-    if policy.publisher_registry:
-        pub_rec = policy.publisher_registry.get(pub_id)
-        if pub_rec is None or pub_rec.status != PublisherStatus.ACTIVE:
-            provenance_valid = False
-            failed.append("provenance.publisher_active")
-            blockers.append("TR_BLK_PUBLISHER_UNTRUSTED")
-            reasons.append(
-                f"Publisher '{pub_id}' is missing or not ACTIVE in publisher registry."
-            )
-        elif pub_rec.allowed_repos and manifest.provenance.source_repo not in pub_rec.allowed_repos:
-            provenance_valid = False
-            failed.append("provenance.publisher_repo")
-            blockers.append("TR_BLK_REPO_UNTRUSTED")
-            reasons.append(f"Source repo '{manifest.provenance.source_repo}' not allowed for '{pub_id}'.")
-        else:
-            passed.append("provenance.publisher_active")
-
-    if policy.trusted_publishers and pub_id not in policy.trusted_publishers:
-        provenance_valid = False
-        failed.append("provenance.publisher_trusted")
-        blockers.append("TR_BLK_PUBLISHER_UNTRUSTED")
-        reasons.append(f"Untrusted publisher '{pub_id}'.")
-    else:
-        passed.append("provenance.publisher_trusted")
-
-    if policy.trusted_repos:
-        norm_repo = normalize_repo_url(manifest.provenance.source_repo)
-        norm_allowed = {normalize_repo_url(r) for r in policy.trusted_repos}
-        if norm_repo not in norm_allowed:
-            provenance_valid = False
-            failed.append("provenance.repo_trusted")
-            blockers.append("TR_BLK_REPO_UNTRUSTED")
-            reasons.append(f"Untrusted source_repo '{manifest.provenance.source_repo}'.")
-        else:
-            passed.append("provenance.repo_trusted")
-    else:
-        passed.append("provenance.repo_trusted")
-
-    if source_verifier is not None:
-        src_status = source_verifier.verify_source(
-            source_repo=normalize_repo_url(manifest.provenance.source_repo),
-            source_revision=manifest.provenance.source_revision,
-            expected_digest=manifest.provenance.source_digest,
-        )
-        if src_status == SourceVerificationStatus.VERIFIED:
-            passed.append("provenance.source_revision")
-        elif src_status == SourceVerificationStatus.INDETERMINATE:
-            provenance_valid = False
-            failed.append("provenance.source_revision")
-            blockers.append("TR_BLK_SOURCE_INDETERMINATE")
-            reasons.append("Source revision verification returned INDETERMINATE (fail-closed).")
-        else:
-            provenance_valid = False
-            failed.append("provenance.source_revision")
-            blockers.append("TR_BLK_SOURCE_MISMATCH")
-            reasons.append("Source revision or digest mismatch.")
-
-    if signing_key_id is not None or policy.signing_keys:
-        key_rec = policy.signing_keys.get(signing_key_id or "")
-        if key_rec is None or key_rec.publisher_id != pub_id:
-            provenance_valid = False
-            failed.append("provenance.signing_key")
-            blockers.append("TR_BLK_SIGNING_KEY_INVALID")
-            reasons.append(f"Unknown or mismatched signing key '{signing_key_id}' for '{pub_id}'.")
-        else:
-            key_ok, key_err = key_rec.is_valid_at(now)
-            if not key_ok:
-                provenance_valid = False
-                failed.append("provenance.signing_key")
-                blockers.append("TR_BLK_SIGNING_KEY_REVOKED_OR_EXPIRED")
-                reasons.append(key_err or "Signing key invalid.")
-            else:
-                passed.append("provenance.signing_key")
-
-    provenance_changed = False
-    if previous_manifest is not None and (
-        previous_manifest.provenance.publisher_id != pub_id
-        or previous_manifest.provenance.source_repo != manifest.provenance.source_repo
-    ):
-        provenance_changed = True
-        warnings.append("TR_WARN_PROVENANCE_CHANGED")
-        reasons.append("Provenance publisher/source_repo changed between versions.")
+    provenance_valid, provenance_changed = check_provenance_assurance(
+        manifest=manifest,
+        policy=policy,
+        previous_manifest=previous_manifest,
+        signing_key_id=signing_key_id,
+        source_verifier=source_verifier,
+        now=now,
+        passed=passed,
+        failed=failed,
+        blockers=blockers,
+        warnings=warnings,
+        reasons=reasons,
+    )
 
     # 2. Artifact Integrity Assurance (TR-INT-001..004)
-    integrity_state = IntegrityState.VERIFIED
-    integrity_valid = True
-    fs_ok, fs_err = _scan_filesystem_security(skill_dir)
-    if not fs_ok:
-        integrity_valid = False
-        integrity_state = IntegrityState.UNSUPPORTED
-        failed.append("integrity.filesystem_security")
-        blockers.append("TR_BLK_FILESYSTEM_ESCAPE")
-        reasons.append(fs_err or "Filesystem security check failed.")
-    else:
-        integrity_res = verify_manifest_and_artifact(
-            manifest,
-            skill_dir,
-            expected_artifact_digest,
-            signature_verifier=signature_verifier,
-        )
-        if not integrity_res.valid:
-            integrity_valid = False
-            integrity_state = IntegrityState.MISMATCH
-            failed.append("integrity.artifact_and_signature")
-            blockers.append("TR_BLK_ARTIFACT_OR_SIG_MISMATCH")
-            reasons.extend(integrity_res.errors)
-            if any("signature" in e.lower() for e in integrity_res.errors):
-                provenance_valid = False
-        else:
-            passed.append("integrity.artifact_and_signature")
-
-        if declared_files is not None and integrity_valid:
-            art = compute_artifact_digest(skill_dir)
-            actual_files = set(art.file_digests.keys())
-            undeclared = sorted(actual_files - declared_files)
-            missing = sorted(declared_files - actual_files)
-            if missing:
-                integrity_valid = False
-                integrity_state = IntegrityState.INCOMPLETE
-                failed.append("integrity.no_missing_files")
-                blockers.append("TR_BLK_INCOMPLETE_ARTIFACT")
-                reasons.append(f"Missing declared files in artifact: {missing}")
-            elif undeclared:
-                integrity_valid = False
-                integrity_state = IntegrityState.MISMATCH
-                failed.append("integrity.no_undeclared_files")
-                blockers.append("TR_BLK_UNDECLARED_FILES")
-                reasons.append(f"Undeclared files in artifact: {undeclared}")
-            else:
-                passed.append("integrity.file_manifest_match")
+    integrity_valid, integrity_state, signature_invalid = check_integrity_assurance(
+        manifest=manifest,
+        skill_dir=skill_dir,
+        expected_artifact_digest=expected_artifact_digest,
+        declared_files=declared_files,
+        signature_verifier=signature_verifier,
+        passed=passed,
+        failed=failed,
+        blockers=blockers,
+        reasons=reasons,
+    )
+    if signature_invalid:
+        provenance_valid = False
 
     # 3. Dependency Assurance (TR-DEP-001..004)
-    deps_valid = True
-    if manifest.dependencies:
-        dep_map = available_dependency_versions or {}
-        dep_reports = dependency_trust_reports or {}
-        for dep in manifest.dependencies:
-            ver = dep_map.get(dep.skill_id)
-            if not ver or not _satisfies_version_constraint(ver, dep.version_constraint):
-                deps_valid = False
-                reasons.append(
-                    f"Dependency '{dep.skill_id}' ({dep.version_constraint}) unsatisfied (found={ver})."
-                )
-            elif dep.skill_id in dep_reports and not dep_reports[dep.skill_id].trusted:
-                deps_valid = False
-                reasons.append(
-                    f"Transitive/direct dependency '{dep.skill_id}' failed trust assessment."
-                )
-        if deps_valid:
-            passed.append("dependencies.assurance")
-        else:
-            failed.append("dependencies.assurance")
-            blockers.append("TR_BLK_DEPENDENCY_UNTRUSTED")
+    deps_valid = check_dependency_assurance(
+        manifest=manifest,
+        available_dependency_versions=available_dependency_versions,
+        dependency_trust_reports=dependency_trust_reports,
+        passed=passed,
+        failed=failed,
+        blockers=blockers,
+        reasons=reasons,
+    )
 
     # 4. Compatibility Assurance (TR-COMP-001..004)
-    compat_valid = True
-    env = policy.environment_profile
-    if manifest.schema_version not in env.supported_schemas:
-        compat_valid = False
-        failed.append("compatibility.schema")
-        blockers.append("TR_BLK_SCHEMA_UNSUPPORTED")
-        reasons.append(f"Manifest schema '{manifest.schema_version}' not in {sorted(env.supported_schemas)}.")
-    else:
-        passed.append("compatibility.schema")
-
-    if _parse_semver_tuple(env.uniskill_api) < _parse_semver_tuple(manifest.min_uniskill_api):
-        compat_valid = False
-        failed.append("compatibility.uniskill_api")
-        blockers.append("TR_BLK_API_INCOMPATIBLE")
-        reasons.append(
-            f"Requires UniSkill API >= {manifest.min_uniskill_api}, current is {env.uniskill_api}."
-        )
-    else:
-        passed.append("compatibility.uniskill_api")
-
-    req_py = manifest.runtime_requirements.get("python")
-    if isinstance(req_py, str) and req_py.strip():
-        if not _satisfies_version_constraint(env.python_version, req_py):
-            compat_valid = False
-            failed.append("compatibility.python_runtime")
-            blockers.append("TR_BLK_RUNTIME_INCOMPATIBLE")
-            reasons.append(f"Python {env.python_version} does not satisfy '{req_py}'.")
-        else:
-            passed.append("compatibility.python_runtime")
-
-    disallowed_perms = sorted(set(manifest.required_permissions) - set(policy.allowed_permissions))
-    if disallowed_perms:
-        compat_valid = False
-        failed.append("compatibility.permissions")
-        blockers.append("TR_BLK_PERMISSION_DENIED")
-        reasons.append(f"Unauthorized permissions requested: {disallowed_perms}")
-    else:
-        passed.append("compatibility.permissions")
-
-    req_res = manifest.resource_requirements
-    if req_res.max_memory_mb > env.max_memory_mb or req_res.max_cpu_seconds > env.max_cpu_seconds:
-        compat_valid = False
-        failed.append("compatibility.resources")
-        blockers.append("TR_BLK_RESOURCE_LIMIT_EXCEEDED")
-        reasons.append(
-            f"Requested resources ({req_res.max_memory_mb}MB/{req_res.max_cpu_seconds}s) exceed "
-            f"environment limits ({env.max_memory_mb}MB/{env.max_cpu_seconds}s)."
-        )
-    elif req_res.network_required and not env.allow_network:
-        compat_valid = False
-        failed.append("compatibility.network_policy")
-        blockers.append("TR_BLK_NETWORK_POLICY_DENIED")
-        reasons.append("Skill requires network access but EnvironmentProfile disallows network.")
-    else:
-        passed.append("compatibility.resources")
+    compat_valid = check_compatibility_assurance(
+        manifest=manifest,
+        policy=policy,
+        passed=passed,
+        failed=failed,
+        blockers=blockers,
+        reasons=reasons,
+    )
 
     resolved_evidence = list(evidence_records)
     if evidence_resolver is not None:
@@ -536,7 +200,7 @@ def assess_skill_trust(
         SkillLifecycleState.AVAILABLE,
     )
 
-    env_digest = env.profile_digest()
+    env_digest = policy.environment_profile.profile_digest()
     snapshot_payload = {
         "manifest_digest": compute_manifest_digest(manifest),
         "expected_artifact_digest": expected_artifact_digest,
