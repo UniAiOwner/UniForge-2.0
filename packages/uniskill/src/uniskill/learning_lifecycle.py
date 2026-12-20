@@ -505,7 +505,10 @@ class LearningProposalLedger:
                 ),
             )
             conn.execute("COMMIT")
-            return self.get_proposal(prop_id)  # type: ignore[return-value]
+            proposal = self.get_proposal(prop_id)
+            if proposal is None:
+                raise RuntimeError(f"Inserted proposal '{prop_id}' could not be reloaded.")
+            return proposal
         except Exception:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
@@ -662,7 +665,10 @@ class LearningProposalLedger:
                 (target_status.value, _utc_iso(), proposal_id),
             )
             conn.execute("COMMIT")
-            return self.get_proposal(proposal_id)  # type: ignore[return-value]
+            proposal = self.get_proposal(proposal_id)
+            if proposal is None:
+                raise RuntimeError(f"Updated proposal '{proposal_id}' could not be reloaded.")
+            return proposal
         except Exception:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")

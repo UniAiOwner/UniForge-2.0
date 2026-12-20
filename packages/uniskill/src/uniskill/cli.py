@@ -126,22 +126,43 @@ def sync(
         raise typer.Exit(1)
 
 
+def _is_external_vendor_plugin(file_path: Path) -> bool:
+    """Return True for third-party vendor plugin skills outside sovereign skill directories."""
+    posix = file_path.as_posix()
+    return "/.gemini/config/plugins/" in posix or "/.gemini/antigravity/cache/marketplaces/" in posix
+
+
 @app.command()
-def audit():
-    """Deep audit of all skills for YAML 1.2 frontmatter, Devanagari, and transport metaphors."""
+def audit(
+    include_vendor_plugins: bool = typer.Option(
+        False,
+        "--include-vendor-plugins",
+        help="Also audit third-party vendor plugin skills under ~/.gemini/config/plugins/.",
+    ),
+):
+    """Deep audit of sovereign skills for YAML 1.2 frontmatter, Devanagari, and transport metaphors."""
     console.print("[cyan]Running comprehensive constitutional invariants audit across catalog...[/cyan]")
     skills = list_skills()
     violations_count = 0
+    audited_count = 0
+    skipped_vendor = 0
 
     for s in skills:
         file_path = Path(s["file_path"])
+        if not include_vendor_plugins and _is_external_vendor_plugin(file_path):
+            skipped_vendor += 1
+            continue
+        audited_count += 1
         val = validate_skill_file(file_path)
         if not val["valid"]:
             violations_count += 1
             console.print(f"[bold red]VIOLATION:[/bold red] {s['name']} -> {val['errors']}")
 
+    if skipped_vendor:
+        console.print(f"[dim]Skipped {skipped_vendor} external vendor plugin skill(s) (use --include-vendor-plugins to include).[/dim]")
+
     if violations_count == 0:
-        console.print(f"[bold green]100% CLEAN: All {len(skills)} skills pass all constitutional invariants.[/bold green]")
+        console.print(f"[bold green]100% CLEAN: All {audited_count} sovereign skills pass all constitutional invariants.[/bold green]")
     else:
         console.print(f"[bold red]Found {violations_count} skills requiring upgrade/sanitization.[/bold red]")
         raise typer.Exit(1)

@@ -55,6 +55,15 @@ description: >-
         self.assertIsNone(validate_bracket_balance(valid_code))
         self.assertIsNotNone(validate_bracket_balance(invalid_code))
 
+    def test_external_vendor_plugin_detection(self):
+        from pathlib import Path
+        from uniskill.cli import _is_external_vendor_plugin
+
+        self.assertTrue(_is_external_vendor_plugin(Path("/home/uniai/.gemini/config/plugins/gemini-api/skills/genie-4-live-world/SKILL.md")))
+        self.assertTrue(_is_external_vendor_plugin(Path("/home/uniai/.gemini/antigravity/cache/marketplaces/official/skills/foo/SKILL.md")))
+        self.assertFalse(_is_external_vendor_plugin(Path("/home/uniai/.agents/skills/uniforge/SKILL.md")))
+        self.assertFalse(_is_external_vendor_plugin(Path("/home/uniai/.gemini/skills/android-edge-ai/SKILL.md")))
+
 
 if __name__ == "__main__":
     unittest.main()
