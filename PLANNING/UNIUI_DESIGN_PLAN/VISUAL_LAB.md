@@ -1,39 +1,45 @@
 # UniDesign — Visual Identity Laboratory
 
-**Status:** Exploration brief; no visual direction is approved.
+**Status:** Approved visual direction; detailed token, component and interaction specifications remain in progress.
 
-## 1. Working personality hypothesis
+## 1. Approved visual direction
 
-A balanced expression of human warmth, futurism and professional precision. The visual language should feel advanced without becoming science-fiction decoration, warm without becoming childish, and sophisticated without becoming cold.
+The user has approved:
+- **Direction:** Hybrid.
+- **Interface feel:** Intelligent.
+- **Information density:** Adaptive.
+- **Flagship visual reference:** UniDesign Adaptive Business Dashboard (saved reference image).
 
 Working phrase: **Intelligence with Human Warmth.**
 
-## 2. Four territories to explore independently
+The approved direction is a synthesis, not a literal equal blend and not a universal dashboard template.
 
-### A — Organic Intelligence
-- Warm, calm, human-centred atmosphere.
-- Ivory, cream and restrained warm accents are candidates, not locked tokens.
-- Soft depth and layered surfaces where they clarify hierarchy.
-- Risk: may look generic, soft or overly close to existing consumer-product aesthetics.
+## 2. Hybrid material language
 
-### B — Spatial Intelligence
+The four visual territories are now ingredients in one coherent system:
+
+### Organic Intelligence — warmth
+- Calm, approachable foundational surfaces.
+- Warm neutral canvas and restrained warm accents.
+- Soft depth where it clarifies hierarchy.
+- Guardrail: avoid generic softness or low-contrast surfaces.
+
+### Spatial Intelligence — relationships
 - Layered workspaces, spatial relationships and contextual panels.
 - Translucency only where it supports hierarchy and orientation.
-- Risk: visual clutter, contrast issues and rendering/performance cost.
+- Guardrail: avoid visual clutter, contrast problems and unnecessary rendering cost.
 
-### C — Precision Intelligence
+### Precision Intelligence — clarity
 - Strong information architecture, typography, grids and purposeful geometry.
 - High legibility and professional confidence.
-- Risk: may feel clinical, corporate or emotionally cold.
+- Guardrail: preserve warmth and avoid a cold, clinical experience.
 
-### D — Dynamic Intelligence
+### Dynamic Intelligence — adaptation
 - Context-driven composition and meaningful transitions.
 - Adaptive information hierarchy and task-specific workspaces.
-- Risk: instability, loss of user orientation and excessive motion.
+- Guardrail: preserve orientation, stability, reversibility and user control.
 
-These are distinct territories for comparison, not instructions to blend all four.
-
-## 3. Dimensions to investigate
+## 3. Dimensions to specify
 
 - Color: semantic roles, contrast, light/dark modes and contextual accents.
 - Typography: editorial display hierarchy plus functional data typography.
@@ -43,14 +49,16 @@ These are distinct territories for comparison, not instructions to blend all fou
 - Motion: state communication, continuity, reduced-motion support and interruption cost.
 - Composition: responsive, adaptive and stable layout rules.
 - Iconography: coherent metaphor, legibility and platform conventions.
+- Density: task-aware information grouping with stable navigation and user override.
 
 ## 4. Required visual artefacts
 
-1. Four original moodboards and visual identity hypotheses.
+1. Semantic token specification with light/dark and accessibility mappings.
 2. Signature component studies: navigation, cards, panels, buttons, data views and command surfaces.
 3. Six screen explorations: Discover/Home, Focus Workspace, Intelligence View, Interaction Surface, Multi-task Workspace and Experience Control.
 4. One flagship UniCortex workspace with the same task represented at L0, L1, L2 and L3.
 5. Visual DNA specification: tokens, typography, geometry, surfaces, depth, motion and component rules.
+6. Responsive, text-scaling, reduced-motion, high-contrast and assistive-technology states.
 
 Reference images may inform research, but final work must be original and must not reproduce another brand's distinctive trade dress.
 
@@ -66,7 +74,7 @@ Reference images may inform research, but final work must be original and must n
 | Accessibility | 10% |
 | Technical feasibility | 10% |
 
-Score each territory with evidence and document trade-offs. Do not select a winner solely by subjective preference.
+Score concrete prototypes with evidence and document trade-offs. The user's visual-direction approval does not replace usability, accessibility or technical validation.
 
 ## 6. Adaptive-state test
 
@@ -76,4 +84,4 @@ Use one representative workflow and test:
 - L2 Adaptive: apply bounded, reversible composition changes.
 - L3 Generative: compose from approved components and validated contracts only.
 
-At every level, test predictability, user override, explanation, accessibility and fallback.
+At every level, test predictability, user override, explanation, accessibility, state isolation and fallback.
