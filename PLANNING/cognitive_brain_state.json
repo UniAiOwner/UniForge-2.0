@@ -1,19 +1,19 @@
 {
   "project_name": "UniForge-2.0-offline",
   "project_root": "/media/uniai/UniAi/PROJECTS_MIGRATED/UniForge-2.0-offline",
-  "last_brain_sync_iso": "2026-12-20T22:11:47.073637",
+  "last_brain_sync_iso": "2026-12-20T23:47:18.557348",
   "memory_tier_status": {
     "tier_0_working_memory": "ACTIVE (Subagent mailboxes, scratchpad, reactive context)",
     "tier_1_symbolic_ast": "SYNCHRONIZED (0 files, 0 LOC, 0 AST symbols, 0 Entities, 0 Composables; stacks=python)",
-    "tier_2_episodic_memory": "SYNCHRONIZED (99 chronological dev log milestones)",
-    "tier_3_semantic_graph": "SYNCHRONIZED (HippoRAG 2 PageRank across 10 subprojects)",
+    "tier_2_episodic_memory": "SYNCHRONIZED (105 chronological dev log milestones)",
+    "tier_3_semantic_graph": "SYNCHRONIZED (HippoRAG 2 PageRank across 11 subprojects)",
     "tier_4_epistemic_invariants": "ENFORCED (Law-000 Zero-Shortcut & Scope Isolation)"
   },
   "monorepo_metrics": {
     "tech_stacks": [
       "python"
     ],
-    "active_subprojects_count": 10,
+    "active_subprojects_count": 11,
     "subprojects": [
       "packages/councils",
       "packages/ui_designer",
@@ -23,6 +23,7 @@
       "packages/unimemory",
       "packages/unireview",
       "packages/uniskill",
+      "packages/unitie",
       "packages/univerify",
       "packages/uniwatch"
     ],
@@ -33,14 +34,17 @@
     "ast_symbols_count": 0,
     "entities_count": 0,
     "composables_count": 0,
-    "latest_milestone": "## \ud83d\udcc5 Date: 2026-12-20 \u2014 Option 3, Option 2 & Option 4: Live Cgroup v2 Sweep, Pre-Commit/CI Docs Gate & Final `v2.0.0` Seal"
+    "latest_milestone": "## \ud83d\udcc5 Date: 2026-12-20 \u2014 System Installation, Holographic Brain Seal & `v2.1.0` Release Tag"
   },
   "quality_gates": {
     "verification_mode": "SYNC_ONLY_NO_TESTS_EXECUTED",
     "holographic_db_present": true,
     "unigov_state_db_present": true,
     "unigov_task_counts": {
-      "COMPLETED": 1
+      "BLOCKED": 3,
+      "COMPLETED": 1,
+      "PENDING": 4,
+      "READY": 1
     }
   },
   "roadmap_execution_status": {
@@ -142,7 +146,13 @@
     "phase_96_option_2__deep_dead_code_audit": "COMPLETED",
     "phase_97_option_c___option_a__univerify_c": "COMPLETED",
     "phase_98_hierarchical_readme_coverage__59": "COMPLETED",
-    "phase_99_option_3__option_2___option_4__l": "COMPLETED"
+    "phase_99_option_3__option_2___option_4__l": "COMPLETED",
+    "phase_100_unitie_plan_sync__evidence_rag": "COMPLETED",
+    "phase_101_uf_tie_01_____m2_arch_01___incu": "COMPLETED",
+    "phase_102_uf_tie_02___historical_intellig": "COMPLETED",
+    "phase_103_uf_tie_03______uf_tie_08___comp": "COMPLETED",
+    "phase_104_formal_promotion___packages_unit": "COMPLETED",
+    "phase_105_system_installation__holographic": "COMPLETED"
   },
   "deliberative_reasoning_gate": {
     "engine": "UniCortexDeliberativeReasoner v2.0",
