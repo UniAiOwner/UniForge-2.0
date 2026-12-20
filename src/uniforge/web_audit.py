@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import re
 import shutil
@@ -135,7 +136,7 @@ def _run_playwright_viewport_audit(
 ) -> Dict[str, Any]:
     """Run real headless Chromium checks across Mobile (390x844) and Desktop (1440x900) if Playwright is installed."""
     try:
-        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+        sync_playwright = importlib.import_module("playwright.sync_api").sync_playwright
     except ImportError:
         return {"browser_audit_executed": False, "reason": "playwright Python package not installed"}
 

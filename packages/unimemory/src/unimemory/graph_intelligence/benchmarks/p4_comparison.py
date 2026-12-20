@@ -8,6 +8,7 @@ import tracemalloc
 from collections import defaultdict
 from collections.abc import Sequence
 from enum import StrEnum
+from typing import Protocol
 
 from pydantic import Field
 
@@ -29,7 +30,7 @@ from unimemory.graph_intelligence.benchmarks.p4_dataset import (
     generate_p4_benchmark_dataset,
     verify_anti_leakage,
 )
-from unimemory.graph_intelligence.contracts import ContractModel
+from unimemory.graph_intelligence.contracts import ContractModel, GraphProjection
 from unimemory.graph_intelligence.engines.neogfm_adapter import NeoGFMAdapter
 from unimemory.graph_intelligence.engines.pykeen_adapter import PyKEENAdapter
 
@@ -81,8 +82,17 @@ def _percentile(values: Sequence[float], pct: float) -> float:
     return round(ordered[idx], 4)
 
 
+class _CandidateRanker(Protocol):
+    def rank_candidates(
+        self,
+        projection: GraphProjection,
+        source_id: str,
+        candidates: Sequence[str],
+    ) -> list[tuple[str, float]]: ...
+
+
 def _evaluate_ranker_on_dataset(
-    ranker: object,
+    ranker: _CandidateRanker,
     dataset: P4BenchmarkDataset,
     *,
     k: int = 5,
@@ -106,7 +116,7 @@ def _evaluate_ranker_on_dataset(
                 nid for nid in dataset.all_node_ids if nid != src and (src, nid) not in train_pairs
             ]
             t0 = time.perf_counter()
-            scored = ranker.rank_candidates(proj, src, candidates)  # type: ignore[attr-defined]
+            scored = ranker.rank_candidates(proj, src, candidates)
             latencies_ms.append((time.perf_counter() - t0) * 1000.0)
             ranked_ids = [cid for cid, _ in scored]
             score_map = {cid: float(sc) for cid, sc in scored}
@@ -211,7 +221,7 @@ def run_p4_multi_seed_comparison(
 
         for ds in datasets:
             if b_name == "CommonNeighbors":
-                ranker: object = CommonNeighborsBaseline()
+                ranker: _CandidateRanker = CommonNeighborsBaseline()
             elif b_name == "AdamicAdar":
                 ranker = AdamicAdarBaseline()
             elif b_name == "ResourceAllocation":

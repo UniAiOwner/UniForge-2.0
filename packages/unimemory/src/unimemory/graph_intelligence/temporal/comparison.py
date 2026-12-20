@@ -7,11 +7,12 @@ import time
 import tracemalloc
 from collections import defaultdict
 from collections.abc import Sequence
+from typing import Protocol
 
 from pydantic import Field
 
 from unimemory.graph_intelligence.benchmarks.metrics import hits_at_k, reciprocal_rank
-from unimemory.graph_intelligence.contracts import ContractModel
+from unimemory.graph_intelligence.contracts import ContractModel, GraphProjection
 from unimemory.graph_intelligence.temporal.adapters import (
     GraphitiPatternAdapter,
     TGNTemporalAdapter,
@@ -56,8 +57,19 @@ def _percentile(values: Sequence[float], pct: float) -> float:
     return round(ordered[idx], 4)
 
 
+class _TemporalRanker(Protocol):
+    def rank_candidates(
+        self,
+        projection: GraphProjection,
+        source_id: str,
+        candidates: Sequence[str],
+        *,
+        as_of: str,
+    ) -> list[tuple[str, float]]: ...
+
+
 def _eval_temporal_ranker(
-    ranker: object,
+    ranker: _TemporalRanker,
     dataset: TemporalDataset,
     *,
     k: int = 5,
@@ -87,7 +99,7 @@ def _eval_temporal_ranker(
         for src, relevant in sorted(by_source.items()):
             candidates = [nid for nid in all_node_ids if nid != src]
             t0 = time.perf_counter()
-            scored = ranker.rank_candidates(  # type: ignore[attr-defined]
+            scored = ranker.rank_candidates(
                 hist_proj,
                 src,
                 candidates,
@@ -117,7 +129,7 @@ def run_temporal_comparison(
 ) -> TemporalComparisonReport:
     """Run multi-seed temporal benchmark with strict anti-future-leakage verification."""
     datasets = [generate_temporal_dataset(seed=s) for s in seeds]
-    models: list[tuple[str, object]] = [
+    models: list[tuple[str, _TemporalRanker]] = [
         ("TemporalRuleReasoner", TemporalRuleReasoner()),
         ("RecencyBaseline", RecencyBaseline()),
     ]
