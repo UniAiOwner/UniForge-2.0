@@ -25,6 +25,9 @@ from uniskill.promotion_engine import (
     PromotionTransactionState,
     SyncStatus,
 )
+from uniskill.promotion_models import PROMOTION_SCHEMA_VERSION
+from uniskill.promotion_recovery import _PromotionRecoveryMixin
+from uniskill.promotion_tx import _PromotionTxMixin
 from univerify.artifact_verifier import (
     ArtifactExpectation,
     ArtifactOperation,
@@ -394,3 +397,10 @@ class TestUFMA02WP2PromotionEngine(unittest.TestCase):
         snap.write_text("CORRUPTED", encoding="utf-8")
         with self.assertRaises(LearningLifecycleError):
             self.evo.rollback_version(skill_id="rb-skill", target_version="1.0.1")
+
+
+def test_promotion_submodules_direct_contract() -> None:
+    """Verify split promotion_models, promotion_tx, and promotion_recovery modules directly."""
+    assert PROMOTION_SCHEMA_VERSION >= 2
+    assert issubclass(DurablePromotionEngine, _PromotionTxMixin)
+    assert issubclass(DurablePromotionEngine, _PromotionRecoveryMixin)

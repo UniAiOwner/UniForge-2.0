@@ -2156,3 +2156,32 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-20 — CODE_COMPACTNESS Phase 5 (unified_invocation & promotion_engine Modularization)
+
+### 🚀 Major Achievements:
+- Split `packages/unigov/src/unigov/unified_invocation.py` (1213 LOC) into 4 cohesive, cycle-free `< 550 LOC` modules with preserved `__all__` re-exports:
+  - `unified_invocation_models.py` (172 LOC)
+  - `unified_invocation_executors.py` (358 LOC)
+  - `unified_invocation_dispatcher.py` (546 LOC)
+  - `unified_invocation.py` (257 LOC)
+- Split `packages/uniskill/src/uniskill/promotion_engine.py` (1162 LOC) into 4 cohesive, cycle-free `< 550 LOC` modules with preserved `__all__` re-exports:
+  - `promotion_models.py` (260 LOC)
+  - `promotion_tx.py` (434 LOC)
+  - `promotion_recovery.py` (354 LOC)
+  - `promotion_engine.py` (221 LOC)
+- Updated `tests/test_uf_ma_02_wp3_p3_sync_and_write_closure.py::test_p3b_unigov_monitor_loop_never_auto_syncs` to inspect both `unigov.cli` and `unigov.cli_commands.execution_and_watch`, and added direct submodule contract assertions in `tests/test_uf_ma_02_wp2_promotion.py`.
+
+### 🧪 Verification:
+- `uniforge evolve awareness --no-persist`: `Modules: 448 | Test Files: 269 | Total LOC: 113756 | Tarjan SCC Cycles: 0 | Untested High-Blast (>=3): 0`.
+- `ruff check`: `All checks passed!` across all modified source and test files.
+- `pytest -q`: `102 passed in 39.88s` across `uf_ma_07`, `ode015..018`, and `uf_ma_02` suites.
+
+### 📌 Current State:
+- Zero circular dependencies, zero untested high-blast modules, and all Phase 5 target modules strictly under 550 LOC.
+
+### 📝 Next Steps:
+- Proceed to `CODE_COMPACTNESS` Phase 6 (`unibus.bus` at `1075 LOC` and `unigov.screen_renderer` at `1043 LOC`).
+
+---
+*Signed by: Shoeb Ahmad*
