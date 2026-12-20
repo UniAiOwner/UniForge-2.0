@@ -2458,3 +2458,25 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-20 — `UF-TIE-02`: Historical Intelligence & `TemporalEvidenceLedger` Prototype
+
+### 🚀 Major Achievements:
+- **Derived `TemporalEvidenceLedger` (`research/unitie/src/unitie/ledger.py`)**: SQLite WAL store (`.uniforge/unitie.db`) with content-addressed SHA-256 `blobs`, incremental `watermarks`, bi-temporal `commits`/`commit_deltas`, and zero-future-leakage `reconstruct_snapshot` preserving `renamed_from`/`supersedes` lineage.
+- **Git History & Rename-Lineage Ingestor (`research/unitie/src/unitie/history.py`)**: Incremental `rev-list` watermark ingestion with `git diff-tree -M` rename detection, full 64-char SHA-256 blob hashing, and automatic shallow-repository (`partial_history`) detection.
+- **Secret & PII Redaction (`research/unitie/src/unitie/redaction.py`)**: Scrubs tokens, private keys, and author emails (`hash_author_identity`) prior to persistence.
+
+### 🧪 Verification:
+- `PYTHONPATH=research/unitie/src pytest -q research/unitie/tests tests/test_pillar_gates.py`: **`11 passed in 5.28s`**.
+- `ruff check research/unitie/`: **`All checks passed!`**.
+- `uniforge evolve docs --strict`: **`PASS` (`59/59` READMEs, `0` broken links)**.
+- Live smoke ingest on `UniForge-2.0-offline` (`max_commits=10`): **`commits=10, shallow=False, artifacts=133, sha=36ebbd74af4f`**.
+
+### 📌 Current State:
+- `UF-TIE-02` (`What was it?` foundation) implemented and verified inside `research/unitie/`.
+
+### 📝 Next Steps:
+- Proceed to `UF-TIE-03`: Current-State Intelligence & Documented-vs-Actual Drift Projector.
+
+---
+*Signed by: Shoeb Ahmad*

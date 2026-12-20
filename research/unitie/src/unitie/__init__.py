@@ -18,6 +18,9 @@ from unitie.contracts import (
     TemporalEdge,
     TemporalSystemSnapshot,
 )
+from unitie.history import HistoryIngestReport, ingest_git_history
+from unitie.ledger import TemporalEvidenceLedger
+from unitie.redaction import hash_author_identity, scrub_sensitive_text
 
 __all__ = [
     "ArtifactKind",
@@ -30,10 +33,15 @@ __all__ = [
     "Forecast",
     "ForecastOutcome",
     "GovernanceReadPort",
+    "HistoryIngestReport",
     "MemoryReadPort",
     "SandboxExecPort",
     "ScenarioResult",
     "ScenarioSpec",
     "TemporalEdge",
+    "TemporalEvidenceLedger",
     "TemporalSystemSnapshot",
+    "hash_author_identity",
+    "ingest_git_history",
+    "scrub_sensitive_text",
 ]
