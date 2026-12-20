@@ -3,7 +3,7 @@
 **Status:** Exploratory planning baseline with user-approved visual direction; not yet an approved product implementation specification.  
 **Working codename:** UniUI Design Plan  
 **Intended platform identity:** UniDesign  
-**Version:** 0.5.0-draft  
+**Version:** 0.6.0-draft  
 **Last reconciled:** 2026-12-21
 
 ## Purpose
@@ -40,6 +40,7 @@ The approved image is a visual north star, not a pixel-perfect template or a sou
 - [Master vision and plan](MASTER_PLAN.md)
 - [Visual Constitution v1.0](VISUAL_CONSTITUTION.md)
 - [Visual System Specification v1.0 draft](VISUAL_SYSTEM_SPECIFICATION.md)
+- [Component Architecture v1.0 draft](COMPONENT_ARCHITECTURE.md)
 - [Prior-art research and competitive landscape](PRIOR_ART_RESEARCH.md)
 - [Protocol interoperability review](PROTOCOL_INTEROPERABILITY_REVIEW.md)
 - [A2UI Android / Jetpack Compose feasibility assessment](A2UI_ANDROID_FEASIBILITY.md)
@@ -62,6 +63,7 @@ The approved image is a visual north star, not a pixel-perfect template or a sou
 9. Prefer interoperability and reuse over creating a proprietary protocol without evidence of a concrete gap.
 10. The approved visual reference guides atmosphere and design intent; it does not mandate identical layouts across products.
 11. Treat numerical token values in draft specifications as candidates until contrast, localization, platform and user testing validate them.
+12. Treat shared components as contracts with evidence, not merely reusable visual wrappers.
 
 ## Relationship to UniForge 2.0
 
@@ -78,8 +80,10 @@ This folder is a planning artifact stored in UniForge 2.0 for continuity and col
 - [x] User-approved visual direction recorded: Hybrid / Intelligent / Adaptive density.
 - [x] Visual Constitution v1.0 formalization drafted and indexed.
 - [x] Visual System Specification v1.0 draft created with candidate semantic tokens, scales, component contracts and conformance checklist.
+- [x] Component Architecture v1.0 draft created with component taxonomy, state separation, adaptation permissions, event model and catalog governance.
+- [ ] Define anatomy/state matrices for first 15–20 components.
 - [ ] Validate all palette pairs and finalize light/dark token mappings.
-- [ ] Complete component anatomy/state matrices and platform mappings.
+- [ ] Complete responsive patterns and platform mappings.
 - [ ] Run isolated A2UI v0.9.1 Android compatibility spike; no production dependency authorized.
 - [ ] Build native Compose component showcase and flagship interactive prototype.
 - [ ] Validate L0–L3 behaviour, accessibility, user control and task outcomes.
