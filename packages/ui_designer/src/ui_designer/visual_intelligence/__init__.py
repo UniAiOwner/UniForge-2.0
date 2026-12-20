@@ -25,6 +25,14 @@ from ui_designer.visual_intelligence.models import (
     VisualRegion,
     VisualSourceKind,
 )
+from ui_designer.visual_intelligence.omniparser_adapter import (
+    OmniParserProbe,
+    OmniParserScreenMap,
+    OmniParserState,
+    ParsedUIElement,
+    parse_omniparser_detections,
+    probe_omniparser,
+)
 from ui_designer.visual_intelligence.refinement import RefinementEngine
 from ui_designer.visual_intelligence.regression import VisualRegressionEngine
 from ui_designer.visual_intelligence.structure import VisualStructureExtractor
@@ -32,6 +40,10 @@ from ui_designer.visual_intelligence.structure import VisualStructureExtractor
 __all__ = [
     "BoundingBox",
     "DesignTokenMapping",
+    "OmniParserProbe",
+    "OmniParserScreenMap",
+    "OmniParserState",
+    "ParsedUIElement",
     "RefinementEngine",
     "RefinementExecutionResult",
     "RefinementProposal",
@@ -57,4 +69,6 @@ __all__ = [
     "VisualRegressionEngine",
     "VisualSourceKind",
     "VisualStructureExtractor",
+    "parse_omniparser_detections",
+    "probe_omniparser",
 ]

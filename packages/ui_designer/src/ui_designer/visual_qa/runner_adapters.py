@@ -133,6 +133,46 @@ test('{screenshot_name} visual and WCAG AA audit', async ({{ page }}) => {{
 """
 
 
+def generate_composable_preview_scanner_test(
+    package_name: str,
+    scan_package: str,
+) -> str:
+    """Generates a ComposablePreviewScanner + Roborazzi test scanning all @Preview composables."""
+    return f"""package {package_name}
+
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import sergio.sastre.composable.preview.scanner.android.AndroidComposablePreviewScanner
+import sergio.sastre.composable.preview.scanner.android.AndroidPreviewInfo
+import sergio.sastre.composable.preview.scanner.core.preview.ComposablePreview
+
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class AutoPreviewRoborazziTest(
+    private val preview: ComposablePreview<AndroidPreviewInfo>,
+) {{
+    companion object {{
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters
+        fun values(): List<ComposablePreview<AndroidPreviewInfo>> =
+            AndroidComposablePreviewScanner()
+                .scanPackageTrees("{scan_package}")
+                .getPreviews()
+    }}
+
+    @Test
+    fun snapshotPreview() {{
+        captureRoboImage("${{preview.methodName}}.png") {{
+            preview()
+        }}
+    }}
+}}
+"""
+
+
 def run_roborazzi_verify(project_root: Path, task: str = "verifyRoborazziDebug") -> VisualQARunResult:
     """Executes Roborazzi Gradle verification if configured, otherwise fails closed."""
     probe = probe_roborazzi_runner(project_root)

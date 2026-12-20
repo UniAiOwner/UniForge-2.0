@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Tuple
+from typing import Dict, Tuple
 
 _HEX6_RE = re.compile(r"[0-9a-fA-F]{6}")
 
@@ -62,3 +62,135 @@ def ensure_contrast(fg_hex: str, bg_hex: str, min_ratio: float = 4.5) -> str:
         if contrast_ratio(candidate, bg_hex) >= min_ratio:
             return candidate
     return "#0F172A" if bg_lum > 0.4 else "#F8FAFC"
+
+
+# --- SAPC-APCA (0.0.98G-4g) Perceptual Contrast & CIE L* Tonal Palette ---
+
+_APCA_SA_98G_NORM_BG = 0.56
+_APCA_SA_98G_NORM_TXT = 0.57
+_APCA_SA_98G_REV_TXT = 0.62
+_APCA_SA_98G_REV_BG = 0.65
+_APCA_BLK_THRS = 0.022
+_APCA_BLK_CLMP = 1.414
+_APCA_SCALE_BOW = 1.14
+_APCA_SCALE_WOB = 1.14
+_APCA_LO_BOW_OFFSET = 0.027
+_APCA_LO_WOB_OFFSET = 0.027
+_APCA_LO_CLIP = 0.1
+_APCA_DELTA_Y_MIN = 0.0005
+
+_M3_TONE_STOPS = (0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 99, 100)
+
+
+def _apca_luminance(hex_color: str) -> float:
+    """Compute SAPC-APCA Y luminance using 2.4 sRGB exponent."""
+    r, g, b = _hex_to_rgb(hex_color)
+    y = (
+        0.2126729 * ((r / 255.0) ** 2.4)
+        + 0.7151522 * ((g / 255.0) ** 2.4)
+        + 0.0721750 * ((b / 255.0) ** 2.4)
+    )
+    if y < _APCA_BLK_THRS:
+        y += (_APCA_BLK_THRS - y) ** _APCA_BLK_CLMP
+    return y
+
+
+def apca_contrast(fg_hex: str, bg_hex: str) -> float:
+    """
+    Compute SAPC-APCA (0.0.98G-4g) perceptual lightness contrast (Lc in [-108, +106]).
+    Positive Lc = dark text on light background; negative Lc = light text on dark background.
+    """
+    y_txt = _apca_luminance(fg_hex)
+    y_bg = _apca_luminance(bg_hex)
+    if abs(y_bg - y_txt) < _APCA_DELTA_Y_MIN:
+        return 0.0
+
+    if y_bg > y_txt:
+        sapc = ((y_bg ** _APCA_SA_98G_NORM_BG) - (y_txt ** _APCA_SA_98G_NORM_TXT)) * _APCA_SCALE_BOW
+        if sapc < _APCA_LO_CLIP:
+            return 0.0
+        return round((sapc - _APCA_LO_BOW_OFFSET) * 100.0, 2)
+
+    sapc = ((y_bg ** _APCA_SA_98G_REV_BG) - (y_txt ** _APCA_SA_98G_REV_TXT)) * _APCA_SCALE_WOB
+    if sapc > -_APCA_LO_CLIP:
+        return 0.0
+    return round((sapc + _APCA_LO_WOB_OFFSET) * 100.0, 2)
+
+
+def meets_apca_body(fg_hex: str, bg_hex: str, min_lc: float = 60.0) -> bool:
+    """Returns True when |Lc| >= min_lc (APCA body text readability standard)."""
+    return abs(apca_contrast(fg_hex, bg_hex)) >= min_lc
+
+
+def meets_apca_large(fg_hex: str, bg_hex: str, min_lc: float = 45.0) -> bool:
+    """Returns True when |Lc| >= min_lc (APCA large/display text readability standard)."""
+    return abs(apca_contrast(fg_hex, bg_hex)) >= min_lc
+
+
+def hex_to_cie_tone(hex_color: str) -> float:
+    """Compute Material 3 CIE L* perceptual tone in [0.0, 100.0] from sRGB hex."""
+    y = relative_luminance(hex_color)
+    kappa = 24389.0 / 27.0
+    epsilon = 216.0 / 24389.0
+    ft = y * kappa / 100.0 if y <= epsilon else (1.16 * (y ** (1.0 / 3.0)) - 0.16) * 100.0 / 100.0
+    if y <= epsilon:
+        l_star = y * kappa
+    else:
+        l_star = 116.0 * (y ** (1.0 / 3.0)) - 16.0
+    _ = ft
+    return round(max(0.0, min(100.0, l_star)), 2)
+
+
+def _tone_to_relative_y(tone: float) -> float:
+    t = max(0.0, min(100.0, tone))
+    if t <= 8.0:
+        return t / (24389.0 / 27.0)
+    return ((t + 16.0) / 116.0) ** 3
+
+
+def cie_tonal_palette(seed_hex: str) -> Dict[int, str]:
+    """
+    Generate a Material 3 13-stop CIE L* tonal palette (0..100) from a seed hex color,
+    preserving hue ratios while binary-searching scale to hit exact CIE L* tone.
+    """
+    r0, g0, b0 = _hex_to_rgb(seed_hex)
+    lin0 = [
+        (c / 255.0) / 12.92 if (c / 255.0) <= 0.03928 else (((c / 255.0) + 0.055) / 1.055) ** 2.4
+        for c in (r0, g0, b0)
+    ]
+    y0 = 0.2126 * lin0[0] + 0.7152 * lin0[1] + 0.0722 * lin0[2]
+    if y0 <= 1e-6:
+        lin0 = [1.0, 1.0, 1.0]
+
+    palette: Dict[int, str] = {}
+    for stop in _M3_TONE_STOPS:
+        if stop == 0:
+            palette[0] = "#000000"
+            continue
+        if stop == 100:
+            palette[100] = "#FFFFFF"
+            continue
+        target_y = _tone_to_relative_y(float(stop))
+        lo, hi = 0.0, 1.0
+        best_rgb = (0, 0, 0)
+        # Mix toward black (if target_y < y0) or white (if target_y >= y0) to hit exact target_y
+        anchor = [0.0, 0.0, 0.0] if target_y < y0 else [1.0, 1.0, 1.0]
+        for _ in range(24):
+            mid = 0.5 * (lo + hi)
+            mix_lin = [lin0[i] + (anchor[i] - lin0[i]) * mid for i in range(3)]
+            y_cur = 0.2126 * mix_lin[0] + 0.7152 * mix_lin[1] + 0.0722 * mix_lin[2]
+            if (target_y < y0 and y_cur > target_y) or (target_y >= y0 and y_cur < target_y):
+                lo = mid
+            else:
+                hi = mid
+            srgb = [
+                12.92 * c if c <= 0.0031308 else 1.055 * (c ** (1.0 / 2.4)) - 0.055
+                for c in mix_lin
+            ]
+            best_rgb = (
+                int(round(max(0.0, min(1.0, srgb[0])) * 255.0)),
+                int(round(max(0.0, min(1.0, srgb[1])) * 255.0)),
+                int(round(max(0.0, min(1.0, srgb[2])) * 255.0)),
+            )
+        palette[stop] = _rgb_to_hex(*best_rgb)
+    return palette

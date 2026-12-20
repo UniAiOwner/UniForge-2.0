@@ -1,8 +1,13 @@
 """Design system package for UniUiDesigner 1.0."""
 
 from ui_designer.design_system.color_engine import (
+    apca_contrast,
+    cie_tonal_palette,
     contrast_ratio,
     ensure_contrast,
+    hex_to_cie_tone,
+    meets_apca_body,
+    meets_apca_large,
     relative_luminance,
 )
 from ui_designer.design_system.dtcg_codec import (
@@ -28,6 +33,8 @@ __all__ = [
     "FramePacingResult",
     "SmoothnessBudgetSpec",
     "SmoothnessGateViolation",
+    "apca_contrast",
+    "cie_tonal_palette",
     "compile_dtcg_to_compose_kotlin",
     "contrast_ratio",
     "decide_loading_indicator",
@@ -36,6 +43,9 @@ __all__ = [
     "evaluate_pagination",
     "evaluate_touch_feedback",
     "export_dtcg_json",
+    "hex_to_cie_tone",
+    "meets_apca_body",
+    "meets_apca_large",
     "parse_dtcg_json",
     "relative_luminance",
 ]
