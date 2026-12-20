@@ -14,6 +14,7 @@ import pytest
         ("unigov", "unigov.cli"),
         ("councils", "councils.cli"),
         ("deliberate", "councils.cli"),
+        ("ui-designer", "ui_designer.cli"),
         ("uniexec", "uniexec.cli"),
     ],
 )

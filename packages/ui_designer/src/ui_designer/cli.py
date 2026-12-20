@@ -28,6 +28,7 @@ ui_app = typer.Typer(
     help="UniUiDesigner (Pillar #10): Canonical UI/UX contracts, foundation status & engineering CLI",
     no_args_is_help=True,
 )
+app = ui_app
 contract_app = typer.Typer(
     name="contract",
     help="Validate and inspect UniDesign Contract (UDC) v1.0 specifications",
