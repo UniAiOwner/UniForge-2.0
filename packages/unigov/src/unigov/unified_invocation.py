@@ -538,7 +538,11 @@ class UnifiedInvocationDispatcher:
             retriever: Any = None
             mem_eng: Any = None
             try:
-                from unimemory.project_intelligence.registry import ProjectRegistry
+                from unigov._pillar_ports import resolve_pillar_symbol
+                ProjectRegistry = resolve_pillar_symbol(
+                    "unimemory.project_intelligence.registry",
+                    "ProjectRegistry",
+                )
 
                 project_id = self.project_root.name
                 memory_registry = ProjectRegistry(

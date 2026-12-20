@@ -557,7 +557,10 @@ class AgentTurnLedger:
                 event_type=EventType.STATUS_CHANGE,
                 payload={"from": current.value, "to": target_status.value, "reason": reason},
             )
-            return self.get_turn(turn_id)  # type: ignore[return-value]
+            updated = self.get_turn(turn_id)
+            if updated is None:
+                raise RuntimeError(f"Turn '{turn_id}' disappeared after transition")
+            return updated
 
     def recover_interrupted_turns(self) -> List[str]:
         """Mark stale RUNNING turns as INTERRUPTED and append a RECOVERY event."""

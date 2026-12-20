@@ -8,8 +8,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from unigov._pillar_ports import resolve_pillar_symbol
 from unigov.governance_approvals import create_approval_request
-from unimemory.project_intelligence.global_intelligence import GlobalIntelligenceLayer
 
 
 APPROVE_OPERATION = "GLOBAL_AGGREGATE_PROJECTION"
@@ -18,7 +18,7 @@ REVOKE_OPERATION = "GLOBAL_AGGREGATE_PROJECTION_REVOKE"
 
 def request_global_aggregate_projection_approval(
     governance_db_path: Path | str,
-    global_layer: GlobalIntelligenceLayer,
+    global_layer: Any,
     *,
     aggregate_id: str,
 ) -> dict[str, Any]:
@@ -47,7 +47,7 @@ def request_global_aggregate_projection_approval(
 
 def finalize_global_aggregate_projection_approval(
     governance_db_path: Path | str,
-    global_layer: GlobalIntelligenceLayer,
+    global_layer: Any,
     *,
     approval_request_id: str,
 ) -> str:
@@ -92,7 +92,7 @@ def finalize_global_aggregate_projection_approval(
 
 def request_global_aggregate_projection_revocation(
     governance_db_path: Path | str,
-    global_layer: GlobalIntelligenceLayer,
+    global_layer: Any,
     *,
     approval_reference: str,
 ) -> dict[str, Any]:
@@ -135,7 +135,7 @@ def request_global_aggregate_projection_revocation(
 
 def finalize_global_aggregate_projection_revocation(
     governance_db_path: Path | str,
-    global_layer: GlobalIntelligenceLayer,
+    global_layer: Any,
     *,
     approval_reference: str,
     revocation_request_id: str,
@@ -155,7 +155,7 @@ CONTRIBUTION_APPROVE_OPERATION = "GLOBAL_CONTRIBUTION_APPROVAL"
 
 def request_project_sharing_authorization(
     governance_db_path: Path | str,
-    global_layer: GlobalIntelligenceLayer,
+    global_layer: Any,
     *,
     project_id: str,
     retention_policy: str = "REVOKE_UNPUBLISHED_AND_DECREMENT",
@@ -181,7 +181,7 @@ def request_project_sharing_authorization(
 
 def finalize_project_sharing_authorization(
     governance_db_path: Path | str,
-    global_layer: GlobalIntelligenceLayer,
+    global_layer: Any,
     *,
     project_id: str,
     approval_request_id: str,
@@ -198,7 +198,7 @@ def finalize_project_sharing_authorization(
 
 def request_project_sharing_withdrawal(
     governance_db_path: Path | str,
-    global_layer: GlobalIntelligenceLayer,
+    global_layer: Any,
     *,
     project_id: str,
 ) -> dict[str, Any]:
@@ -225,7 +225,7 @@ def request_project_sharing_withdrawal(
 
 def finalize_project_sharing_withdrawal(
     governance_db_path: Path | str,
-    global_layer: GlobalIntelligenceLayer,
+    global_layer: Any,
     *,
     project_id: str,
     approval_request_id: str,
@@ -240,7 +240,7 @@ def finalize_project_sharing_withdrawal(
 
 def request_global_contribution_approval(
     governance_db_path: Path | str,
-    global_layer: GlobalIntelligenceLayer,
+    global_layer: Any,
     *,
     contribution_id: str,
 ) -> dict[str, Any]:
@@ -263,7 +263,7 @@ def request_global_contribution_approval(
 
 def finalize_global_contribution_approval(
     governance_db_path: Path | str,
-    global_layer: GlobalIntelligenceLayer,
+    global_layer: Any,
     *,
     contribution_id: str,
     approval_request_id: str,
@@ -289,9 +289,13 @@ def request_upis_proposal_approval(
     decision: str = "APPROVED",
 ) -> dict[str, Any]:
     """Create a UniGov request bound to a specific UPIS proposal revision and content hash."""
-    from unimemory.project_intelligence.proposals import (
-        upis_proposal_approval_scope,
-        upis_proposal_operation_id,
+    upis_proposal_approval_scope = resolve_pillar_symbol(
+        "unimemory.project_intelligence.proposals",
+        "upis_proposal_approval_scope",
+    )
+    upis_proposal_operation_id = resolve_pillar_symbol(
+        "unimemory.project_intelligence.proposals",
+        "upis_proposal_operation_id",
     )
 
     scope = upis_proposal_approval_scope(

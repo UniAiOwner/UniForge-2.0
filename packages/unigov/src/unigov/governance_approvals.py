@@ -997,6 +997,6 @@ def verify_governance_decision_in_db(
         return False, f"GOVERNANCE_DB_ERROR: {exc}", {}
 
 
-from unibus.contracts import register_governance_verifier as _register_governance_verifier  # noqa: E402
+from unigov._pillar_ports import resolve_pillar_symbol as _resolve_pillar_symbol
 
-_register_governance_verifier(verify_governance_decision_in_db)
+_resolve_pillar_symbol("unibus.contracts", "register_governance_verifier")(verify_governance_decision_in_db)
