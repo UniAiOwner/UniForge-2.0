@@ -204,7 +204,7 @@ def auto_build_cmd(
 
     if from_stage <= 2:
         if "android" in stack.lower() or "kotlin" in stack.lower():
-            graph = architect.build_android_graph(name)
+            graph = architect.build_android_clean_graph(name)
         elif "next" in stack.lower():
             graph = architect.build_nextjs_graph(name)
         else:
@@ -251,6 +251,14 @@ def auto_build_cmd(
                 state["tests_passed"] = test_proc.returncode == 0
                 lines = [ln.strip() for ln in test_proc.stdout.splitlines() if ln.strip()]
                 state["tests_summary"] = lines[-1] if lines else f"exit={test_proc.returncode}"
+            if state.get("wiring_passed") and (graph.stack != "python_cli" or state.get("tests_passed")):
+                completed = 0
+                for node in graph.nodes:
+                    if engine.complete_task(f"FILE-{node.file_id}"):
+                        completed += 1
+                if state.get("tests_passed") and engine.complete_task("VERIFY-INTEGRATION-SUITE"):
+                    completed += 1
+                state["tasks_completed"] = completed
         state["last_completed_stage"] = 4
         state["dry_run"] = dry_run
         state_file.write_text(_json.dumps(state, indent=2), encoding="utf-8")

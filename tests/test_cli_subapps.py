@@ -45,3 +45,40 @@ def test_cli_subapp_android_rag_design_and_invent_commands(tmp_path: Path) -> No
 
     res_inv = runner.invoke(app, ["invent", "research", "SQLite WAL", "--offline-only"])
     assert res_inv.exit_code == 0, res_inv.output
+
+
+def test_cli_auto_build_multi_stack_and_python_cli_passes(tmp_path: Path) -> None:
+    runner = CliRunner()
+
+    py_repo = tmp_path / "py_app"
+    py_repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(py_repo)], check=True)
+    res_py = runner.invoke(
+        app,
+        ["auto-build", "Offline retail khata CLI", "--repo", str(py_repo), "--name", "KhataBox", "--stack", "python_cli", "--json"],
+    )
+    assert res_py.exit_code == 0, res_py.output
+    py_data = json.loads(res_py.stdout)
+    assert py_data["last_completed_stage"] == 4
+    assert py_data["wiring_passed"] is True
+    assert py_data["tests_passed"] is True
+    assert py_data["tasks_completed"] >= 5
+
+    next_repo = tmp_path / "next_app"
+    res_next = runner.invoke(
+        app,
+        ["auto-build", "Web ledger", "--repo", str(next_repo), "--name", "WebApp", "--stack", "nextjs_postgres", "--json"],
+    )
+    assert res_next.exit_code == 0, res_next.output
+    next_data = json.loads(res_next.stdout)
+    assert next_data["wiring_passed"] is True
+    assert (next_repo / "src" / "domain" / "types.ts").is_file()
+
+    kt_repo = tmp_path / "kt_app"
+    res_kt = runner.invoke(
+        app,
+        ["auto-build", "Android khata", "--repo", str(kt_repo), "--name", "ShopApp", "--stack", "kotlin_android", "--dry-run", "--json"],
+    )
+    assert res_kt.exit_code == 0, res_kt.output
+    kt_data = json.loads(res_kt.stdout)
+    assert kt_data["planned_files"] >= 10

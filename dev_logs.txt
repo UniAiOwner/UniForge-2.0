@@ -1992,3 +1992,27 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-20 — UniForge 2.0 Release Hardening, Multi-Stack Auto-Build & Master Merge (v2.0.0)
+
+### 🚀 Major Achievements:
+- Fixed UDS server shutdown race in `packages/unibus/src/unibus/uds.py` and `test_unibus_hardening.py` (0 asyncio teardown warnings).
+- Scoped `OpengrepTaintAdapter` test in `packages/councils/tests/test_specialists_ast.py` to `tmp_path`, cutting test runtime from 60.88s to <10s.
+- Added `.rs`, `.rt`, `.antt` structural & proof inspection in `packages/unireview/src/unireview/engine.py`.
+- Fixed monorepo pytest issues (`_uncommitted_wip` exclusion in `pyproject.toml`, multiprocessing `spawn` `sys.path` in `test_ue11_key_and_workspace.py`, and `--timeout` propagation in `src/uniforge/activator.py`).
+- Upgraded `uniforge auto-build` (`src/uniforge/spec_architect.py` & `src/uniforge/cli.py`) to fix `build_android_clean_graph`, synthesize runnable `python_cli` / `nextjs_postgres` / `kotlin_android` starters, run `pytest` in Stage 4, and sync passing verification into `.unigov/state.db`.
+- Added direct CLI & `auto-build` multi-stack regression tests in `tests/test_cli_subapps.py`.
+
+### 🧪 Verification:
+- `ruff` repo-wide critical check (`src packages tests`): passed cleanly.
+- Full monorepo `pytest` prior to release upgrade: `1547 passed, 18 skipped, 0 failed, 0 warnings`.
+- Post-upgrade `pytest tests/test_cli_subapps.py tests/test_ode015_orchestration_integration.py` + `uniforge doctor` (20/20): verified green.
+
+### 📌 Current State:
+- Tagged `v2.0.0` on `master`, synced to `origin/master`.
+
+### 📝 Next Steps:
+- Return to active product delivery (`UniRetail` / `UniLedger` / `UniEstate` / `UniTerminal`) using UniForge 2.0.
+
+---
+*Signed by: Shoeb Ahmad*

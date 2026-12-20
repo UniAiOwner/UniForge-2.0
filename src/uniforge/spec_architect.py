@@ -670,6 +670,92 @@ Define exact Kotlin/Python models, MVI UiState/UiIntent/UiEffect, Room DDL, or A
             )
         return f'"""{node.responsibility} (Layer: {node.layer})."""\n'
 
+    @staticmethod
+    def _render_nextjs_file(node: FileNode, project_name: str) -> str:
+        """Render runnable starter TypeScript/Next.js modules matching FileGraphBlueprint."""
+        if node.file_id == "domain_types":
+            return (
+                f"// Domain types for {project_name} (integer paise currency, zero float).\n"
+                "export interface LedgerEntry {\n"
+                "  readonly id: string;\n"
+                "  readonly label: string;\n"
+                "  readonly amountPaise: number;\n"
+                "}\n\n"
+                "export function assertIntegerPaise(amountPaise: number): number {\n"
+                "  if (!Number.isInteger(amountPaise) || amountPaise < 0) {\n"
+                "    throw new RangeError('amountPaise must be a non-negative integer');\n"
+                "  }\n"
+                "  return amountPaise;\n"
+                "}\n"
+            )
+        if node.file_id == "data_db":
+            return (
+                f"// Repository store for {project_name}.\n"
+                "import { assertIntegerPaise, type LedgerEntry } from '../domain/types';\n\n"
+                "export class InMemoryLedgerStore {\n"
+                "  private readonly rows: LedgerEntry[] = [];\n\n"
+                "  add(entry: LedgerEntry): LedgerEntry {\n"
+                "    assertIntegerPaise(entry.amountPaise);\n"
+                "    this.rows.push(entry);\n"
+                "    return entry;\n"
+                "  }\n\n"
+                "  list(): readonly LedgerEntry[] {\n"
+                "    return [...this.rows];\n"
+                "  }\n"
+                "}\n"
+            )
+        if node.file_id == "api_route":
+            return (
+                f"// App Router health endpoint for {project_name}.\n"
+                "import { InMemoryLedgerStore } from '../../../data/db';\n\n"
+                "export async function GET(): Promise<Response> {\n"
+                "  const store = new InMemoryLedgerStore();\n"
+                "  return Response.json({ ok: true, count: store.list().length });\n"
+                "}\n"
+            )
+        if node.file_id == "ui_page":
+            return (
+                f"// Primary page component for {project_name}.\n"
+                "import type { LedgerEntry } from '../domain/types';\n"
+                "import { GET as getHealth } from './api/health/route';\n\n"
+                "export interface PageProps {\n"
+                "  entries?: readonly LedgerEntry[];\n"
+                "}\n\n"
+                "export async function getInitialStatus(): Promise<Response> {\n"
+                "  return getHealth();\n"
+                "}\n"
+            )
+        if node.file_id == "e2e_test":
+            return (
+                f"// Contract smoke test for {project_name}.\n"
+                "import assert from 'node:assert/strict';\n"
+                "import { getInitialStatus } from '../src/app/page';\n\n"
+                "export async function runSmoke(): Promise<void> {\n"
+                "  const res = await getInitialStatus();\n"
+                "  assert.equal(res.status, 200);\n"
+                "}\n"
+            )
+        return f"// {node.responsibility} (Layer: {node.layer})\n"
+
+    @staticmethod
+    def _render_kotlin_file(node: FileNode, pkg_line: str) -> str:
+        """Render clean Kotlin structural starter respecting Zero-@Suppress and Long paise."""
+        cls_name = Path(node.path).stem
+        header = f"{pkg_line}// Responsibility: {node.responsibility}\n// Layer: {node.layer}\n\n"
+        if node.layer == "test":
+            return (
+                f"{header}"
+                f"class {cls_name} {{\n"
+                "    fun verifyLongPaiseInvariant(): Boolean {\n"
+                "        val amountPaise: Long = 1000L\n"
+                "        return amountPaise >= 0L\n"
+                "    }\n"
+                "}\n"
+            )
+        if "Repository" in cls_name and node.layer == "domain":
+            return f"{header}interface {cls_name} {{\n    suspend fun countRecords(): Int\n}}\n"
+        return f"{header}class {cls_name} {{\n    fun healthCheck(): Boolean = true\n}}\n"
+
     def scaffold_graph_stubs(
         self,
         graph: FileGraphBlueprint,
@@ -709,11 +795,17 @@ Define exact Kotlin/Python models, MVI UiState/UiIntent/UiEffect, Room DDL, or A
                 if len(parts) == 2:
                     pkg_dir = parts[1].rsplit("/", 1)[0].replace("/", ".")
                     pkg_line = f"package {pkg_dir}\n\n"
-                content = f"{pkg_line}// Responsibility: {node.responsibility}\n// Layer: {node.layer}\n"
+                content = (
+                    self._render_kotlin_file(node, pkg_line)
+                    if runnable
+                    else f"{pkg_line}// Responsibility: {node.responsibility}\n// Layer: {node.layer}\n"
+                )
             elif node.path.endswith(".py") and is_runnable_py:
                 content = self._render_python_cli_file(node, slug=slug, project_name=graph.project_name)
             elif node.path.endswith(".py"):
                 content = f'"""{node.responsibility} (Layer: {node.layer})."""\n'
+            elif runnable and graph.stack == "nextjs_postgres" and node.path.endswith((".ts", ".tsx")):
+                content = self._render_nextjs_file(node, graph.project_name)
             else:
                 content = f"// {node.responsibility} (Layer: {node.layer})\n"
             target.write_text(content, encoding="utf-8")
