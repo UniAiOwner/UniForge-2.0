@@ -3,7 +3,7 @@
 **Status:** Exploratory planning baseline with user-approved visual direction; not yet an approved product implementation specification.  
 **Working codename:** UniUI Design Plan  
 **Intended platform identity:** UniDesign  
-**Version:** 0.4.0-draft  
+**Version:** 0.5.0-draft  
 **Last reconciled:** 2026-12-21
 
 ## Purpose
@@ -39,6 +39,7 @@ The approved image is a visual north star, not a pixel-perfect template or a sou
 
 - [Master vision and plan](MASTER_PLAN.md)
 - [Visual Constitution v1.0](VISUAL_CONSTITUTION.md)
+- [Visual System Specification v1.0 draft](VISUAL_SYSTEM_SPECIFICATION.md)
 - [Prior-art research and competitive landscape](PRIOR_ART_RESEARCH.md)
 - [Protocol interoperability review](PROTOCOL_INTEROPERABILITY_REVIEW.md)
 - [A2UI Android / Jetpack Compose feasibility assessment](A2UI_ANDROID_FEASIBILITY.md)
@@ -60,6 +61,7 @@ The approved image is a visual north star, not a pixel-perfect template or a sou
 8. Keep this folder temporary until the UniDesign repository and governance model are formally established.
 9. Prefer interoperability and reuse over creating a proprietary protocol without evidence of a concrete gap.
 10. The approved visual reference guides atmosphere and design intent; it does not mandate identical layouts across products.
+11. Treat numerical token values in draft specifications as candidates until contrast, localization, platform and user testing validate them.
 
 ## Relationship to UniForge 2.0
 
@@ -75,10 +77,12 @@ This folder is a planning artifact stored in UniForge 2.0 for continuity and col
 - [x] Initial human-factors synthesis added; full-text HCI review and user validation remain open.
 - [x] User-approved visual direction recorded: Hybrid / Intelligent / Adaptive density.
 - [x] Visual Constitution v1.0 formalization drafted and indexed.
-- [ ] Review constitution for internal consistency and convert it into testable token/component specifications.
+- [x] Visual System Specification v1.0 draft created with candidate semantic tokens, scales, component contracts and conformance checklist.
+- [ ] Validate all palette pairs and finalize light/dark token mappings.
+- [ ] Complete component anatomy/state matrices and platform mappings.
 - [ ] Run isolated A2UI v0.9.1 Android compatibility spike; no production dependency authorized.
-- [ ] Visual token and component specifications with contrast and responsive validation.
-- [ ] Flagship interactive prototype and L0–L3 comparative validation.
+- [ ] Build native Compose component showcase and flagship interactive prototype.
+- [ ] Validate L0–L3 behaviour, accessibility, user control and task outcomes.
 - [ ] Experience policy/adaptation contract feasibility specification.
 - [ ] UniAER threat, safety and adaptation-governance review.
 - [ ] Independent architecture review.
