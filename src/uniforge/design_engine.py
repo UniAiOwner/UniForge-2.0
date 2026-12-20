@@ -6,408 +6,29 @@ Note: ``UniUiDesigner`` (``uniforge.ui_designer``) is the canonical UI engine.
 
 from __future__ import annotations
 
-import hashlib
-import html
 import json
 import logging
-import re
-import sqlite3
-import urllib.error
-import urllib.request
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
-
-from pydantic import BaseModel, Field
+from typing import Any, Dict, List, Optional
 
 from ui_designer.design_system.color_engine import (
     contrast_ratio as contrast_ratio,
     ensure_contrast as ensure_contrast,
     relative_luminance as relative_luminance,
 )
+from uniforge.design_engine_learning import DesignLearningEngine
+from uniforge.design_engine_models import (
+    ARCHETYPE_PRESETS,
+    BUILTIN_LEARNED_PATTERNS,
+    CURATED_DESIGN_FEEDS,
+    ColorTokens,
+    DesignAuditReport,
+    DesignGenerateResult,
+    DesignPatternCard,
+    DesignSystemSpec,
+)
 
 logger = logging.getLogger(__name__)
-
-
-class DesignPatternCard(BaseModel):
-    pattern_id: str
-    title: str
-    domain: str
-    source_url: str
-    typography: str = "Inter / Plus Jakarta Sans"
-    motion_physics: str = "M3 Expressive Harmonic Spring"
-    layout_rules: List[str] = Field(default_factory=list)
-    palette_hints: List[str] = Field(default_factory=list)
-    fetched_at: str
-    verified: bool = True
-
-
-class ColorTokens(BaseModel):
-    primary: str
-    on_primary: str
-    secondary: str
-    background: str
-    surface: str
-    text_primary: str
-    text_secondary: str
-    error: str
-    success: str
-
-
-class DesignSystemSpec(BaseModel):
-    project_name: str
-    archetype: str
-    domain: str
-    stack: str
-    ergonomics: str
-    typography: str
-    corner_radius_dp: int = 16
-    min_touch_target_dp: int = 48
-    motion_physics: str
-    colors_light: ColorTokens
-    colors_dark: ColorTokens
-    applied_patterns: List[str] = Field(default_factory=list)
-    learned_rules: List[str] = Field(default_factory=list)
-    screens: List[Dict[str, str]] = Field(default_factory=list)
-
-
-class DesignAuditReport(BaseModel):
-    target: str
-    passed: bool
-    contrast_checks: List[Dict[str, Any]] = Field(default_factory=list)
-    violations: List[str] = Field(default_factory=list)
-
-
-class DesignGenerateResult(BaseModel):
-    spec: DesignSystemSpec
-    generated_files: List[str] = Field(default_factory=list)
-    audit: DesignAuditReport
-
-
-ARCHETYPE_PRESETS: Dict[str, Dict[str, Any]] = {
-    "TACTILE_SHOP_POS": {
-        "ergonomics": "One-hand thumb-zone priority, 48dp+ tactile buttons, high-glare shop-floor legibility",
-        "typography": "Plus Jakarta Sans + Tabular Numerals",
-        "motion": "Crisp Spring (stiffness=500, damping=0.85)",
-        "light": {
-            "primary": "#0F766E",
-            "secondary": "#2563EB",
-            "background": "#F8FAFC",
-            "surface": "#FFFFFF",
-            "text_primary": "#0F172A",
-            "text_secondary": "#475569",
-            "error": "#DC2626",
-            "success": "#15803D",
-        },
-        "dark": {
-            "primary": "#2DD4BF",
-            "secondary": "#60A5FA",
-            "background": "#0B1120",
-            "surface": "#111827",
-            "text_primary": "#F8FAFC",
-            "text_secondary": "#94A3B8",
-            "error": "#F87171",
-            "success": "#4ADE80",
-        },
-        "screens": [
-            {"name": "HomeDashboard", "purpose": "Daily summary, quick actions & alerts"},
-            {"name": "NewSaleScreen", "purpose": "Fast scan/search, cart & checkout"},
-            {"name": "StockInScreen", "purpose": "Purchase bill inward & batch verification"},
-            {"name": "CustomerKhataScreen", "purpose": "Due balances, statements & reminders"},
-        ],
-    },
-    "PHARMACY_PRECISION": {
-        "ergonomics": "Clinical clarity, GS1 scan focus, zero-ambiguity expiry/batch badges",
-        "typography": "Inter + JetBrains Mono (Batch/GTIN)",
-        "motion": "Smooth Clinical Spring (stiffness=400, damping=0.9)",
-        "light": {
-            "primary": "#0369A1",
-            "secondary": "#0D9488",
-            "background": "#F0F9FF",
-            "surface": "#FFFFFF",
-            "text_primary": "#0C4A6E",
-            "text_secondary": "#475569",
-            "error": "#B91C1C",
-            "success": "#15803D",
-        },
-        "dark": {
-            "primary": "#38BDF8",
-            "secondary": "#2DD4BF",
-            "background": "#082F49",
-            "surface": "#0F172A",
-            "text_primary": "#F0F9FF",
-            "text_secondary": "#94A3B8",
-            "error": "#FCA5A5",
-            "success": "#4ADE80",
-        },
-        "screens": [
-            {"name": "DispenseDashboard", "purpose": "Fast Rx/barcode dispense & expiry alerts"},
-            {"name": "BatchInventoryScreen", "purpose": "FEFO stock, Schedule H1 & inward scan"},
-            {"name": "PatientBillsScreen", "purpose": "GST tax invoices & credit khata"},
-        ],
-    },
-    "FINTECH_LEDGER": {
-        "ergonomics": "Zero-error numeric alignment, Squircle G2 cards, clear debit/credit hierarchy",
-        "typography": "Inter + Tabular Numerals",
-        "motion": "Harmonic Settled Spring (stiffness=380, damping=0.88)",
-        "light": {
-            "primary": "#1D4ED8",
-            "secondary": "#059669",
-            "background": "#F8FAFC",
-            "surface": "#FFFFFF",
-            "text_primary": "#0F172A",
-            "text_secondary": "#475569",
-            "error": "#DC2626",
-            "success": "#047857",
-        },
-        "dark": {
-            "primary": "#60A5FA",
-            "secondary": "#34D399",
-            "background": "#090D16",
-            "surface": "#111827",
-            "text_primary": "#F8FAFC",
-            "text_secondary": "#9CA3AF",
-            "error": "#F87171",
-            "success": "#34D399",
-        },
-        "screens": [
-            {"name": "LedgerOverview", "purpose": "Net balance hero card, quick entry & cashflow"},
-            {"name": "TransactionsScreen", "purpose": "Filterable debit/credit journal & receipts"},
-            {"name": "AnalyticsScreen", "purpose": "Category breakdown & daily closing"},
-        ],
-    },
-    "LINEAR_MINIMAL_WORKSPACE": {
-        "ergonomics": "Keyboard-friendly density, clear visual hierarchy, responsive master-detail",
-        "typography": "Inter / Plus Jakarta Sans",
-        "motion": "Subtle Spring (stiffness=450, damping=0.9)",
-        "light": {
-            "primary": "#4F46E5",
-            "secondary": "#0EA5E9",
-            "background": "#F9FAFB",
-            "surface": "#FFFFFF",
-            "text_primary": "#111827",
-            "text_secondary": "#4B5563",
-            "error": "#DC2626",
-            "success": "#16A34A",
-        },
-        "dark": {
-            "primary": "#818CF8",
-            "secondary": "#38BDF8",
-            "background": "#0B0F19",
-            "surface": "#111827",
-            "text_primary": "#F9FAFB",
-            "text_secondary": "#9CA3AF",
-            "error": "#F87171",
-            "success": "#4ADE80",
-        },
-        "screens": [
-            {"name": "WorkspaceHome", "purpose": "Primary metrics, active items & quick CTA"},
-            {"name": "DetailInspector", "purpose": "Structured editor & status controls"},
-            {"name": "SettingsScreen", "purpose": "Preferences, sync & access controls"},
-        ],
-    },
-    "HIGH_CONTRAST_CLI": {
-        "ergonomics": "80-column terminal clarity, accessible ANSI palette, crisp status badges",
-        "typography": "JetBrains Mono / Fira Code",
-        "motion": "Instant Deterministic Output",
-        "light": {
-            "primary": "#0E7490",
-            "secondary": "#2563EB",
-            "background": "#FFFFFF",
-            "surface": "#F1F5F9",
-            "text_primary": "#0F172A",
-            "text_secondary": "#334155",
-            "error": "#B91C1C",
-            "success": "#15803D",
-        },
-        "dark": {
-            "primary": "#22D3EE",
-            "secondary": "#60A5FA",
-            "background": "#0F172A",
-            "surface": "#1E293B",
-            "text_primary": "#F8FAFC",
-            "text_secondary": "#CBD5E1",
-            "error": "#F87171",
-            "success": "#4ADE80",
-        },
-        "screens": [
-            {"name": "StatusDashboard", "purpose": "Rich status tables, health & task progress"},
-            {"name": "InteractiveWizard", "purpose": "Step-by-step validated CLI prompts"},
-        ],
-    },
-}
-
-BUILTIN_LEARNED_PATTERNS: List[Dict[str, Any]] = [
-    {
-        "pattern_id": "m3-expressive-squircle-2026",
-        "title": "Material 3 Expressive Harmonic Springs & Squircle G2",
-        "domain": "MOBILE_UI",
-        "source_url": "https://m3.material.io",
-        "typography": "Plus Jakarta Sans + Tabular Numerals",
-        "motion_physics": "Harmonic Spring (no mechanical cubic-bezier)",
-        "layout_rules": [
-            "Enforce 48x48dp minimum interactive bounds",
-            "Use Modifier.weight(1f) on flexible Row text to prevent truncation",
-            "Use 16dp-24dp continuous rounded corners (Squircle G2)",
-        ],
-        "palette_hints": ["#0F766E", "#2563EB", "#F8FAFC"],
-    },
-    {
-        "pattern_id": "liquid-glass-surface-2026",
-        "title": "Liquid Glass / NeuGlass Edge Highlight Physics",
-        "domain": "PREMIUM_SURFACES",
-        "source_url": "https://developer.android.com/develop/ui/compose",
-        "typography": "Inter Display + Tabular Numerals",
-        "motion_physics": "Damped Spring Surface Elevation",
-        "layout_rules": [
-            "Maintain >= 4.5:1 foreground contrast over translucent surfaces",
-            "Limit frosted glass layers to navigation bars and hero overlays",
-        ],
-        "palette_hints": ["#4F46E5", "#0EA5E9", "#0B0F19"],
-    },
-]
-
-CURATED_DESIGN_FEEDS: List[Tuple[str, str, str]] = [
-    ("Material 3 Guidelines", "MOBILE_UI", "https://m3.material.io"),
-    ("Android Compose Design Systems", "MOBILE_UI", "https://developer.android.com/develop/ui/compose/designsystems/material3"),
-    ("Tailwind CSS Theme Tokens", "WEB_UI", "https://tailwindcss.com/docs/theme"),
-]
-
-
-class DesignLearningEngine:
-    """Learns verified UI/UX patterns from trusted online docs and syncs to UniMemory."""
-
-    def __init__(self, repo_root: Optional[Path] = None):
-        self.root = Path(repo_root).resolve() if repo_root else Path.cwd().resolve()
-        self.store_path = self.root / ".unigov" / "design_knowledge.json"
-        self.global_store_path = Path.home() / ".unicortex" / "design_knowledge.json"
-
-    def load_patterns(self, include_global: bool = True) -> List[DesignPatternCard]:
-        merged: Dict[str, DesignPatternCard] = {}
-        paths = [self.global_store_path, self.store_path] if include_global else [self.store_path]
-        for p in paths:
-            if not p.is_file():
-                continue
-            try:
-                raw = json.loads(p.read_text(encoding="utf-8"))
-                for item in raw:
-                    card = DesignPatternCard.model_validate(item)
-                    merged[card.pattern_id] = card
-            except Exception as exc:
-                logger.warning("Failed to load design patterns from %s: %s", p, exc)
-                continue
-        return list(merged.values())
-
-    def save_patterns(self, patterns: List[DesignPatternCard]) -> None:
-        self.store_path.parent.mkdir(parents=True, exist_ok=True)
-        dedup: Dict[str, DesignPatternCard] = {p.pattern_id: p for p in patterns}
-        payload = [p.model_dump() for p in dedup.values()]
-        self.store_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-
-    @staticmethod
-    def _extract_pattern_from_text(text: str, title: str, domain: str, source_url: str) -> DesignPatternCard:
-        clean_text = html.unescape(re.sub(r"<[^>]+>", " ", text))
-        clean_text = re.sub(r"\s+", " ", clean_text).strip()
-        hexes = list(dict.fromkeys(re.findall(r"#[0-9A-Fa-f]{6}\b", clean_text)))[:6]
-        rules: List[str] = []
-        lower = clean_text.lower()
-        if "contrast" in lower or "accessibility" in lower or "wcag" in lower:
-            rules.append("Verify >= 4.5:1 foreground-to-background contrast")
-        if "spring" in lower or "motion" in lower or "animation" in lower:
-            rules.append("Prefer spring physics over linear duration easing")
-        if "token" in lower or "theme" in lower or "variable" in lower:
-            rules.append("Bind UI colors/spacing to semantic design tokens")
-        if "responsive" in lower or "adaptive" in lower or "breakpoint" in lower:
-            rules.append("Support compact phone and expanded tablet breakpoints")
-        if not rules:
-            rules.append("Enforce clean hierarchy, 48dp touch targets, and semantic color tokens")
-
-        pid = hashlib.sha256(f"{source_url}:{title}".encode("utf-8")).hexdigest()[:12]
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        return DesignPatternCard(
-            pattern_id=f"pat-{pid}",
-            title=title[:120],
-            domain=domain,
-            source_url=source_url,
-            layout_rules=rules,
-            palette_hints=hexes,
-            fetched_at=now,
-            verified=True,
-        )
-
-    def _sync_to_unimemory(self, card: DesignPatternCard) -> None:
-        try:
-            from unimemory.engine import MemoryEngine
-
-            eng = MemoryEngine()
-            eng.store_fact(
-                subject=f"DesignPattern:{card.pattern_id}",
-                predicate="teaches_ui_rule",
-                target_object=f"{card.title} | {'; '.join(card.layout_rules)}",
-                confidence=0.95,
-            )
-        except (ImportError, OSError, sqlite3.Error, RuntimeError) as exc:
-            logger.warning("UniMemory design pattern sync skipped for %s: %s", card.pattern_id, exc)
-
-    def learn_from_url(
-        self, url: str, title: str = "Online Design Reference", domain: str = "GENERAL_UI", timeout: int = 8
-    ) -> Optional[DesignPatternCard]:
-        req = urllib.request.Request(url, headers={"User-Agent": "UniForge-DesignLearner/1.0"})
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read(250_000).decode("utf-8", errors="ignore")
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
-            return None
-
-        title_m = re.search(r"<title[^>]*>(.*?)</title>", raw, re.IGNORECASE | re.DOTALL)
-        parsed_title = html.unescape(title_m.group(1)).strip() if title_m else title
-        card = self._extract_pattern_from_text(raw, title=parsed_title or title, domain=domain, source_url=url)
-        existing = self.load_patterns()
-        existing.append(card)
-        self.save_patterns(existing)
-        self._sync_to_unimemory(card)
-        return card
-
-    def learn_curated(
-        self, topic: Optional[str] = None, custom_url: Optional[str] = None, offline_seed_only: bool = False
-    ) -> Dict[str, Any]:
-        learned: List[DesignPatternCard] = []
-        online_fetched = 0
-
-        if custom_url and not offline_seed_only:
-            c = self.learn_from_url(custom_url, title=topic or "Custom Design Reference")
-            if c:
-                learned.append(c)
-                online_fetched += 1
-        elif not offline_seed_only:
-            for title, dom, url in CURATED_DESIGN_FEEDS:
-                if topic and topic.lower() not in title.lower() and topic.lower() not in dom.lower():
-                    continue
-                c = self.learn_from_url(url, title=title, domain=dom)
-                if c:
-                    learned.append(c)
-                    online_fetched += 1
-
-        # Always ensure verified 2026 baseline patterns exist (offline resilience)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        existing = self.load_patterns()
-        existing_ids = {p.pattern_id for p in existing}
-        seeded = 0
-        for item in BUILTIN_LEARNED_PATTERNS:
-            if item["pattern_id"] not in existing_ids:
-                card = DesignPatternCard(**item, fetched_at=now, verified=True)
-                existing.append(card)
-                learned.append(card)
-                self._sync_to_unimemory(card)
-                seeded += 1
-        self.save_patterns(existing)
-
-        return {
-            "online_fetched": online_fetched,
-            "seeded_baselines": seeded,
-            "total_patterns": len(self.load_patterns()),
-            "store_path": str(self.store_path),
-        }
 
 
 class DesignEngine:
@@ -777,3 +398,20 @@ class DesignEngine:
             contrast_checks=checks,
             violations=violations,
         )
+
+
+__all__ = [
+    "ARCHETYPE_PRESETS",
+    "BUILTIN_LEARNED_PATTERNS",
+    "CURATED_DESIGN_FEEDS",
+    "ColorTokens",
+    "DesignAuditReport",
+    "DesignEngine",
+    "DesignGenerateResult",
+    "DesignLearningEngine",
+    "DesignPatternCard",
+    "DesignSystemSpec",
+    "contrast_ratio",
+    "ensure_contrast",
+    "relative_luminance",
+]

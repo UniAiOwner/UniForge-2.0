@@ -11,132 +11,29 @@ Authority Boundary:
 
 from __future__ import annotations
 
-import hashlib
-import json
-import re
 import sqlite3
 import threading
 import uuid
 from datetime import datetime, timezone
-from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
-TURN_LEDGER_SCHEMA_VERSION = 1
-GENESIS_HASH = "0" * 64
-MAX_EVENT_PAYLOAD_BYTES = 65536
-
-_SENSITIVE_KEY_RE = re.compile(
-    r"(password|passphrase|private_key|secret|token|api_key|auth_token|credential_pem)",
-    re.IGNORECASE,
+from unigov.turn_ledger_models import (
+    GENESIS_HASH,
+    MAX_EVENT_PAYLOAD_BYTES,
+    TURN_LEDGER_SCHEMA_VERSION,
+    VALID_TRANSITIONS,
+    EventType,
+    TurnLedgerError,
+    TurnStatus,
+    canonical_json,
+    compute_event_hash,
+    redact_secrets,
 )
-_SENSITIVE_VALUE_PATTERNS = (
-    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
-    re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{12,}\b"),
-    re.compile(r"\bsk-[A-Za-z0-9]{16,}\b"),
-    re.compile(r"\bAIza[A-Za-z0-9_\-]{20,}\b"),
-)
+from unigov.turn_ledger_queries import TurnLedgerQueryMixin
 
 
-class TurnLedgerError(ValueError):
-    """Raised on invalid turn transitions, path confinement violations, or corrupt ledger data."""
-
-
-class TurnStatus(str, Enum):
-    RUNNING = "RUNNING"
-    AUTHORIZATION_PENDING = "AUTHORIZATION_PENDING"
-    INTERRUPTED = "INTERRUPTED"
-    RECOVERY_REQUIRED = "RECOVERY_REQUIRED"
-    COMPLETED = "COMPLETED"
-    FAILED = "FAILED"
-
-
-class EventType(str, Enum):
-    DECISION = "DECISION"
-    TOOL_CALL = "TOOL_CALL"
-    FILE_CHANGE = "FILE_CHANGE"
-    TEST_RUN = "TEST_RUN"
-    GOVERNANCE_REF = "GOVERNANCE_REF"
-    STATUS_CHANGE = "STATUS_CHANGE"
-    RECOVERY = "RECOVERY"
-
-
-_VALID_TRANSITIONS: Dict[TurnStatus, frozenset[TurnStatus]] = {
-    TurnStatus.RUNNING: frozenset(
-        {
-            TurnStatus.AUTHORIZATION_PENDING,
-            TurnStatus.INTERRUPTED,
-            TurnStatus.RECOVERY_REQUIRED,
-            TurnStatus.COMPLETED,
-            TurnStatus.FAILED,
-        }
-    ),
-    TurnStatus.AUTHORIZATION_PENDING: frozenset(
-        {
-            TurnStatus.RUNNING,
-            TurnStatus.INTERRUPTED,
-            TurnStatus.RECOVERY_REQUIRED,
-            TurnStatus.COMPLETED,
-            TurnStatus.FAILED,
-        }
-    ),
-    TurnStatus.INTERRUPTED: frozenset(
-        {
-            TurnStatus.RUNNING,
-            TurnStatus.RECOVERY_REQUIRED,
-            TurnStatus.FAILED,
-        }
-    ),
-    TurnStatus.RECOVERY_REQUIRED: frozenset(
-        {
-            TurnStatus.RUNNING,
-            TurnStatus.FAILED,
-        }
-    ),
-    TurnStatus.COMPLETED: frozenset(),
-    TurnStatus.FAILED: frozenset(),
-}
-
-
-def redact_secrets(obj: Any) -> Any:
-    """Recursively redact sensitive keys and secret-bearing string patterns before persistence."""
-    if isinstance(obj, dict):
-        cleaned: Dict[str, Any] = {}
-        for k, v in obj.items():
-            key_str = str(k)
-            if _SENSITIVE_KEY_RE.search(key_str):
-                cleaned[key_str] = "[REDACTED]"
-            else:
-                cleaned[key_str] = redact_secrets(v)
-        return cleaned
-    if isinstance(obj, list):
-        return [redact_secrets(item) for item in obj]
-    if isinstance(obj, tuple):
-        return [redact_secrets(item) for item in obj]
-    if isinstance(obj, str):
-        out = obj
-        for pat in _SENSITIVE_VALUE_PATTERNS:
-            out = pat.sub("[REDACTED]", out)
-        return out
-    return obj
-
-
-def _canonical_json(payload: Dict[str, Any]) -> str:
-    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-
-def _compute_event_hash(
-    prev_hash: str,
-    event_id: str,
-    turn_id: str,
-    event_type: str,
-    payload_json: str,
-) -> str:
-    raw = f"{prev_hash}|{event_id}|{turn_id}|{event_type}|{payload_json}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
-
-
-class AgentTurnLedger:
+class AgentTurnLedger(TurnLedgerQueryMixin):
     """Durable, append-only SQLite WAL ledger for agent turn execution traces."""
 
     def __init__(self, db_path: Path, *, workspace_root: Optional[Path] = None) -> None:
@@ -248,11 +145,12 @@ class AgentTurnLedger:
         turn_id: Optional[str] = None,
         summary: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
+        """Start a new agent turn record in RUNNING status."""
         if not task_id.strip() or not execution_id.strip() or not agent_id.strip():
             raise TurnLedgerError("task_id, execution_id, and agent_id are required.")
         tid = turn_id or f"turn-{uuid.uuid4().hex[:14]}"
         now_iso = datetime.now(timezone.utc).isoformat()
-        safe_summary = _canonical_json(redact_secrets(summary or {}))
+        safe_summary = canonical_json(redact_secrets(summary or {}))
 
         with self._lock:
             conn = self._connect()
@@ -298,10 +196,11 @@ class AgentTurnLedger:
         idempotency_key: Optional[str] = None,
         event_id: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Append a hash-chained, secret-redacted event to an existing turn."""
         if not isinstance(payload, dict):
             raise TurnLedgerError("Event payload must be a dict.")
         redacted = redact_secrets(payload)
-        payload_json = _canonical_json(redacted)
+        payload_json = canonical_json(redacted)
         if len(payload_json.encode("utf-8")) > MAX_EVENT_PAYLOAD_BYTES:
             raise TurnLedgerError(
                 f"Event payload exceeds {MAX_EVENT_PAYLOAD_BYTES} bytes limit."
@@ -334,7 +233,7 @@ class AgentTurnLedger:
                     (turn_id,),
                 ).fetchone()
                 prev_hash = str(last_row["event_hash"]) if last_row else GENESIS_HASH
-                evt_hash = _compute_event_hash(
+                evt_hash = compute_event_hash(
                     prev_hash, eid, turn_id, event_type.value, payload_json
                 )
 
@@ -385,6 +284,7 @@ class AgentTurnLedger:
         status: str = "RECORDED",
         idempotency_key: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Record an agent decision event."""
         return self.append_event(
             turn_id=turn_id,
             event_type=EventType.DECISION,
@@ -415,6 +315,7 @@ class AgentTurnLedger:
         ended_at: Optional[str] = None,
         idempotency_key: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Record a tool invocation event."""
         now_iso = datetime.now(timezone.utc).isoformat()
         return self.append_event(
             turn_id=turn_id,
@@ -445,6 +346,7 @@ class AgentTurnLedger:
         verification_status: str = "UNVERIFIED",
         idempotency_key: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Record a workspace-confined file mutation event."""
         confined = self._confine_path(file_path)
         return self.append_event(
             turn_id=turn_id,
@@ -474,6 +376,7 @@ class AgentTurnLedger:
         verification_status: str = "PASSED",
         idempotency_key: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Record a test execution event."""
         return self.append_event(
             turn_id=turn_id,
             event_type=EventType.TEST_RUN,
@@ -521,6 +424,7 @@ class AgentTurnLedger:
         target_status: TurnStatus,
         reason: str = "",
     ) -> Dict[str, Any]:
+        """Transition a turn to a valid target status and append a STATUS_CHANGE event."""
         with self._lock:
             conn = self._connect()
             try:
@@ -531,7 +435,7 @@ class AgentTurnLedger:
                 if row is None:
                     raise TurnLedgerError(f"Turn '{turn_id}' not found.")
                 current = TurnStatus(row["status"])
-                if target_status not in _VALID_TRANSITIONS[current]:
+                if target_status not in VALID_TRANSITIONS[current]:
                     raise TurnLedgerError(
                         f"INVALID_TURN_TRANSITION: {current.value} -> {target_status.value}"
                     )
@@ -590,84 +494,14 @@ class AgentTurnLedger:
             recovered.append(tid)
         return recovered
 
-    def get_turn(self, turn_id: str) -> Optional[Dict[str, Any]]:
-        conn = self._connect()
-        try:
-            row = conn.execute("SELECT * FROM agent_turns WHERE turn_id = ?", (turn_id,)).fetchone()
-            return dict(row) if row is not None else None
-        finally:
-            conn.close()
 
-    def list_turns(
-        self,
-        *,
-        task_id: Optional[str] = None,
-        status: Optional[TurnStatus] = None,
-        limit: int = 50,
-        offset: int = 0,
-    ) -> List[Dict[str, Any]]:
-        clauses: List[str] = []
-        params: List[Any] = []
-        if task_id is not None:
-            clauses.append("task_id = ?")
-            params.append(task_id)
-        if status is not None:
-            clauses.append("status = ?")
-            params.append(status.value)
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        conn = self._connect()
-        try:
-            rows = conn.execute(
-                f"SELECT * FROM agent_turns {where} ORDER BY started_at DESC LIMIT ? OFFSET ?",
-                (*params, max(1, min(limit, 500)), max(0, offset)),
-            ).fetchall()
-            return [dict(r) for r in rows]
-        finally:
-            conn.close()
-
-    def list_events(
-        self,
-        turn_id: str,
-        *,
-        limit: int = 50,
-        offset: int = 0,
-    ) -> List[Dict[str, Any]]:
-        conn = self._connect()
-        try:
-            rows = conn.execute(
-                "SELECT * FROM turn_events WHERE turn_id = ? ORDER BY seq_id ASC LIMIT ? OFFSET ?",
-                (turn_id, max(1, min(limit, 500)), max(0, offset)),
-            ).fetchall()
-            return [dict(r) for r in rows]
-        finally:
-            conn.close()
-
-    def verify_turn_integrity(self, turn_id: str) -> Tuple[bool, str]:
-        """Recompute SHA-256 hash chain for all events in a turn."""
-        conn = self._connect()
-        try:
-            turn = conn.execute("SELECT turn_id FROM agent_turns WHERE turn_id = ?", (turn_id,)).fetchone()
-            if turn is None:
-                return False, "TURN_NOT_FOUND"
-            rows = conn.execute(
-                "SELECT * FROM turn_events WHERE turn_id = ? ORDER BY seq_id ASC",
-                (turn_id,),
-            ).fetchall()
-        finally:
-            conn.close()
-
-        expected_prev = GENESIS_HASH
-        for row in rows:
-            if row["prev_event_hash"] != expected_prev:
-                return False, f"BROKEN_CHAIN_AT_SEQ_{row['seq_id']}"
-            recomputed = _compute_event_hash(
-                row["prev_event_hash"],
-                row["event_id"],
-                row["turn_id"],
-                row["event_type"],
-                row["payload_json"],
-            )
-            if recomputed != row["event_hash"]:
-                return False, f"HASH_MISMATCH_AT_SEQ_{row['seq_id']}"
-            expected_prev = recomputed
-        return True, f"CHAIN_VALID ({len(rows)} events)"
+__all__ = [
+    "AgentTurnLedger",
+    "EventType",
+    "GENESIS_HASH",
+    "MAX_EVENT_PAYLOAD_BYTES",
+    "TURN_LEDGER_SCHEMA_VERSION",
+    "TurnLedgerError",
+    "TurnStatus",
+    "redact_secrets",
+]

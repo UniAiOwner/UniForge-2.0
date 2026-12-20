@@ -11,238 +11,39 @@ Takes any raw project vision/idea and produces:
 
 from __future__ import annotations
 
-import json
 import re
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
-from uniforge.sqlite_utils import sqlite_connection
-
-from pydantic import BaseModel, Field
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.tree import Tree
 
+from uniforge.genesis_models import (
+    DOMAIN_RULES,
+    FIVE_UI_STATES,
+    STACK_CATALOG,
+    ArchitectureBlueprint,
+    GenesisBlueprint,
+    RoadmapPhase,
+    RoadmapTask,
+    ScreenSpec,
+    TechStackRecommendation,
+    UiUxSuggestion,
+    VisionProfile,
+)
+from uniforge.genesis_scaffold import (
+    scaffold_android_stack,
+    scaffold_nextjs_stack,
+    scaffold_python_stack,
+    scaffold_skeleton,
+    write_if_allowed,
+)
+from uniforge.sqlite_utils import sqlite_connection
+
 console = Console()
-
-FIVE_UI_STATES = ("Loading", "Empty", "Error", "Success", "Offline")
-
-
-# ==============================================================================
-# 1. DOMAIN MODELS
-# ==============================================================================
-
-
-class VisionProfile(BaseModel):
-    raw_vision: str
-    project_name: str
-    domain: str
-    target_platforms: List[str]
-    offline_first: bool
-    core_constraints: List[str]
-    key_entities: List[str]
-
-
-class TechStackRecommendation(BaseModel):
-    stack_id: str
-    primary_stack: Dict[str, str]
-    alternatives: List[Dict[str, str]]
-    rationale: List[str]
-
-
-class ArchitectureBlueprint(BaseModel):
-    layers: Dict[str, List[str]]
-    data_flow_ascii: str
-    core_models: List[str]
-    contracts: List[str]
-
-
-class ScreenSpec(BaseModel):
-    name: str
-    purpose: str
-    states: List[str] = Field(default_factory=lambda: list(FIVE_UI_STATES))
-
-
-class UiUxSuggestion(BaseModel):
-    visual_style: str
-    color_palette: Dict[str, str]
-    typography: str
-    screens: List[ScreenSpec]
-
-
-class RoadmapTask(BaseModel):
-    task_id: str
-    title: str
-    layer: str
-    verify_cmd: str
-
-
-class RoadmapPhase(BaseModel):
-    phase_id: str
-    title: str
-    tasks: List[RoadmapTask]
-
-
-class GenesisBlueprint(BaseModel):
-    vision: VisionProfile
-    tech_stack: TechStackRecommendation
-    architecture: ArchitectureBlueprint
-    ui_ux: UiUxSuggestion
-    roadmap: List[RoadmapPhase]
-
-
-# ==============================================================================
-# 2. CLASSIFICATION & STACK TABLES (Uniform Data-Driven Mapping)
-# ==============================================================================
-
-DOMAIN_RULES: List[Dict[str, Any]] = [
-    {
-        "domain": "RETAIL_POS",
-        "keywords": ("pos", "billing", "shop", "store", "showroom", "inventory", "stock", "invoice", "khata", "dukaan", "retail", "imei"),
-        "entities": ["Product", "InventoryUnit", "Invoice", "Customer", "LedgerEntry", "Supplier"],
-        "constraints": [
-            "Offline-first local SQLite persistence with zero internet dependency for billing",
-            "Integer-paise / fixed-point math for all money & tax calculations (zero floating-point drift)",
-            "Fast checkout flow (<3s barcode/item scan to invoice)",
-        ],
-    },
-    {
-        "domain": "HEALTHCARE",
-        "keywords": ("clinic", "hospital", "pharmacy", "medicine", "patient", "doctor", "emr", "fhir", "health", "medical"),
-        "entities": ["Patient", "Prescription", "InventoryBatch", "Invoice", "Appointment"],
-        "constraints": [
-            "Batch & expiry tracking with strict FEFO (First-Expired-First-Out) validation",
-            "Patient data encryption at rest and role-based access control",
-            "Offline resilience for clinic/counter operations",
-        ],
-    },
-    {
-        "domain": "FINTECH",
-        "keywords": ("finance", "accounting", "ledger", "bank", "payment", "upi", "wallet", "trading", "expense", "tax", "gst"),
-        "entities": ["Account", "JournalEntry", "Transaction", "AuditLog", "ReconciliationBatch"],
-        "constraints": [
-            "Double-entry bookkeeping invariant: sum(debits) == sum(credits)",
-            "Strict integer-minor-unit arithmetic (zero IEEE-754 float in financial math)",
-            "Immutable append-only audit trail for every mutation",
-        ],
-    },
-    {
-        "domain": "AI_SYSTEM",
-        "keywords": ("ai", "agent", "llm", "rag", "ml", "model", "neural", "inference", "vector", "memory", "chatbot"),
-        "entities": ["AgentTask", "MemoryNode", "EmbeddingRecord", "ToolCall", "EvaluationRun"],
-        "constraints": [
-            "Deterministic schema validation on tool outputs",
-            "Sandboxed execution for generated code/tools",
-            "Token-budget and latency telemetry tracking",
-        ],
-    },
-    {
-        "domain": "CLI_DEVTOOL",
-        "keywords": ("cli", "terminal", "developer", "sdk", "linter", "compiler", "automation", "script", "devops"),
-        "entities": ["WorkspaceConfig", "ExecutionPlan", "TaskNode", "DiagnosticReport"],
-        "constraints": [
-            "Zero hardcoded machine paths (100% portable across environments)",
-            "Clean exit codes, structured JSON output mode, and fast startup",
-            "Comprehensive automated unit/integration test coverage",
-        ],
-    },
-    {
-        "domain": "SAAS_WEB",
-        "keywords": ("saas", "dashboard", "portal", "web", "crm", "erp", "admin", "analytics", "booking", "ecommerce"),
-        "entities": ["Tenant", "User", "Workspace", "Record", "AuditEvent"],
-        "constraints": [
-            "Multi-tenant isolation and strict server-side auth/RBAC checks",
-            "Responsive UI across mobile, tablet, and desktop viewports",
-            "Typed API contracts shared between backend and frontend",
-        ],
-    },
-]
-
-STACK_CATALOG: Dict[str, Dict[str, Any]] = {
-    "android_compose_room": {
-        "primary_stack": {
-            "Language": "Kotlin 2.x",
-            "UI Framework": "Jetpack Compose (Material 3)",
-            "Local Database": "Room + SQLite (WAL Mode)",
-            "Architecture": "Clean Architecture + MVI / StateFlow",
-            "DI & Async": "Hilt + Kotlin Coroutines",
-            "Testing": "JUnit4 + Robolectric + Compose UI Test",
-        },
-        "alternatives": [
-            {"Option": "Kotlin Multiplatform (KMP)", "When": "If iOS + Android code sharing is needed from Day 1"},
-            {"Option": "Flutter + Drift", "When": "If cross-platform single UI codebase is prioritized over native Android APIs"},
-        ],
-        "rationale": [
-            "Native Jetpack Compose gives 60-120fps counter responsiveness and direct CameraX/Bluetooth hardware access.",
-            "Room + SQLite WAL ensures 100% offline-first ACID transactions even with zero network.",
-        ],
-    },
-    "nextjs_postgres": {
-        "primary_stack": {
-            "Frontend": "Next.js 15 (App Router) + React 19 + TypeScript",
-            "Styling": "Tailwind CSS v4 + Radix UI / shadcn",
-            "Backend / API": "Next.js Server Actions / Route Handlers + Zod",
-            "Database": "PostgreSQL + Drizzle ORM (or Prisma)",
-            "Auth": "Auth.js / Supabase Auth with RBAC",
-            "Testing": "Vitest + Playwright E2E",
-        },
-        "alternatives": [
-            {"Option": "FastAPI + React (Vite)", "When": "If heavy Python data/AI processing is needed on backend"},
-        ],
-        "rationale": [
-            "End-to-end TypeScript + Zod contracts eliminate frontend/backend schema drift.",
-            "Server Components reduce client bundle size and accelerate initial dashboard load.",
-        ],
-    },
-    "python_fastapi": {
-        "primary_stack": {
-            "Language": "Python 3.12+",
-            "API Framework": "FastAPI + Pydantic v2",
-            "Storage / Vector": "SQLite / PostgreSQL + LanceDB / Qdrant",
-            "Async Runtime": "asyncio TaskGroups + uv",
-            "Testing": "pytest + httpx TestClient",
-        },
-        "alternatives": [
-            {"Option": "Go + Fiber", "When": "If ultra-low-latency high-concurrency microservices are primary"},
-        ],
-        "rationale": [
-            "First-class ecosystem for AI/ML, embeddings, Z3 verification, and rapid API iteration.",
-            "Pydantic v2 enforces strict runtime validation on all inputs and agent outputs.",
-        ],
-    },
-    "python_cli": {
-        "primary_stack": {
-            "Language": "Python 3.11+",
-            "CLI Framework": "Typer + Rich",
-            "Data Validation": "Pydantic v2",
-            "Local State": "SQLite (WAL) / JSON",
-            "Testing": "pytest",
-        },
-        "alternatives": [
-            {"Option": "Rust (clap + ratatui)", "When": "If single static binary and sub-5ms cold start are critical"},
-        ],
-        "rationale": [
-            "Typer + Rich delivers clean help menus, tables, trees, and JSON output with minimal boilerplate.",
-            "Cross-platform packaging via pyproject.toml works cleanly on Linux, macOS, and Windows.",
-        ],
-    },
-    "rust_desktop": {
-        "primary_stack": {
-            "Language": "Rust (2021/2024 Edition)",
-            "Windowing & GPU": "winit + wgpu",
-            "Text & Layout": "glyphon / cosmic-text",
-            "Testing": "cargo test + integration harness",
-        },
-        "alternatives": [
-            {"Option": "Tauri (Rust + Web UI)", "When": "If rapid HTML/CSS UI iteration is preferred over custom GPU rendering"},
-        ],
-        "rationale": [
-            "Zero garbage-collector pauses and native OS windowing with minimal memory footprint.",
-        ],
-    },
-}
 
 
 # ==============================================================================
@@ -619,119 +420,22 @@ class VisionGenesisArchitect:
 
     @staticmethod
     def _write_if_allowed(target_dir: Path, rel_path: str, content: str, force: bool, created: List[str]) -> None:
-        base_dir = target_dir.resolve()
-        dest_unres = base_dir / rel_path
-        if dest_unres.is_symlink():
-            raise ValueError(f"Refusing to write through symlink: {rel_path}")
-        dest = dest_unres.resolve()
-        if not dest.is_relative_to(base_dir):
-            raise ValueError(f"Path traversal blocked: {rel_path} escapes {base_dir}")
-        if dest.exists() and not force:
-            return
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(content, encoding="utf-8")
-        created.append(rel_path)
+        write_if_allowed(target_dir, rel_path, content, force, created)
 
     def _scaffold_python_stack(self, bp: GenesisBlueprint, target_dir: Path, slug: str, force: bool, created: List[str]) -> None:
-        is_api = bp.tech_stack.stack_id == "python_fastapi"
-        deps = '["fastapi>=0.115.0", "pydantic>=2.0.0", "uvicorn>=0.30.0"]' if is_api else '["typer>=0.9.0", "rich>=13.0.0", "pydantic>=2.0.0"]'
-        self._write_if_allowed(
-            target_dir,
-            "pyproject.toml",
-            f'[build-system]\nrequires = ["setuptools>=61.0"]\nbuild-backend = "setuptools.build_meta"\n\n'
-            f'[project]\nname = "{slug}"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
-            f'dependencies = {deps}\n\n[tool.setuptools.packages.find]\nwhere = ["src"]\n',
-            force,
-            created,
-        )
-        self._write_if_allowed(target_dir, f"src/{slug}/__init__.py", f'"""{bp.vision.project_name} package."""\n', force, created)
-        self._write_if_allowed(
-            target_dir,
-            f"src/{slug}/domain/models.py",
-            "from pydantic import BaseModel\n\n\n"
-            + "\n\n".join(f"class {e}(BaseModel):\n    id: str\n    name: str\n" for e in bp.vision.key_entities),
-            force,
-            created,
-        )
-        self._write_if_allowed(target_dir, f"src/{slug}/data/__init__.py", "", force, created)
-        self._write_if_allowed(target_dir, f"src/{slug}/main.py", 'def health() -> dict[str, str]:\n    return {"status": "ok"}\n', force, created)
-        self._write_if_allowed(target_dir, "tests/test_smoke.py", f"from {slug}.main import health\n\n\ndef test_health() -> None:\n    assert health()['status'] == 'ok'\n", force, created)
+        scaffold_python_stack(bp, target_dir, slug, force, created)
 
     def _scaffold_nextjs_stack(self, bp: GenesisBlueprint, target_dir: Path, slug: str, force: bool, created: List[str]) -> None:
-        self._write_if_allowed(
-            target_dir,
-            "package.json",
-            json.dumps(
-                {
-                    "name": slug.replace("_", "-"),
-                    "version": "0.1.0",
-                    "private": True,
-                    "scripts": {"dev": "next dev", "build": "next build", "test": "vitest run"},
-                },
-                indent=2,
-            )
-            + "\n",
-            force,
-            created,
-        )
-        self._write_if_allowed(
-            target_dir,
-            "src/domain/models.ts",
-            "\n".join(f"export interface {e} {{\n  id: string;\n  name: string;\n}}\n" for e in bp.vision.key_entities),
-            force,
-            created,
-        )
-        self._write_if_allowed(target_dir, "src/data/repository.ts", "// Repository interfaces & persistence adapters\n", force, created)
-        self._write_if_allowed(target_dir, "src/app/page.tsx", f"export default function HomePage() {{\n  return <main><h1>{bp.vision.project_name}</h1></main>;\n}}\n", force, created)
+        scaffold_nextjs_stack(bp, target_dir, slug, force, created)
 
     def _scaffold_android_stack(self, bp: GenesisBlueprint, target_dir: Path, slug: str, force: bool, created: List[str]) -> None:
-        pkg_path = f"app/src/main/java/com/app/{slug}"
-        self._write_if_allowed(
-            target_dir,
-            f"{pkg_path}/domain/Models.kt",
-            f"package com.app.{slug}.domain\n\n" + "\n".join(f"data class {e}(val id: String, val name: String)" for e in bp.vision.key_entities) + "\n",
-            force,
-            created,
-        )
-        self._write_if_allowed(target_dir, f"{pkg_path}/data/Repository.kt", f"package com.app.{slug}.data\n\n// Room DAO & offline-first repository contracts\n", force, created)
-        self._write_if_allowed(target_dir, f"{pkg_path}/ui/MainScreen.kt", f"package com.app.{slug}.ui\n\n// Jetpack Compose Material 3 entry screen\n", force, created)
-        self._write_if_allowed(
-            target_dir,
-            f"app/src/test/java/com/app/{slug}/SmokeTest.kt",
-            f"package com.app.{slug}\n\nimport org.junit.Assert.assertTrue\nimport org.junit.Test\n\nclass SmokeTest {{\n    @Test fun sanity() {{ assertTrue(true) }}\n}}\n",
-            force,
-            created,
-        )
+        scaffold_android_stack(bp, target_dir, slug, force, created)
 
     def scaffold_skeleton(
         self, bp: GenesisBlueprint, target_dir: Path, force: bool = False
     ) -> List[str]:
         """Step 6: Create portable, runnable starter folder structure for the recommended stack."""
-        created: List[str] = []
-        slug = re.sub(r"[^a-z0-9_]+", "_", bp.vision.project_name.lower()).strip("_") or "app"
-        stack_id = bp.tech_stack.stack_id
-
-        self._write_if_allowed(
-            target_dir,
-            "README.md",
-            f"# {bp.vision.project_name}\n\n{bp.vision.raw_vision}\n\n"
-            f"- **Domain:** `{bp.vision.domain}`\n"
-            f"- **Stack:** `{stack_id}`\n"
-            f"- **Blueprint:** `PLANNING/MASTER_ARCHITECTURE_BLUEPRINT.md`\n",
-            force,
-            created,
-        )
-
-        if stack_id in ("python_cli", "python_fastapi"):
-            self._scaffold_python_stack(bp, target_dir, slug, force, created)
-        elif stack_id == "nextjs_postgres":
-            self._scaffold_nextjs_stack(bp, target_dir, slug, force, created)
-        elif stack_id == "android_compose_room":
-            self._scaffold_android_stack(bp, target_dir, slug, force, created)
-        else:
-            self._write_if_allowed(target_dir, "Cargo.toml", f'[package]\nname = "{slug}"\nversion = "0.1.0"\nedition = "2021"\n', force, created)
-            self._write_if_allowed(target_dir, "src/main.rs", f'fn main() {{\n    println!("{bp.vision.project_name} initialized");\n}}\n', force, created)
-        return created
+        return scaffold_skeleton(bp, target_dir, force=force)
 
     def render_terminal_report(self, bp: GenesisBlueprint) -> None:
         """Render rich terminal summary of the generated blueprint."""
@@ -766,3 +470,19 @@ class VisionGenesisArchitect:
             for t in phase.tasks:
                 p_branch.add(f"[{t.layer}] {t.task_id}: {t.title}")
         console.print(road_tree)
+
+
+__all__ = [
+    "ArchitectureBlueprint",
+    "DOMAIN_RULES",
+    "FIVE_UI_STATES",
+    "GenesisBlueprint",
+    "RoadmapPhase",
+    "RoadmapTask",
+    "STACK_CATALOG",
+    "ScreenSpec",
+    "TechStackRecommendation",
+    "UiUxSuggestion",
+    "VisionGenesisArchitect",
+    "VisionProfile",
+]

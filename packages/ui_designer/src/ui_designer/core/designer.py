@@ -6,9 +6,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from ui_designer.android.toolchain_bridge import get_android_engine
 from ui_designer.android.compiler import AndroidComposeCompiler
 from ui_designer.android.ir import AndroidCompilationResult, AndroidTargetConfig
+from ui_designer.android.toolchain_bridge import get_android_engine
 from ui_designer.core.contracts import (
     UniDesignContract,
     from_json,
@@ -17,6 +17,8 @@ from ui_designer.core.contracts import (
     load_contract_file,
     validate_udc,
 )
+from ui_designer.core.designer_capabilities import get_canonical_capabilities
+from ui_designer.core.designer_visual_mixin import DesignerVisualAndAutonomousMixin
 from ui_designer.core.intelligence_models import (
     DesignPatternCard,
     DesignSystemSpec,
@@ -29,7 +31,6 @@ from ui_designer.core.intelligence_models import (
 from ui_designer.core.models import (
     AuditReport,
     CapabilityEntry,
-    CapabilityStatus,
     ContractValidationResult,
     DesignerStatus,
     LayerId,
@@ -49,12 +50,11 @@ from ui_designer.verification.layer_audit import LayerAuditEngine
 from ui_designer.verification.models import (
     P5VerificationReport,
     RuntimeEnvironmentReport,
-    VisualComparisonResult,
 )
 from ui_designer.verification.orchestrator import P5RuntimeOrchestrator
 
 
-class UniUiDesigner:
+class UniUiDesigner(DesignerVisualAndAutonomousMixin):
     """Sovereign UI/UX Intelligence & Engineering Pillar (#10) — P1 Foundation."""
 
     def __init__(
@@ -338,164 +338,6 @@ class UniUiDesigner:
             baselines_dir=baselines_dir,
         )
 
-    def compare_visual(
-        self,
-        screenshot_path: Path,
-        baseline_path: Optional[Path],
-        *,
-        diff_output_path: Optional[Path] = None,
-        warn_threshold: float = 0.005,
-        fail_threshold: float = 0.02,
-    ) -> VisualComparisonResult:
-        """Compare a runtime screenshot against an approved visual baseline."""
-        return self.runtime_orchestrator.visual_engine.compare(
-            screenshot_path=Path(screenshot_path),
-            baseline_path=Path(baseline_path) if baseline_path is not None else None,
-            diff_output_path=diff_output_path,
-            warn_threshold=warn_threshold,
-            fail_threshold=fail_threshold,
-        )
-
-    def analyze_visual(self, request: Any) -> tuple[Any, Any]:
-        """P11: Analyze a visual artifact into VisualDocument and VisualQualityReport."""
-        from ui_designer.visual_intelligence import (
-            VisualAccessibilityAnalyzer,
-            VisualDesignMapper,
-            VisualIngestionEngine,
-            VisualQualityEvaluator,
-            VisualStructureExtractor,
-        )
-
-        metadata, rgb_array = VisualIngestionEngine().ingest(request.visual_input)
-        regions, elements, xml_count, ocr_used, limitations = VisualStructureExtractor().extract(
-            visual_input=request.visual_input,
-            metadata=metadata,
-            rgb_array=rgb_array,
-            enable_ocr=request.enable_ocr,
-        )
-        token_mapping = VisualDesignMapper().map_to_tokens(
-            screen_id=request.visual_input.screen_id,
-            rgb_array=rgb_array,
-            elements=elements,
-            expected_token_colors=request.expected_token_colors,
-            expected_spacing_grid_px=request.expected_spacing_grid_px,
-        )
-        from ui_designer.visual_intelligence.models import VisualDocument
-
-        doc = VisualDocument(
-            document_id=f"vdoc-{metadata.asset_id}",
-            screen_id=request.visual_input.screen_id,
-            metadata=metadata,
-            regions=regions,
-            elements=elements,
-            token_mapping=token_mapping,
-            xml_node_count=xml_count,
-            ocr_used=ocr_used,
-            limitations=limitations,
-        )
-        a11y_findings = VisualAccessibilityAnalyzer().analyze(
-            doc,
-            min_contrast_ratio=request.min_contrast_ratio,
-            min_touch_dp=request.expected_min_touch_dp,
-        )
-        report = VisualQualityEvaluator().evaluate_single(doc, a11y_findings)
-        return doc, report
-
-    def evaluate_visual_suite(self, requests: List[Any]) -> tuple[List[Any], Any]:
-        """P11: Analyze and cross-evaluate a multi-screen visual suite."""
-        from ui_designer.visual_intelligence import VisualQualityEvaluator
-
-        pairs = [self.analyze_visual(req) for req in requests]
-        suite_report = VisualQualityEvaluator().evaluate_suite(pairs)
-        return pairs, suite_report
-
-    def propose_visual_refinements(self, report: Any) -> List[Any]:
-        """P11: Generate bounded, reversible refinement proposals from visual findings."""
-        from ui_designer.visual_intelligence import RefinementEngine
-
-        return RefinementEngine().generate_proposals(report.findings)
-
-    def compare_visual_intelligence(self, request: Any) -> Any:
-        """P11: Viewport-aware, masked, structural visual regression comparison."""
-        from ui_designer.visual_intelligence import VisualRegressionEngine
-
-        return VisualRegressionEngine().compare(request)
-
-    def plan_application_from_brief(self, brief: Any) -> Any:
-        """P12: Parse an ApplicationBrief and produce an executable ApplicationEngineeringPlan."""
-        from ui_designer.autonomous import (
-            ApplicationPlanningEngine,
-            RequirementsIntelligenceEngine,
-        )
-
-        reqs, errors = RequirementsIntelligenceEngine().analyze(brief)
-        plan = ApplicationPlanningEngine().build_plan(brief, reqs)
-        if errors:
-            plan = plan.model_copy(update={"blocked_reasons": list(plan.blocked_reasons) + errors})
-        return plan
-
-    def run_autonomous_engineering(
-        self,
-        brief: Any,
-        workspace_dir: Path,
-        *,
-        autonomy_level: Any = None,
-        run_real_gradle: bool = False,
-    ) -> Any:
-        """P12: Execute end-to-end governed autonomous application engineering."""
-        from ui_designer.autonomous import (
-            AutonomousEngineeringOrchestrator,
-            AutonomyLevel,
-        )
-
-        level = autonomy_level or AutonomyLevel.LEVEL_4_CERTIFY
-        return AutonomousEngineeringOrchestrator().execute(
-            brief,
-            Path(workspace_dir),
-            autonomy_level=level,
-            run_real_gradle=run_real_gradle,
-        )
-
-    def resume_autonomous_engineering(
-        self,
-        workspace_dir: Path,
-        *,
-        run_real_gradle: bool = False,
-    ) -> Any:
-        """P12: Resume an interrupted autonomous engineering run from checkpoint."""
-        from ui_designer.autonomous import AutonomousEngineeringOrchestrator
-
-        return AutonomousEngineeringOrchestrator().resume_run(
-            Path(workspace_dir),
-            run_real_gradle=run_real_gradle,
-        )
-
-    def recommend_design_directions(
-        self,
-        *,
-        domain: str,
-        purpose: str = "",
-        density_preference: str = "balanced",
-        accessibility_priority: bool = False,
-        top_k: int = 5,
-    ) -> List[Any]:
-        """Recommend multiple distinct, provenance-backed design directions for a product."""
-        from ui_designer.design_intelligence import DesignDecisionEngine
-
-        return DesignDecisionEngine().recommend_directions(
-            domain=domain,
-            purpose=purpose,
-            density_preference=density_preference,
-            accessibility_priority=accessibility_priority,
-            top_k=top_k,
-        )
-
-    def get_design_direction_profile(self, profile: Any) -> Any:
-        """Build a complete DesignSystemProfile for a named DesignDirectionProfile."""
-        from ui_designer.design_intelligence import DesignDecisionEngine
-
-        return DesignDecisionEngine().build_profile(profile)
-
     def validate_contract(
         self,
         source: UniDesignContract | Mapping[str, Any] | Path | str,
@@ -520,98 +362,7 @@ class UniUiDesigner:
 
     def get_capabilities(self) -> List[CapabilityEntry]:
         """Return honest capability status across P1–P7."""
-        return [
-            CapabilityEntry(
-                name="udc_v1_validation",
-                phase="P1",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="Strict Pydantic v2 UDC v1.0 schema, version check, JSON/YAML serialization.",
-            ),
-            CapabilityEntry(
-                name="wcag_color_engine",
-                phase="P1",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="Deterministic sRGB relative luminance, contrast ratio, and auto-heal.",
-            ),
-            CapabilityEntry(
-                name="legacy_design_engine_facade",
-                phase="P1",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="Backward-compatible DesignEngine API and uniforge design CLI.",
-            ),
-            CapabilityEntry(
-                name="14_layer_audit_engine",
-                phase="P2",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="Deterministic L01-L14 static audit engine with UDC applicability and evidence model.",
-            ),
-            CapabilityEntry(
-                name="static_accessibility_analysis",
-                phase="P2",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="Static contrast, Compose semantics, 48dp bounds, RTL, and typography checks (runtime UNVERIFIED).",
-            ),
-            CapabilityEntry(
-                name="audit_report_generation",
-                phase="P2",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="Deterministic JSON and Markdown 14-layer audit reports.",
-            ),
-            CapabilityEntry(
-                name="product_context_engine",
-                phase="P3",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="Deterministic E01 domain, persona, workflow, and layer-applicability classifier.",
-            ),
-            CapabilityEntry(
-                name="design_research_and_learning",
-                phase="P3",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="E02 provenance-enforced research, prompt-injection sanitizer, and offline seed library.",
-            ),
-            CapabilityEntry(
-                name="four_tier_dtcg_design_system",
-                phase="P3",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="E03 W3C DTCG 2025.10 4-tier tokens, alias/cycle checks, typography, and components.",
-            ),
-            CapabilityEntry(
-                name="visual_reference_intelligence",
-                phase="P3",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="E04 deterministic PNG/JPEG/SVG palette and geometric region extraction (no VLM/OCR).",
-            ),
-            CapabilityEntry(
-                name="design_composition_and_udc_bundles",
-                phase="P3",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="E05 multi-screen topology, state contracts, and P1-validated UDCBundle synthesis.",
-            ),
-            CapabilityEntry(
-                name="controlled_evolution_and_memory_sync",
-                phase="P3",
-                status=CapabilityStatus.PARTIAL,
-                detail="E06 proposals & provenance-gated DesignKnowledgeSink implemented; full UniMemory/UniGov adapters in P6.",
-            ),
-            CapabilityEntry(
-                name="android_compose_compiler",
-                phase="P4",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="UDC-driven multi-screen Kotlin/Jetpack Compose compiler with Theme, Components, Navigation, MVI, Adaptive & OS Shell.",
-            ),
-            CapabilityEntry(
-                name="visual_qa_and_runtime_verification",
-                phase="P5",
-                status=CapabilityStatus.PARTIAL,
-                detail="P5 environment, build gate, screenshot, pixel-diff, privacy & L01-L14 evidence pipeline implemented; live device/Gradle execution depends on host environment.",
-            ),
-            CapabilityEntry(
-                name="cross_pillar_adapters",
-                phase="P6",
-                status=CapabilityStatus.IMPLEMENTED,
-                detail="P6 typed integration registry, 11 ecosystem adapters, and fail-closed workflow orchestrator.",
-            ),
-        ]
+        return get_canonical_capabilities()
 
     def integration_registry(self):
         """Return default P6 IntegrationRegistry with all 11 ecosystem adapters."""
@@ -638,3 +389,10 @@ class UniUiDesigner:
             yaml_available=is_yaml_available(),
             capabilities=self.get_capabilities(),
         )
+
+
+__all__ = [
+    "DesignerVisualAndAutonomousMixin",
+    "UniUiDesigner",
+    "get_canonical_capabilities",
+]

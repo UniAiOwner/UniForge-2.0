@@ -5,6 +5,9 @@ from pathlib import Path
 from typer.testing import CliRunner
 from uniforge.cli import app
 from uniforge.spec_architect import FileGraphBlueprint, FileNode, SpecArchitect
+from uniforge.spec_architect_blueprints import build_python_cli_graph
+from uniforge.spec_architect_models import SpecDirectoryReport
+from uniforge.spec_architect_templates import render_python_cli_file
 
 
 def test_spec_architect_rejects_shallow_and_accepts_deep_spec(tmp_path: Path):
@@ -149,5 +152,14 @@ def test_audit_spec_file_strict_sections(tmp_path: Path):
     assert "Architecture" in res.missing_sections
     assert "Invariants" in res.missing_sections
     assert "Verification" in res.missing_sections
+
+
+def test_spec_architect_submodules_direct_contract() -> None:
+    graph = build_python_cli_graph("DirectSubmod")
+    assert graph.stack == "python_cli"
+    rendered = render_python_cli_file(graph.nodes[0], slug="directsubmod", project_name="DirectSubmod")
+    assert "LedgerEntry" in rendered
+    report = SpecDirectoryReport(plan_dir="/tmp", total_docs=0, passed_docs=0, failed_docs=0, passed=True)
+    assert report.passed is True
 
 
