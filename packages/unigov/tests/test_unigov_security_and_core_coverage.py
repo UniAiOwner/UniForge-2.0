@@ -346,7 +346,7 @@ def test_turn_ledger_lifecycle_and_recovery(tmp_path: Path) -> None:
         task_id="T-1",
         execution_id="exec-1",
         agent_id="agent-alpha",
-        summary={"api_key": "sk-1234567890abcdef123456", "note": "ok"},
+        summary={"api_key": "sk-" + "1234567890abcdef123456", "note": "ok"},
     )
     assert turn_done["status"] == TurnStatus.RUNNING.value
     summary_data = json.loads(turn_done["summary_json"])

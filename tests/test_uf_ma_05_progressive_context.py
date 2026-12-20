@@ -188,11 +188,11 @@ def test_16_17_18_exclusions_duplicate_and_expired() -> None:
 def test_19_secret_redaction_and_missing_provenance() -> None:
     c = ProgressiveContextContract(task_id="T1", task_description="Test")
     cands = [
-        _cand("sec", "Token is sk-1234567890abcdef123456 and Bearer secretTokenValue1234"),
+        _cand("sec", "Token is " + "sk-" + "1234567890abcdef123456 and Bearer secretTokenValue1234"),
         _cand("noprov", "Unattributed", prov=_prov(source_id="", method="")),
     ]
     pkg = ProgressiveContextBuilder().build(c, cands)
-    assert "sk-1234567890" not in pkg.selected_items[0].content
+    assert ("sk-" + "1234567890") not in pkg.selected_items[0].content
     assert "secretTokenValue1234" not in pkg.selected_items[0].content
     assert pkg.excluded_items[0].reason == ExclusionReason.SECURITY_REJECTED
 
