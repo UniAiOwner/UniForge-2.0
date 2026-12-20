@@ -244,14 +244,20 @@ def inspect_self_architecture(
 
     for mod_name, info in raw_modules.items():
         deps: Set[str] = set()
+        pkg_prefix = mod_name.rsplit(".", 1)[0] if "." in mod_name else ""
+        is_init = info["rel_path"].endswith("/__init__.py")
         for imp in info.get("imports", []):
-            if imp in known_names and imp != mod_name:
-                deps.add(imp)
-            else:
-                # Match parent package import if exported as known module
-                prefix = imp.rsplit(".", 1)[0] if "." in imp else ""
-                if prefix in known_names and prefix != mod_name:
-                    deps.add(prefix)
+            candidates = [imp]
+            if is_init and "." not in imp:
+                candidates.append(f"{mod_name}.{imp}")
+            if pkg_prefix and "." not in imp:
+                candidates.append(f"{pkg_prefix}.{imp}")
+            if "." in imp:
+                candidates.append(imp.rsplit(".", 1)[0])
+            for cand in candidates:
+                if cand in known_names and cand != mod_name:
+                    deps.add(cand)
+                    break
         adj[mod_name] = sorted(deps)
         for dep in deps:
             reverse_adj[dep].append(mod_name)

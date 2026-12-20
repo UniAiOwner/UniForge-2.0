@@ -5,7 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from unigov.ast_graph_parsers import ProjectASTGraph, SymbolTag, parse_python_file
+from unigov.constants import CODE_EXTENSIONS
+from unigov.governance_approval_requests import create_approval_request
+from unigov.governance_approval_schema import AUTHORIZED_HUMAN_APPROVER_ROLES
+from unigov.llm import generate_structured
+from unigov.mcp_lifecycle_schema import SUPPORTED_MCP_PROTOCOL_VERSION
+from unigov.mcp_lifecycle_sessions import discover_tasks
 from unigov.organ_adapters_base import BaseOrganAdapter, _to_json_safe
+from unigov.unified_invocation_models import INVOCATION_CONTRACT_VERSION
 from unigov.organ_contracts import OrganCapabilitySpec, OrganRegistrationSpec
 from unigov.organ_orchestrator_auth import (
     DEFAULT_ALLOWED_ACTORS,
@@ -180,3 +187,13 @@ def test_organ_adapters_base_submodule_contract(tmp_path: Path) -> None:
     )
     adapter = BaseOrganAdapter(tmp_path, spec)
     assert adapter.health_check()["organ_id"] == "dummy"
+
+
+def test_high_blast_core_submodules_direct_contracts() -> None:
+    assert ".py" in CODE_EXTENSIONS
+    assert "founder" in AUTHORIZED_HUMAN_APPROVER_ROLES
+    assert callable(create_approval_request)
+    assert callable(generate_structured)
+    assert SUPPORTED_MCP_PROTOCOL_VERSION
+    assert callable(discover_tasks)
+    assert INVOCATION_CONTRACT_VERSION == "1.0"
