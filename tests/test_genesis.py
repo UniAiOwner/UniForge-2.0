@@ -5,6 +5,8 @@ import tempfile
 from pathlib import Path
 
 from uniforge.genesis import VisionGenesisArchitect
+from uniforge.genesis_models import FIVE_UI_STATES, STACK_CATALOG
+from uniforge.genesis_scaffold import write_if_allowed
 
 
 def test_retail_pos_vision_categorization_and_android_stack() -> None:
@@ -60,3 +62,13 @@ def test_cli_vision_recommends_python_cli_and_scaffolds_runnable_project() -> No
         assert "pyproject.toml" in created
         assert "tests/test_smoke.py" in created
         assert (root / "src" / "devcheckcli" / "domain" / "models.py").exists()
+
+
+def test_genesis_submodules_direct_contract(tmp_path: Path) -> None:
+    assert len(FIVE_UI_STATES) == 5
+    assert "python_cli" in STACK_CATALOG
+    created: list[str] = []
+    write_if_allowed(tmp_path, "nested/ok.txt", "hello", force=False, created=created)
+    assert created == ["nested/ok.txt"]
+    assert (tmp_path / "nested" / "ok.txt").read_text(encoding="utf-8") == "hello"
+

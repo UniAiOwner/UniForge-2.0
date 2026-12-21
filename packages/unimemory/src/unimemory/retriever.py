@@ -9,9 +9,10 @@ normalization, cross-tier deduplication, and explainable candidate ranking.
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 import time
+import unicodedata
+from pathlib import Path
 from typing import Any
 
 from unimemory.codebase_vfs import CodebaseVFSManager
@@ -35,24 +36,55 @@ from unimemory.working import WorkingMemoryManager
 
 class UnifiedRetriever:
 
-    def __init__(self, db_conn: sqlite3.Connection | None = None):
+    def __init__(
+        self,
+        db_conn: sqlite3.Connection | None = None,
+        *,
+        project_scope: str | None = None,
+        expected_database_path: Path | str | None = None,
+    ):
         self._conn = db_conn or get_db_connection()
         self.working_mgr = WorkingMemoryManager(self._conn)
         self.episodic_mgr = EpisodicMemoryManager(self._conn)
-        self.semantic_mgr = SemanticGraphManager(self._conn)
+        self.semantic_mgr = SemanticGraphManager(
+            self._conn,
+            project_scope=project_scope,
+            expected_database_path=expected_database_path,
+        )
         self.vfs_mgr = CodebaseVFSManager(self._conn)
 
     @staticmethod
     def analyze_query(query: str, max_tokens: int = 16) -> list[str]:
-        """Extracts normalized lexical/entity tokens without destructive 5-token truncation."""
-        tokens = [t for t in re.findall(r"[A-Za-z0-9_]+", query) if len(t) >= 2]
-        seen = set()
+        """Extract Unicode-aware lexical/entity tokens for FTS5 and graph seed lookup."""
+        if max_tokens <= 0:
+            return []
+
+        normalized_query = unicodedata.normalize("NFKC", query)
+        tokens: list[str] = []
+        current: list[str] = []
+
+        for char in normalized_query:
+            category = unicodedata.category(char)
+            is_base = category[0] in {"L", "N"} or char == "_"
+            is_mark = category[0] == "M" and bool(current)
+            if is_base or is_mark:
+                current.append(char)
+            elif current:
+                tokens.append("".join(current))
+                current = []
+        if current:
+            tokens.append("".join(current))
+
+        seen: set[str] = set()
         ordered: list[str] = []
-        for tok in tokens:
-            low = tok.lower()
-            if low not in seen:
-                seen.add(low)
-                ordered.append(tok)
+        for token in tokens:
+            if len(token) < 2:
+                continue
+            dedupe_key = token.casefold()
+            if dedupe_key in seen:
+                continue
+            seen.add(dedupe_key)
+            ordered.append(token)
             if len(ordered) >= max_tokens:
                 break
         return ordered

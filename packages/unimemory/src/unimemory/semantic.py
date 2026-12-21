@@ -10,7 +10,6 @@ and atomic historical JSONL synchronization.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import sqlite3
 from collections import OrderedDict
@@ -25,19 +24,46 @@ from unimemory.db import (
     upsert_fts_entry,
 )
 from unimemory.models import SemanticFact
+from unimemory.semantic_neighborhood import (
+    NeighborhoodQueryResult,
+    compute_hipporag_pagerank_scores,
+    query_local_neighborhood,
+    query_typed_local_neighborhood,
+)
+from unimemory.semantic_sync import export_semantic_jsonl, import_semantic_jsonl
 
 
 class SemanticGraphManager:
 
-    def __init__(self, db_conn: sqlite3.Connection | None = None, cache_capacity: int = 128):
+    def __init__(
+        self,
+        db_conn: sqlite3.Connection | None = None,
+        cache_capacity: int = 128,
+        *,
+        project_scope: str | None = None,
+        expected_database_path: Path | str | None = None,
+    ):
         self._conn = db_conn
         self._cache_capacity = cache_capacity
-        self._neighborhood_cache: OrderedDict[tuple[tuple[str, ...], int, int], list[tuple[str, str, float]]] = OrderedDict()
+        self.project_scope = project_scope
+        self._expected_database_path = (
+            Path(expected_database_path).resolve() if expected_database_path is not None else None
+        )
+        self._neighborhood_cache: OrderedDict[
+            tuple[str, int, int, tuple[str, ...], int, int],
+            tuple[tuple[str, str, float], ...],
+        ] = OrderedDict()
 
     def _get_conn(self) -> sqlite3.Connection:
-        if self._conn is not None:
-            return self._conn
-        return get_db_connection()
+        conn = self._conn if self._conn is not None else get_db_connection()
+        if self._expected_database_path is not None:
+            row = conn.execute("PRAGMA database_list").fetchone()
+            actual_path = str(row[2]) if row and row[2] else ""
+            if not actual_path or Path(actual_path).resolve() != self._expected_database_path:
+                raise PermissionError(
+                    f"SemanticGraphManager scope '{self.project_scope}' is bound to a different database"
+                )
+        return conn
 
     def invalidate_cache(self) -> None:
         self._neighborhood_cache.clear()
@@ -55,15 +81,37 @@ class SemanticGraphManager:
             )
         self.invalidate_cache()
 
-    def resolve_entities(self, seeds: list[str]) -> list[str]:
+    def resolve_entities(
+        self,
+        seeds: list[str],
+        *,
+        valid_at: str | None = None,
+        tx_at: str | None = None,
+    ) -> list[str]:
+        """Resolve exact/alias entities using current or requested temporal state.
+
+        Without temporal arguments, only current facts are considered. When a
+        time axis is supplied, the matching interval is used instead, allowing
+        historical graph queries to resolve entities that are no longer current.
         """
-        Resolves query seed strings via exact case-insensitive match against
-        entity_aliases and active subject/object entities in semantic_triplets.
-        Never uses substring matching and never falls back to unknown entities.
-        """
-        cleaned = [s.strip() for s in seeds if s and s.strip()]
+        cleaned = [seed.strip() for seed in seeds if seed and seed.strip()]
         if not cleaned:
             return []
+
+        time_clauses: list[str] = []
+        time_params: list[str] = []
+        if valid_at is not None:
+            time_clauses.append("valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)")
+            time_params.extend([valid_at, valid_at])
+        if tx_at is not None:
+            time_clauses.append(
+                "COALESCE(tx_from, valid_from) <= ? AND (tx_to IS NULL OR tx_to > ?)"
+            )
+            time_params.extend([tx_at, tx_at])
+        if not time_clauses:
+            time_clauses.append("is_current = 1")
+        time_filter = " AND ".join(time_clauses)
+
         conn = self._get_conn()
         resolved: list[str] = []
         seen: set[str] = set()
@@ -77,44 +125,90 @@ class SemanticGraphManager:
             target = alias_row["canonical_entity"] if alias_row else raw
 
             exact_rows = conn.execute(
-                """
+                f"""
                 SELECT DISTINCT subject AS entity FROM semantic_triplets
-                WHERE is_current = 1 AND LOWER(subject) = LOWER(?)
+                WHERE {time_filter} AND LOWER(subject) = LOWER(?)
                 UNION
                 SELECT DISTINCT object AS entity FROM semantic_triplets
-                WHERE is_current = 1 AND LOWER(object) = LOWER(?)
+                WHERE {time_filter} AND LOWER(object) = LOWER(?)
                 """,
-                (target, target),
+                [*time_params, target, *time_params, target],
             ).fetchall()
             found_exact = False
-            for r in exact_rows:
+            for row in exact_rows:
                 found_exact = True
-                ent = str(r["entity"])
-                if ent not in seen:
-                    seen.add(ent)
-                    resolved.append(ent)
+                entity = str(row["entity"])
+                if entity not in seen:
+                    seen.add(entity)
+                    resolved.append(entity)
 
-            # Fallback: whole-token boundary match (e.g., "Shoeb" -> "Shoeb Ahmad"), never partial substring ("Uni" -> "UniForge")
+            # Whole-token boundary fallback avoids partial matches such as
+            # "Uni" matching "UniForge".
             if not found_exact and len(target) >= 3:
                 token_pattern = re.compile(rf"\b{re.escape(target.lower())}\b")
                 like_rows = conn.execute(
-                    """
+                    f"""
                     SELECT DISTINCT subject AS entity FROM semantic_triplets
-                    WHERE is_current = 1 AND LOWER(subject) LIKE ?
+                    WHERE {time_filter} AND LOWER(subject) LIKE ?
                     UNION
                     SELECT DISTINCT object AS entity FROM semantic_triplets
-                    WHERE is_current = 1 AND LOWER(object) LIKE ?
+                    WHERE {time_filter} AND LOWER(object) LIKE ?
                     LIMIT 50
                     """,
-                    (f"%{target.lower()}%", f"%{target.lower()}%"),
+                    [*time_params, f"%{target.lower()}%", *time_params, f"%{target.lower()}%"],
                 ).fetchall()
-                for r in like_rows:
-                    ent = str(r["entity"])
-                    if token_pattern.search(ent.lower()) and ent not in seen:
-                        seen.add(ent)
-                        resolved.append(ent)
+                for row in like_rows:
+                    entity = str(row["entity"])
+                    if token_pattern.search(entity.lower()) and entity not in seen:
+                        seen.add(entity)
+                        resolved.append(entity)
 
         return resolved
+
+    def set_predicate_policy(
+        self,
+        predicate: str,
+        cardinality: str,
+        description: str = "",
+    ) -> None:
+        """Persist whether a predicate has one or multiple current objects.
+
+        Unknown predicates default to MULTI. FUNCTIONAL must be an explicit,
+        reviewed decision because it retires older current objects.
+        """
+        clean_predicate = predicate.strip()
+        clean_cardinality = cardinality.strip().upper()
+        if not clean_predicate:
+            raise ValueError("predicate must not be empty")
+        if clean_cardinality not in {"FUNCTIONAL", "MULTI"}:
+            raise ValueError("cardinality must be FUNCTIONAL or MULTI")
+
+        conn = self._get_conn()
+        with db_transaction(conn):
+            conn.execute(
+                """
+                INSERT INTO semantic_predicate_policies
+                    (predicate, cardinality, description, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(predicate) DO UPDATE SET
+                    cardinality = excluded.cardinality,
+                    description = excluded.description,
+                    updated_at = excluded.updated_at
+                """,
+                (clean_predicate, clean_cardinality, description.strip(), datetime.now(UTC).isoformat()),
+            )
+        self.invalidate_cache()
+
+    def get_predicate_policy(self, predicate: str) -> str:
+        """Return FUNCTIONAL or MULTI; unknown predicates are safely MULTI."""
+        row = self._get_conn().execute(
+            """
+            SELECT cardinality FROM semantic_predicate_policies
+            WHERE predicate = ? COLLATE NOCASE
+            """,
+            (predicate.strip(),),
+        ).fetchone()
+        return str(row["cardinality"]) if row else "MULTI"
 
     def add_fact(
         self,
@@ -129,9 +223,11 @@ class SemanticGraphManager:
         authority: str = "agent",
     ) -> SemanticFact:
         """
-        Adds a bitemporal semantic fact. If an active fact with identical
-        (subject, predicate) has a different target_object, it is retired
-        (is_current=0, valid_to=now, tx_to=now) and removed from active FTS5.
+        Adds a bitemporal semantic fact.
+
+        Only explicitly FUNCTIONAL predicates retire a previous current object.
+        Unknown predicates default to MULTI to prevent accidental relationship
+        loss. Retired facts are removed from active FTS5 but remain historical.
         """
         conn = self._get_conn()
         now_str = datetime.now(UTC).isoformat()
@@ -143,13 +239,24 @@ class SemanticGraphManager:
             fact_id = f"fact_{hashlib.sha256(raw.encode()).hexdigest()[:12]}"
 
         with db_transaction(conn):
-            retired_rows = conn.execute(
+            policy_row = conn.execute(
                 """
-                SELECT fact_id FROM semantic_triplets
-                WHERE subject = ? AND predicate = ? AND object != ? AND is_current = 1
+                SELECT cardinality FROM semantic_predicate_policies
+                WHERE predicate = ? COLLATE NOCASE
                 """,
-                (subject, predicate, target_object),
-            ).fetchall()
+                (predicate.strip(),),
+            ).fetchone()
+            cardinality = str(policy_row["cardinality"]) if policy_row else "MULTI"
+            retired_rows = []
+            if cardinality == "FUNCTIONAL":
+                retired_rows = conn.execute(
+                    """
+                    SELECT fact_id FROM semantic_triplets
+                    WHERE subject = ? AND predicate = ? COLLATE NOCASE
+                      AND object != ? AND is_current = 1
+                    """,
+                    (subject, predicate, target_object),
+                ).fetchall()
 
             if retired_rows:
                 conn.execute(
@@ -158,7 +265,8 @@ class SemanticGraphManager:
                     SET is_current = 0,
                         valid_to = COALESCE(valid_to, ?),
                         tx_to = COALESCE(tx_to, ?)
-                    WHERE subject = ? AND predicate = ? AND object != ? AND is_current = 1
+                    WHERE subject = ? AND predicate = ? COLLATE NOCASE
+                      AND object != ? AND is_current = 1
                     """,
                     (now_str, now_str, subject, predicate, target_object),
                 )
@@ -308,55 +416,61 @@ class SemanticGraphManager:
         Fetches a bounded k-hop SQLite neighborhood around resolved seed entities.
         Never loads the entire semantic graph into RAM.
         """
-        if not seed_entities:
-            return []
-        cache_key = (tuple(sorted(seed_entities)), max_hops, max_edges)
-        if cache_key in self._neighborhood_cache:
-            self._neighborhood_cache.move_to_end(cache_key)
-            return self._neighborhood_cache[cache_key]
+        return query_local_neighborhood(
+            self._get_conn(),
+            self._neighborhood_cache,
+            self._cache_capacity,
+            seed_entities,
+            max_hops=max_hops,
+            max_edges=max_edges,
+        )
+
+    def get_typed_local_neighborhood_result(
+        self,
+        seed_entities: list[str],
+        *,
+        max_hops: int = 2,
+        max_edges: int = 500,
+        valid_at: str | None = None,
+        tx_at: str | None = None,
+    ) -> NeighborhoodQueryResult:
+        """Return typed facts plus explicit scope, temporal and truncation metadata."""
+        if max_hops < 1:
+            raise ValueError("max_hops must be at least 1")
+        if max_edges < 1:
+            raise ValueError("max_edges must be at least 1")
 
         conn = self._get_conn()
-        frontier: set[str] = set(seed_entities)
-        visited: set[str] = set()
-        collected_edges: list[tuple[str, str, float]] = []
-        seen_edge_keys: set[tuple[str, str, float]] = set()
+        resolved = self.resolve_entities(seed_entities, valid_at=valid_at, tx_at=tx_at)
+        return query_typed_local_neighborhood(
+            conn,
+            resolved,
+            self._row_to_fact,
+            project_scope=self.project_scope,
+            max_hops=max_hops,
+            max_edges=max_edges,
+            valid_at=valid_at,
+            tx_at=tx_at,
+        )
 
-        for _ in range(max_hops):
-            batch = sorted(frontier - visited)
-            if not batch or len(collected_edges) >= max_edges:
-                break
-            visited.update(batch)
-            next_frontier: set[str] = set()
-
-            placeholders = ",".join("?" for _ in batch)
-            remaining = max_edges - len(collected_edges)
-            rows = conn.execute(
-                f"""
-                SELECT subject, object, confidence
-                FROM semantic_triplets
-                WHERE is_current = 1 AND (subject IN ({placeholders}) OR object IN ({placeholders}))
-                ORDER BY confidence DESC, fact_id ASC
-                LIMIT ?
-                """,
-                [*batch, *batch, remaining],
-            ).fetchall()
-
-            for r in rows:
-                u, v, w = str(r["subject"]), str(r["object"]), float(r["confidence"])
-                edge = (u, v, w)
-                if edge not in seen_edge_keys:
-                    seen_edge_keys.add(edge)
-                    collected_edges.append(edge)
-                if u not in visited:
-                    next_frontier.add(u)
-                if v not in visited:
-                    next_frontier.add(v)
-            frontier = next_frontier
-
-        self._neighborhood_cache[cache_key] = collected_edges
-        if len(self._neighborhood_cache) > self._cache_capacity:
-            self._neighborhood_cache.popitem(last=False)
-        return collected_edges
+    def get_typed_local_neighborhood(
+        self,
+        seed_entities: list[str],
+        *,
+        max_hops: int = 2,
+        max_edges: int = 500,
+        valid_at: str | None = None,
+        tx_at: str | None = None,
+    ) -> list[SemanticFact]:
+        """Compatibility wrapper returning only typed facts from the richer result."""
+        result = self.get_typed_local_neighborhood_result(
+            seed_entities,
+            max_hops=max_hops,
+            max_edges=max_edges,
+            valid_at=valid_at,
+            tx_at=tx_at,
+        )
+        return list(result.facts)
 
     def compute_hipporag_pagerank(
         self,
@@ -377,151 +491,23 @@ class SemanticGraphManager:
             return []
 
         edges = self.get_local_neighborhood(matched_starts, max_hops=max_hops, max_edges=max_edges)
-        if not edges:
-            return []
-
-        adj: dict[str, list[tuple[str, float]]] = {}
-        all_nodes: set[str] = set()
-        for u, v, w in edges:
-            all_nodes.add(u)
-            all_nodes.add(v)
-            adj.setdefault(u, []).append((v, w))
-            adj.setdefault(v, []).append((u, w))
-
-        ordered_nodes = sorted(all_nodes)
-        p0: dict[str, float] = {node: 0.0 for node in ordered_nodes}
-        weight = 1.0 / len(matched_starts)
-        for s in matched_starts:
-            if s in p0:
-                p0[s] = weight
-
-        p = dict(p0)
-        for _ in range(iterations):
-            p_next: dict[str, float] = {node: (1.0 - damping) * p0[node] for node in ordered_nodes}
-            for u in ordered_nodes:
-                neighbors = adj.get(u, [])
-                if not neighbors or p[u] == 0.0:
-                    continue
-                deg = sum(w for _, w in neighbors)
-                if deg == 0.0:
-                    continue
-                for v, w in neighbors:
-                    p_next[v] += damping * p[u] * (w / deg)
-            p = p_next
-
-        matched_set = set(matched_starts)
-        ranked = [(node, score) for node, score in p.items() if node not in matched_set]
-        ranked.sort(key=lambda x: (-x[1], x[0]))
-        return ranked[:top_k]
+        return compute_hipporag_pagerank_scores(
+            matched_starts,
+            edges,
+            damping=damping,
+            iterations=iterations,
+            top_k=top_k,
+        )
 
     def export_sync_jsonl(self, out_path) -> int:
         """Export semantic facts (with full bitemporal metadata) to deterministic JSONL."""
-        conn = self._get_conn()
-        rows = conn.execute(
-            """
-            SELECT fact_id, subject, predicate, object, confidence,
-                   valid_from, valid_to, is_current, tx_from, tx_to, provenance, authority
-            FROM semantic_triplets
-            ORDER BY valid_from ASC, fact_id ASC
-            """
-        ).fetchall()
-        p = Path(out_path)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        lines: list[str] = []
-        for r in rows:
-            content_hash = hashlib.sha256(f"{r['subject']}|{r['predicate']}|{r['object']}".encode()).hexdigest()[:16]
-            rec = {
-                "fact_id": r["fact_id"],
-                "subject": r["subject"],
-                "predicate": r["predicate"],
-                "object": r["object"],
-                "confidence": r["confidence"],
-                "valid_from": r["valid_from"],
-                "valid_to": r["valid_to"],
-                "is_current": bool(r["is_current"]),
-                "tx_from": r["tx_from"],
-                "tx_to": r["tx_to"],
-                "provenance": r["provenance"],
-                "authority": r["authority"],
-                "content_hash": content_hash,
-            }
-            lines.append(json.dumps(rec, ensure_ascii=False))
-        p.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
-        return len(lines)
+        return export_semantic_jsonl(self._get_conn(), out_path)
 
     def import_sync_jsonl(self, in_path) -> dict[str, int]:
         """Atomically and idempotently merges JSONL semantic facts preserving historical timestamps."""
-        p = Path(in_path)
-        if not p.is_file():
-            return {"imported": 0, "skipped_duplicates": 0}
-        conn = self._get_conn()
-        existing_keys: set[tuple[str, str, str | None]] = set()
-        existing_hashes: set[str] = set()
-        for r in conn.execute("SELECT subject, predicate, object, valid_from FROM semantic_triplets").fetchall():
-            h = hashlib.sha256(f"{r['subject']}|{r['predicate']}|{r['object']}".encode()).hexdigest()[:16]
-            existing_hashes.add(h)
-            existing_keys.add((h, str(r["valid_from"]), None))
-
-        imported = 0
-        skipped = 0
-        now_str = datetime.now(UTC).isoformat()
-        with db_transaction(conn):
-            for raw_line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
-                line = raw_line.strip()
-                if not line:
-                    continue
-                rec = json.loads(line)
-                h = rec.get("content_hash") or hashlib.sha256(
-                    f"{rec['subject']}|{rec['predicate']}|{rec['object']}".encode()
-                ).hexdigest()[:16]
-                if h in existing_hashes:
-                    skipped += 1
-                    continue
-                existing_hashes.add(h)
-
-                valid_from = rec.get("valid_from") or now_str
-                fact_id = rec.get("fact_id") or f"fact_{hashlib.sha256(f'{h}:{valid_from}'.encode()).hexdigest()[:12]}"
-                valid_to = rec.get("valid_to")
-                is_current = 1 if rec.get("is_current", True) else 0
-                tx_from = rec.get("tx_from") or valid_from
-                tx_to = rec.get("tx_to")
-                provenance = rec.get("provenance") or "sync"
-                authority = rec.get("authority") or "imported"
-
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO semantic_triplets (
-                        fact_id, subject, predicate, object, confidence,
-                        valid_from, valid_to, is_current, tx_from, tx_to, provenance, authority
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        fact_id,
-                        rec["subject"],
-                        rec["predicate"],
-                        rec["object"],
-                        float(rec.get("confidence", 1.0)),
-                        valid_from,
-                        valid_to,
-                        is_current,
-                        tx_from,
-                        tx_to,
-                        provenance,
-                        authority,
-                    ),
-                )
-                if is_current:
-                    upsert_fts_entry(
-                        conn,
-                        doc_id=fact_id,
-                        tier_name="semantic",
-                        entity_key=rec["subject"],
-                        content_text=f"{rec['subject']} {rec['predicate']} {rec['object']}",
-                        project="GLOBAL",
-                    )
-                else:
-                    delete_fts_entry(conn, doc_id=fact_id, tier_name="semantic")
-                imported += 1
-
+        result = import_semantic_jsonl(self._get_conn(), in_path)
         self.invalidate_cache()
-        return {"imported": imported, "skipped_duplicates": skipped}
+        return result
+
+
+__all__ = ["NeighborhoodQueryResult", "SemanticGraphManager"]

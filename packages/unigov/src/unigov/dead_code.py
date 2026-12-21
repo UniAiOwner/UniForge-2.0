@@ -9,14 +9,14 @@ import ast
 import logging
 import os
 import re
-
-logger = logging.getLogger(__name__)
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
+
+logger = logging.getLogger(__name__)
 
 console = Console()
 

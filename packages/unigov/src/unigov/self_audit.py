@@ -33,7 +33,6 @@ class SelfAuditReport:
 
 def run_self_audit(pkg_root: Optional[Path] = None) -> SelfAuditReport:
     """Executes a comprehensive holistic self-audit on the UniGov package."""
-    root = (pkg_root or Path(__file__).resolve().parent.parent.parent).resolve()
     report = SelfAuditReport(version="1.1.0", total_commands=0)
 
     # 1. Inspect Commands in CLI

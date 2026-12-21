@@ -6,13 +6,12 @@ authorized workspace.
 """
 
 from __future__ import annotations
-
 import logging
 import os
 import stat
+from pathlib import Path, PurePosixPath
 
 logger = logging.getLogger(__name__)
-from pathlib import Path, PurePosixPath
 
 PROTECTED_PATH_SEGMENTS: frozenset[str] = frozenset({".git", ".unigov"})
 

@@ -18,6 +18,9 @@ import pytest
 from unimemory.db import backup_database, restore_database, run_integrity_diagnostics
 from unimemory.engine import UniMemoryEngine
 from unimemory.exceptions import DatabaseCorruptionError
+from unimemory.project_intelligence.event_key_providers import (
+    InMemoryKeyProvider as DirectInMemoryKeyProvider,
+)
 from unimemory.project_intelligence.event_security import (
     EventSecurityProcessor,
     ExternalKmsKeyProvider,
@@ -25,6 +28,17 @@ from unimemory.project_intelligence.event_security import (
     KeyProviderUnavailableError,
     LocalFileKeyProvider,
     sign_event_envelope,
+)
+from unimemory.project_intelligence.event_signing import (
+    REGISTERED_EVENT_TYPES,
+    compute_payload_hash,
+)
+from unimemory.project_intelligence.event_signing import (
+    sign_event_envelope as direct_sign_event_envelope,
+)
+from unimemory.project_intelligence.event_verification import (
+    verify_envelope_signature,
+    verify_replay_and_schema,
 )
 from unimemory.project_intelligence.registry import ProjectRegistry
 
@@ -176,3 +190,55 @@ def test_p9_repeated_backup_corrupted_rejection_and_restore_failure_safety(tmp_p
         assert run_integrity_diagnostics(r_eng.conn)["integrity_ok"] is True
     finally:
         r_eng.close()
+
+
+def test_p9_event_security_submodules_direct_contract() -> None:
+    """Verify split event_key_providers, event_signing, and event_verification modules directly."""
+    provider = DirectInMemoryKeyProvider()
+    rec = provider.register_hmac_key(
+        key_id="direct_k1",
+        source_module="univerify",
+        secret=b"direct-secret-32bytes-minimum-key!!",
+    )
+    env = direct_sign_event_envelope(
+        event_type="verify.started",
+        source_module="univerify",
+        source_instance="test-worker",
+        project_id="proj-direct",
+        payload={"verification_id": "v-1"},
+        key_record=rec,
+    )
+    assert "verify.started" in REGISTERED_EVENT_TYPES
+    assert env.payload_hash == compute_payload_hash({"verification_id": "v-1"})
+
+    states: list[str] = ["RECEIVED"]
+    now_dt = datetime.now(UTC)
+    assert (
+        verify_envelope_signature(
+            env,
+            now_dt=now_dt,
+            received_at=now_dt.isoformat(),
+            states=states,
+            existing=None,
+            retry_count=0,
+            key_provider=provider,
+            max_retries=3,
+            is_key_revoked_in_db=lambda _kid: False,
+            persist_log=lambda *_a, **_kw: None,
+        )
+        is None
+    )
+    assert (
+        verify_replay_and_schema(
+            env,
+            now_dt=now_dt,
+            received_at=now_dt.isoformat(),
+            states=states,
+            max_event_age_seconds=60,
+            authorized_projects={"proj-direct"},
+            get_last_sequence=lambda _sk: 0,
+            persist_log=lambda *_a, **_kw: None,
+        )
+        is None
+    )
+    assert states == ["RECEIVED", "AUTHENTICATED", "VALIDATED", "ACCEPTED"]

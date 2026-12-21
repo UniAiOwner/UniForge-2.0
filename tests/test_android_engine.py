@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typer.testing import CliRunner
 from uniforge.android_engine import AndroidEngine
+from uniforge.android_engine_adb import audit_uiautomator_xml
+from uniforge.android_engine_models import ToolchainInfo
 from uniforge.cli import app
 
 
@@ -94,3 +96,14 @@ def test_release_check_verifies_minify_and_gitignore(tmp_path: Path) -> None:
     rep = AndroidEngine().release_check(tmp_path)
     assert rep.passed is True
     assert rep.minify_enabled is True
+
+
+def test_android_engine_submodules_direct_contract() -> None:
+    info = ToolchainInfo(ready=False)
+    assert info.ready is False
+    xml = '<hierarchy><node clickable="true" resource-id="btn" bounds="[0,0][40,40]" /></hierarchy>'
+    count, touch_v, overlap_v = audit_uiautomator_xml(xml, density_dpi=160)
+    assert count == 1
+    assert len(touch_v) == 1
+    assert overlap_v == []
+

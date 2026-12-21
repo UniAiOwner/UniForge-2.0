@@ -26,7 +26,17 @@ def _mp_write_quota(ws_str: str, idx: int, q: multiprocessing.Queue) -> None:
         q.put("blocked")
 
 
-def test_adv11_08_multiprocess_signing_key_converges(tmp_path: Path) -> None:
+def _ensure_repo_pythonpath(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo_root = str(Path(__file__).resolve().parents[3])
+    monkeypatch.syspath_prepend(repo_root)
+    existing = os.environ.get("PYTHONPATH", "")
+    parts = [p for p in existing.split(os.pathsep) if p]
+    if repo_root not in parts:
+        monkeypatch.setenv("PYTHONPATH", os.pathsep.join([repo_root, *parts]) if parts else repo_root)
+
+
+def test_adv11_08_multiprocess_signing_key_converges(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _ensure_repo_pythonpath(monkeypatch)
     key_path = tmp_path / "signing.key"
     ctx = multiprocessing.get_context("spawn")
     q: multiprocessing.Queue = ctx.Queue()
@@ -64,7 +74,8 @@ def test_adv11_09_invalid_existing_keys_fail_closed(tmp_path: Path) -> None:
         _load_or_create_signing_key(link_key)
 
 
-def test_adv11_10_cross_gateway_and_multiprocess_quota_enforced(tmp_path: Path) -> None:
+def test_adv11_10_cross_gateway_and_multiprocess_quota_enforced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _ensure_repo_pythonpath(monkeypatch)
     ws = tmp_path / "ws"
     ws.mkdir()
     gw1 = WorkspaceIOGateway(ws, max_file_bytes=600, max_total_bytes=1000)

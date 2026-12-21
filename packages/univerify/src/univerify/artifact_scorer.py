@@ -40,7 +40,7 @@ class DeterministicArtifactScorer:
         is_python = filename.endswith(".py")
         if is_python:
             try:
-                tree = ast.parse(code_text)
+                ast.parse(code_text)
                 syntax_score = 0.30
             except SyntaxError as e:
                 syntax_score = 0.0
@@ -154,7 +154,6 @@ class DeterministicArtifactScorer:
         steps = data.get("steps", [])
         invariants = data.get("invariants", [])
 
-        score = 0.0
         failure_reasons = []
 
         # Pillar 1: Literature Grounding (0.35)

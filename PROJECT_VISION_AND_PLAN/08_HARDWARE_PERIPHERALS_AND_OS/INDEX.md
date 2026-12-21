@@ -1,12 +1,12 @@
 # 08_HARDWARE_PERIPHERALS_AND_OS — Hardware Peripherals, Drivers & OS Contracts
-**Project:** UniForge  
+**Project:** UniForge-2.0-offline  
 **Architectural Layer:** `LAYER_3_SURFACES`  
 **Dimension Overview:** CameraX scanner latency, raw ESC/POS thermal printer byte protocols, Bluetooth queues, and OS permissions.
 
 ---
 
 ### Live Tasks in this Dimension
-- No tasks mapped to this layer yet.
+- [ ] **M3-PROOF-02** (`BLOCKED`): Workflow B: Design-to-Implementation Proof
 
 ### Modular Specifications in this Dimension
 - [01_CameraX_Vision_Pipeline_Spec.md](./01_CameraX_Vision_Pipeline_Spec.md): CameraX ImageAnalysis Pipeline & Hardware Scanner Spec

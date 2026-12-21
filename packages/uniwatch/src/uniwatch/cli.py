@@ -3,6 +3,8 @@ UniWatch Typer Command Line Interface.
 """
 
 import json
+import signal
+import threading
 from pathlib import Path
 
 import typer
@@ -117,10 +119,22 @@ def watch(
             console.print(f"  • [red]{err}[/red]")
 
     watcher = WatcherLoop(root_dir=p, debounce_ms=debounce, on_violation=handle_violation)
+    prev_sigterm = None
+    has_sigterm = hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread()
+
+    def _handle_sigterm(_signum, _frame):
+        watcher.stop()
+
+    if has_sigterm:
+        prev_sigterm = signal.signal(signal.SIGTERM, _handle_sigterm)
+
     try:
         watcher.start()
     except KeyboardInterrupt:
         console.print("\n[yellow]Stopping UniWatch daemon...[/yellow]")
+    finally:
+        if has_sigterm and prev_sigterm is not None:
+            signal.signal(signal.SIGTERM, prev_sigterm)
         watcher.stop()
         console.print("[bold green]Stopped cleanly.[/bold green]")
 

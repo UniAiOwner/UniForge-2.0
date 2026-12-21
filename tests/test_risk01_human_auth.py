@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -11,7 +10,6 @@ from pathlib import Path
 from typing import Any, Dict, Tuple
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from unigov.auth_provider import (
     AuthProviderError,
@@ -25,7 +23,6 @@ from unigov.credential_issuer import (
     CredentialIssuanceError,
     HumanApprovalCredential,
     TrustedCredentialIssuer,
-    credential_signing_payload,
 )
 from unigov.credential_verifier import (
     CredentialVerificationError,

@@ -6,6 +6,8 @@ from typer.testing import CliRunner
 from uniforge.cli import app
 from uniforge.spec_architect import SpecArchitect
 from uniforge.task_engine import TaskEngine
+from uniforge.task_engine_models import LAYER_PRIORITY, TaskItem
+from uniforge.task_engine_runtime import is_stale_task
 
 
 def test_task_engine_plans_promotes_and_implements_waves(tmp_path: Path):
@@ -163,4 +165,12 @@ def test_task_engine_autonomous_loop(tmp_path: Path):
     assert len(res["completed"]) == 5
     assert len(res["failed"]) == 0
     assert engine.get_board().completed == 5
+
+
+def test_task_engine_submodules_direct_contract() -> None:
+    assert LAYER_PRIORITY["domain"] < LAYER_PRIORITY["test"]
+    item = TaskItem(task_id="T-1", level="TASK", title="Test", description="Desc", status="READY")
+    assert item.status == "READY"
+    assert is_stale_task("T-1", "2020-01-01T00:00:00Z", now_ts=1_700_000_000.0, stale_after_seconds=60) is True
+
 

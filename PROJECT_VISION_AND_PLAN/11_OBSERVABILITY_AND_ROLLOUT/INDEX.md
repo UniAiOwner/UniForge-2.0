@@ -1,12 +1,12 @@
 # 11_OBSERVABILITY_AND_ROLLOUT — Observability, Telemetry & Staged Rollout
-**Project:** UniForge  
+**Project:** UniForge-2.0-offline  
 **Architectural Layer:** `LAYER_4_SECURITY`  
 **Dimension Overview:** Structured breadcrumb crash logging (zero PII leaks), local diagnostic log bundles, and staged feature rollout flags.
 
 ---
 
 ### Live Tasks in this Dimension
-- No tasks mapped to this layer yet.
+- [ ] **M2-ARCH-01** (`BLOCKED`): Define Incubation ADR
 
 ### Universal Error Telemetry & Share Contract (`INV-OBS-001`)
 - **Offline-First Local Auto-Save**: Capture uncaught crashes & non-fatal errors to local ring buffer (`<2ms` sync write).

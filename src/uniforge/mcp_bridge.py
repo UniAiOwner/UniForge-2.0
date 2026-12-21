@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -84,19 +86,46 @@ class UniForgeMcpBridge:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            bufsize=0,
             env=env,
         )
         assert proc.stdin is not None and proc.stdout is not None
         responses: list[dict[str, Any]] = []
+        deadline = time.monotonic() + float(self.timeout_seconds)
+        stdout_fd = proc.stdout.fileno()
+        stdout_buf = bytearray()
+
+        def _readline_with_deadline() -> str | None:
+            while True:
+                nl_idx = stdout_buf.find(b"\n")
+                if nl_idx != -1:
+                    raw_line = bytes(stdout_buf[: nl_idx + 1])
+                    del stdout_buf[: nl_idx + 1]
+                    return raw_line.decode("utf-8", errors="replace")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"MCP RPC timed out after {self.timeout_seconds}s")
+                ready, _, _ = select.select([stdout_fd], [], [], remaining)
+                if not ready:
+                    raise TimeoutError(f"MCP RPC timed out after {self.timeout_seconds}s")
+                chunk = os.read(stdout_fd, 4096)
+                if not chunk:
+                    if stdout_buf:
+                        raw_line = bytes(stdout_buf)
+                        stdout_buf.clear()
+                        return raw_line.decode("utf-8", errors="replace")
+                    return None
+                stdout_buf.extend(chunk)
+
+        err_out = ""
         try:
             for msg in all_msgs:
-                proc.stdin.write(json.dumps(msg) + "\n")
+                proc.stdin.write((json.dumps(msg) + "\n").encode("utf-8"))
                 proc.stdin.flush()
                 if "id" in msg:
                     while True:
-                        line = proc.stdout.readline()
-                        if not line:
+                        line = _readline_with_deadline()
+                        if line is None:
                             break
                         line = line.strip()
                         if not line:
@@ -109,12 +138,26 @@ class UniForgeMcpBridge:
                         except json.JSONDecodeError:
                             continue
             proc.stdin.close()
-            proc.wait(timeout=self.timeout_seconds)
+            remaining = max(0.1, deadline - time.monotonic())
+            proc.wait(timeout=remaining)
+            if proc.returncode != 0 and not responses and proc.stderr:
+                err_out = proc.stderr.read().decode("utf-8", errors="replace")
         except Exception:
-            proc.kill()
+            proc.terminate()
+            try:
+                proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2.0)
             raise
+        finally:
+            for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                if pipe is not None and not pipe.closed:
+                    try:
+                        pipe.close()
+                    except OSError:
+                        pass
         if proc.returncode != 0 and not responses:
-            err_out = proc.stderr.read() if proc.stderr else ""
             raise RuntimeError((err_out or f"exit={proc.returncode}").strip()[:300])
         return responses
 

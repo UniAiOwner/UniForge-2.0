@@ -9,51 +9,21 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-import subprocess
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, List, Optional
 
-from pydantic import BaseModel, Field
-
 from uniforge.spec_architect import FileGraphBlueprint, SpecArchitect
+from uniforge.sqlite_utils import connect_sqlite
+from uniforge.task_engine_models import LAYER_PRIORITY, TaskBoardSummary, TaskItem
+from uniforge.task_engine_runtime import (
+    is_stale_task as _is_stale_task_fn,
+    prepare_antigravity_handoff as _prepare_antigravity_handoff_fn,
+    reclaim_stale_tasks as _reclaim_stale_tasks_fn,
+    run_autonomous_loop as _run_autonomous_loop_fn,
+)
 
 logger = logging.getLogger(__name__)
-
-
-class TaskItem(BaseModel):
-    task_id: str
-    parent_id: Optional[str] = None
-    level: str
-    title: str
-    description: str
-    target_files: List[str] = Field(default_factory=list)
-    verify_cmd: Optional[str] = None
-    status: str
-    retry_count: int = 0
-    last_error: Optional[str] = None
-
-
-LAYER_PRIORITY = {
-    "domain": 1,
-    "data": 2,
-    "di": 3,
-    "presentation": 4,
-    "app": 5,
-    "test": 6,
-}
-
-
-class TaskBoardSummary(BaseModel):
-    repo_root: str
-    total_tasks: int
-    ready: int
-    in_progress: int
-    completed: int
-    pending: int
-    failed: int
-    next_ready_tasks: List[TaskItem] = Field(default_factory=list)
 
 
 class TaskEngine:
@@ -65,42 +35,45 @@ class TaskEngine:
 
     def _connect(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path))
-        conn.row_factory = sqlite3.Row
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS tasks (
-                task_id TEXT PRIMARY KEY,
-                parent_id TEXT,
-                level TEXT NOT NULL,
-                title TEXT NOT NULL,
-                description TEXT NOT NULL,
-                target_files_json TEXT,
-                verify_cmd TEXT,
-                status TEXT NOT NULL DEFAULT 'PENDING',
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                completed_at DATETIME
-            );
-            CREATE TABLE IF NOT EXISTS task_dependencies (
-                task_id TEXT NOT NULL,
-                depends_on_task_id TEXT NOT NULL,
-                PRIMARY KEY (task_id, depends_on_task_id)
-            );
-            """
-        )
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)").fetchall()}
-        if "retry_count" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0")
-        if "last_error" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN last_error TEXT")
-        if "assigned_agent" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN assigned_agent TEXT")
-        if "layer" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN layer TEXT NOT NULL DEFAULT 'GENERAL'")
-        if "is_baseline" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN is_baseline INTEGER NOT NULL DEFAULT 0")
-        if "started_at" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN started_at DATETIME")
+        conn = connect_sqlite(self.db_path, row_factory=sqlite3.Row)
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS tasks (
+                    task_id TEXT PRIMARY KEY,
+                    parent_id TEXT,
+                    level TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    target_files_json TEXT,
+                    verify_cmd TEXT,
+                    status TEXT NOT NULL DEFAULT 'PENDING',
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    completed_at DATETIME
+                );
+                CREATE TABLE IF NOT EXISTS task_dependencies (
+                    task_id TEXT NOT NULL,
+                    depends_on_task_id TEXT NOT NULL,
+                    PRIMARY KEY (task_id, depends_on_task_id)
+                );
+                """
+            )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)").fetchall()}
+            if "retry_count" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0")
+            if "last_error" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN last_error TEXT")
+            if "assigned_agent" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN assigned_agent TEXT")
+            if "layer" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN layer TEXT NOT NULL DEFAULT 'GENERAL'")
+            if "is_baseline" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN is_baseline INTEGER NOT NULL DEFAULT 0")
+            if "started_at" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN started_at DATETIME")
+        except Exception:
+            conn.close()
+            raise
         return conn
 
     @staticmethod
@@ -260,8 +233,20 @@ class TaskEngine:
             conn.close()
 
     def complete_task(self, task_id: str) -> bool:
+        target_files: List[str] = []
         conn = self._connect()
         try:
+            row = conn.execute(
+                "SELECT target_files_json FROM tasks WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
+            if row and row["target_files_json"]:
+                try:
+                    parsed = json.loads(row["target_files_json"])
+                    if isinstance(parsed, list):
+                        target_files = [str(p) for p in parsed if p]
+                except json.JSONDecodeError:
+                    target_files = []
             now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             cur = conn.execute(
                 "UPDATE tasks SET status = 'COMPLETED', completed_at = ? WHERE task_id = ?",
@@ -278,6 +263,31 @@ class TaskEngine:
                 UniBus().release_lease(self._lease_key(task_id))
             except (ImportError, OSError, RuntimeError) as exc:
                 logger.warning("Failed to release UniBus lease for %s: %s", task_id, exc)
+            if target_files:
+                try:
+                    from unibus import UniBus
+                    from uniforge.mesh import UniWatchMeshAdapter, build_default_mesh
+
+                    mesh_bus = UniBus(
+                        db_path=self.repo_root / ".unigov" / "unibus.db",
+                        socket_path=self.repo_root / ".unigov" / "unibus.sock",
+                    )
+                    dispatcher, _ = build_default_mesh(
+                        self.repo_root,
+                        bus=mesh_bus,
+                        mission_id=f"task-{task_id}",
+                    )
+                    for tf in target_files:
+                        dispatcher.emit(
+                            UniWatchMeshAdapter.build_file_changed_envelope(
+                                trace_id=f"task-{task_id}",
+                                file_path=tf,
+                                intent_why=f"Task {task_id} completed",
+                            )
+                        )
+                    dispatcher.run_until_quiescent(max_rounds=6)
+                except Exception as exc:
+                    logger.warning("Reactive mesh dispatch skipped for %s: %s", task_id, exc)
         return updated
 
     def implement_next_wave(self, graph: FileGraphBlueprint, scaffold_missing: bool = True) -> dict:
@@ -335,7 +345,10 @@ class TaskEngine:
         try:
             from unibus.bus import UniBus
             bus = UniBus()
-        except Exception:
+        except ModuleNotFoundError:
+            bus = None
+        except Exception as exc:
+            logger.warning("Failed to initialize UniBus lease client: %s", exc)
             bus = None
 
         conn = self._connect()
@@ -427,142 +440,16 @@ class TaskEngine:
 
     def prepare_antigravity_handoff(self, task_id: Optional[str] = None) -> dict:
         """Build a governed Antigravity task-handoff packet uniting UniGov, UniSkill, UniMemory, Deliberation, UniExec, UniVerify, and Triad."""
-        conn = self._connect()
-        try:
-            if task_id:
-                row = conn.execute(
-                    "SELECT task_id, title, description, layer, verify_cmd, target_files_json, status FROM tasks WHERE task_id = ?",
-                    (task_id,),
-                ).fetchone()
-            else:
-                row = conn.execute(
-                    "SELECT task_id, title, description, layer, verify_cmd, target_files_json, status FROM tasks WHERE level = 'TASK' AND status = 'READY' LIMIT 1"
-                ).fetchone()
-            if not row:
-                return {"ok": False, "error": "No matching READY task found", "human_approval_required": True}
-            task_info = {
-                "task_id": row["task_id"],
-                "title": row["title"],
-                "description": row["description"],
-                "layer": row["layer"],
-                "verify_cmd": row["verify_cmd"],
-                "target_files": json.loads(row["target_files_json"] or "[]"),
-                "status": row["status"],
-            }
-        finally:
-            conn.close()
-
-        routed_skills = []
-        try:
-            from uniskill.router import route_skills_for_task
-            routed_skills = route_skills_for_task(f"{task_info['title']} {task_info['description']}", top_k=3)
-        except (ImportError, OSError, RuntimeError, ValueError) as exc:
-            logger.warning("Skill routing unavailable for %s: %s", task_id, exc)
-
-        memory_hits = []
-        try:
-            from unimemory.engine import get_engine
-            mem = get_engine()
-            if hasattr(mem, "recall"):
-                memory_hits = mem.recall(task_info["title"], top_k=3)
-        except (ImportError, OSError, sqlite3.Error, RuntimeError) as exc:
-            logger.warning("UniMemory recall unavailable for %s: %s", task_id, exc)
-
-        deliberation_summary = {}
-        try:
-            from deliberation.frontal_lobe import UniCortexFrontalLobe
-            decision = UniCortexFrontalLobe(repo_root=str(self.repo_root)).deliberate(
-                topic=task_info["title"],
-                spec_or_code=task_info["description"],
-            )
-            deliberation_summary = {
-                "ratified": getattr(decision, "is_ratified", True),
-                "score": getattr(decision, "consensus_score", None),
-            }
-        except (ImportError, OSError, RuntimeError, ValueError) as exc:
-            logger.warning("Frontal lobe deliberation unavailable for %s: %s", task_id, exc)
-
-        cgroup_parent = None
-        try:
-            from uniexec.runtime import discover_delegated_cgroup_parent
-            cgroup_parent = discover_delegated_cgroup_parent()
-        except (ImportError, OSError, RuntimeError) as exc:
-            logger.warning("Cgroup parent discovery unavailable for %s: %s", task_id, exc)
-
-        return {
-            "ok": True,
-            "contract_version": "uniforge-antigravity-handoff-v1",
-            "task": task_info,
-            "routed_skills": routed_skills,
-            "memory_hits": memory_hits,
-            "deliberation": deliberation_summary,
-            "uniexec": {"delegated_cgroup_parent": cgroup_parent, "seccomp": "allowlist"},
-            "verification_gates": ["univerify", "triad", "uniwatch"],
-            "human_approval_required": True,
-        }
+        return _prepare_antigravity_handoff_fn(self._connect, self.repo_root, task_id=task_id)
 
     @staticmethod
     def _is_stale_task(tid: str, created_str: Optional[str], now_ts: float, stale_after_seconds: int) -> bool:
         """Return True if an IN_PROGRESS task has exceeded its lease age."""
-        if stale_after_seconds <= 0:
-            return True
-        if not created_str:
-            return False
-        try:
-            dt = datetime.strptime(created_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-            return (now_ts - dt.timestamp()) >= stale_after_seconds
-        except ValueError as exc:
-            logger.warning("Invalid created_at timestamp %r for task %s: %s", created_str, tid, exc)
-            return False
+        return _is_stale_task_fn(tid, created_str, now_ts, stale_after_seconds)
 
     def reclaim_stale_tasks(self, stale_after_seconds: int = 120) -> dict:
         """Reclaim expired IN_PROGRESS tasks back to READY and detect deadlocked PENDING tasks."""
-        conn = self._connect()
-        reclaimed: List[str] = []
-        deadlocked: List[str] = []
-        now_ts = time.time()
-        try:
-            in_prog = conn.execute(
-                "SELECT task_id, retry_count, COALESCE(started_at, created_at) AS active_since FROM tasks WHERE level = 'TASK' AND status = 'IN_PROGRESS'"
-            ).fetchall()
-            for row in in_prog:
-                tid = str(row["task_id"])
-                if not self._is_stale_task(tid, row["active_since"], now_ts, stale_after_seconds):
-                    continue
-                next_retry = int(row["retry_count"] or 0) + 1
-                conn.execute(
-                    "UPDATE tasks SET status = 'READY', retry_count = ?, assigned_agent = NULL, "
-                    "last_error = 'stale lease reclaimed' WHERE task_id = ?",
-                    (next_retry, tid),
-                )
-                reclaimed.append(tid)
-
-            # Detect deadlocked PENDING tasks (blocked by FAILED dependencies or zero active progress)
-            pending_rows = conn.execute(
-                "SELECT task_id FROM tasks WHERE level = 'TASK' AND status = 'PENDING'"
-            ).fetchall()
-            for prow in pending_rows:
-                tid = str(prow["task_id"])
-                failed_dep = conn.execute(
-                    """
-                    SELECT COUNT(*) AS cnt FROM task_dependencies d
-                    JOIN tasks dep ON dep.task_id = d.depends_on_task_id
-                    WHERE d.task_id = ? AND dep.status IN ('FAILED', 'DEADLOCKED')
-                    """,
-                    (tid,),
-                ).fetchone()["cnt"]
-                if failed_dep > 0:
-                    conn.execute(
-                        "UPDATE tasks SET status = 'DEADLOCKED', last_error = 'blocked by failed dependency' WHERE task_id = ?",
-                        (tid,),
-                    )
-                    deadlocked.append(tid)
-
-            conn.commit()
-        finally:
-            conn.close()
-
-        return {"reclaimed": reclaimed, "deadlocked": deadlocked}
+        return _reclaim_stale_tasks_fn(self._connect, stale_after_seconds=stale_after_seconds)
 
     def run_autonomous_loop(
         self,
@@ -572,51 +459,21 @@ class TaskEngine:
         use_git_checkpoint: bool = True,
     ) -> dict:
         """Execute scheduled batches with optional Git checkpoint rollback on worker failure."""
-        completed_ids: List[str] = []
-        failed_ids: List[str] = []
-        has_git = use_git_checkpoint and (self.repo_root / ".git").exists()
+        return _run_autonomous_loop_fn(
+            repo_root=self.repo_root,
+            schedule_next_batch=self.schedule_next_batch,
+            complete_task=self.complete_task,
+            fail_task=self.fail_task,
+            worker_fn=worker_fn,
+            max_workers=max_workers,
+            max_cycles=max_cycles,
+            use_git_checkpoint=use_git_checkpoint,
+        )
 
-        for _ in range(max_cycles):
-            batch = self.schedule_next_batch(max_workers=max_workers, owner_agent="auto-loop")
-            if not batch:
-                break
-            for item in batch:
-                checkpoint_ref: Optional[str] = None
-                if has_git:
-                    chk = subprocess.run(
-                        ["git", "rev-parse", "HEAD"],
-                        cwd=str(self.repo_root),
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
-                    if chk.returncode == 0:
-                        checkpoint_ref = chk.stdout.strip()
-                ok = False
-                err_reason = "worker returned False"
-                try:
-                    ok = bool(worker_fn(item))
-                except Exception as exc:
-                    err_reason = str(exc)
-                    ok = False
 
-                if ok:
-                    self.complete_task(item.task_id)
-                    completed_ids.append(item.task_id)
-                else:
-                    if checkpoint_ref and item.target_files:
-                        tracked_targets = [
-                            p for p in item.target_files
-                            if (self.repo_root / p).exists()
-                        ]
-                        if tracked_targets:
-                            subprocess.run(
-                                ["git", "checkout", "--", *tracked_targets],
-                                cwd=str(self.repo_root),
-                                capture_output=True,
-                                check=False,
-                            )
-                    self.fail_task(item.task_id, reason=err_reason)
-                    failed_ids.append(item.task_id)
-
-        return {"completed": completed_ids, "failed": failed_ids}
+__all__ = [
+    "LAYER_PRIORITY",
+    "TaskBoardSummary",
+    "TaskEngine",
+    "TaskItem",
+]

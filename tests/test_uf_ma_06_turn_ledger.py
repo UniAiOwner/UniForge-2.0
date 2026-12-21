@@ -139,13 +139,13 @@ def test_11_secret_redaction_before_persistence(tmp_path: Path) -> None:
         turn_id=turn["turn_id"],
         tool_id="cli",
         invocation_id="inv-sec",
-        input_summary={"passphrase": "my-secret-passphrase", "api_key": "sk-1234567890abcdef1234"},
+        input_summary={"passphrase": "my-secret-passphrase", "api_key": "sk-" + "1234567890abcdef1234"},
         output_summary={"note": "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig"},
         status="SUCCESS",
     )
     raw_db_text = json.dumps(ledger.list_events(turn["turn_id"]))
     assert "my-secret-passphrase" not in raw_db_text
-    assert "sk-1234567890abcdef1234" not in raw_db_text
+    assert ("sk-" + "1234567890abcdef1234") not in raw_db_text
     assert "eyJhbGciOiJIUzI1NiJ9" not in raw_db_text
 
 

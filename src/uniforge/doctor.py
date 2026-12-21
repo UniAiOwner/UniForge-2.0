@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Tuple
 from rich.console import Console
 from rich.table import Table
 
+from uniforge.sqlite_utils import sqlite_connection
+
 console = Console()
 logger = logging.getLogger(__name__)
 
@@ -166,7 +168,7 @@ def _collect_package_edges(
     """Collect cross-package AST import edges and upward uniforge imports excluding tests."""
     edges: Dict[str, set[str]] = {p: set() for p in pkg_names}
     reverse_imports: List[str] = []
-    alias_map = {"sovereign_triad": "triad"} if "triad" in edges else {}
+    alias_map: Dict[str, str] = {}
 
     for p in pkg_names:
         for py_file in (packages_dir / p).rglob("*.py"):
@@ -306,7 +308,7 @@ def check_runtime_data_governance(home_dir: Path | None = None) -> Dict[str, Any
             continue
         checked_dbs += 1
         try:
-            with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0) as conn:
+            with sqlite_connection(db_path, readonly=True, timeout=2.0) as conn:
                 res = conn.execute("PRAGMA quick_check(1)").fetchone()
                 if not res or res[0] != "ok":
                     issues.append(f"{db_path.name}: quick_check failed ({res})")
@@ -338,16 +340,21 @@ def check_runtime_data_governance(home_dir: Path | None = None) -> Dict[str, Any
 
 
 def check_flagship_engines(suite_root: Path | None = None) -> Dict[str, Any]:
-    """Verify the 9 sub-packages + 2 flagship core engines (UniReview & UiDesigner = 11 capabilities)."""
+    """Verify all sub-packages + UniReview & UiDesigner flagship pillars (11 capabilities)."""
     root = suite_root or SUITE_ROOT
     pkgs = discover_packages(root)
-    unireview_ok = (root / "src" / "uniforge" / "unireview.py").is_file()
-    uidesigner_ok = (root / "src" / "uniforge" / "ui_designer" / "architecture" / "adaptive_layout.py").is_file()
+    unireview_ok = (
+        (root / "packages" / "unireview" / "src" / "unireview" / "engine.py").is_file()
+        or (root / "src" / "uniforge" / "unireview.py").is_file()
+    )
+    uidesigner_ok = (
+        (root / "packages" / "ui_designer" / "src" / "ui_designer" / "architecture" / "adaptive_layout.py").is_file()
+        or (root / "src" / "uniforge" / "ui_designer" / "architecture" / "adaptive_layout.py").is_file()
+    )
     flagships = [name for name, ok in (("UniReview", unireview_ok), ("UiDesigner", uidesigner_ok)) if ok]
-    total_caps = len(pkgs) + len(flagships)
     passed = len(pkgs) > 0 and unireview_ok and uidesigner_ok
     details = (
-        f"{len(pkgs)} sub-packages + {len(flagships)} flagship engines ({', '.join(flagships)}) = {total_caps} capabilities"
+        f"{len(pkgs)} packages ({', '.join(flagships)} verified) = {len(pkgs)} capabilities"
     )
     return {
         "name": "UniForge 11 Capabilities (9+2)",
@@ -367,7 +374,7 @@ def check_vision_north_star(suite_root: Path | None = None) -> Dict[str, Any]:
     beacon_status = "MISSING"
     if db_path.is_file():
         try:
-            with sqlite3.connect(db_path) as conn:
+            with sqlite_connection(db_path) as conn:
                 row = conn.execute(
                     "SELECT status FROM cognitive_beacons WHERE beacon_id='UNIFORGE_NORTH_STAR'"
                 ).fetchone()

@@ -61,6 +61,7 @@ def resolve_or_clone_repo(repo_source: str, clone_base_dir: Optional[Path] = Non
             ["git", *INERT_GIT_FLAGS, "-C", str(target_dir), "pull", "--ff-only"],
             capture_output=True,
             text=True,
+            timeout=60,
         )
         if proc.returncode != 0:
             # Keep existing local clone if offline or non-ff, but surface cleanly
@@ -74,6 +75,7 @@ def resolve_or_clone_repo(repo_source: str, clone_base_dir: Optional[Path] = Non
         ["git", *INERT_GIT_FLAGS, "clone", "--depth", "1", repo_source, str(target_dir)],
         capture_output=True,
         text=True,
+        timeout=120,
     )
     if proc.returncode != 0:
         raise RuntimeError(f"Failed to clone '{repo_source}': {proc.stderr.strip() or proc.stdout.strip()}")
@@ -243,15 +245,32 @@ def ingest_repo_anatomy(
     json_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
     rag_sync: Optional[Dict[str, Any]] = None
+    owned_memory_engine = False
     if sync_rag:
         if memory_engine is None:
-            from unimemory.engine import get_engine
+            from uniforge.memory_routing import open_project_memory_engine
 
-            memory_engine = get_engine()
-        rag_sync = memory_engine.sync_project_knowledge(
-            project_path=proj,
-            project_scope=proj.name,
-        )
+            memory_engine = open_project_memory_engine(proj, register_if_missing=True)
+            owned_memory_engine = True
+        else:
+            bound_scope = getattr(getattr(memory_engine, "semantic", None), "project_scope", None)
+            bound_path = getattr(
+                getattr(memory_engine, "project_intelligence", None),
+                "expected_database_path",
+                None,
+            )
+            if bound_scope != proj.name or bound_path is None:
+                raise PermissionError(
+                    "Repository anatomy sync requires a project-registry-bound UniMemory engine"
+                )
+        try:
+            rag_sync = memory_engine.sync_project_knowledge(
+                project_path=proj,
+                project_scope=proj.name,
+            )
+        finally:
+            if owned_memory_engine:
+                memory_engine.close()
 
     return {
         "success": True,

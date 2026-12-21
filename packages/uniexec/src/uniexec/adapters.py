@@ -99,6 +99,7 @@ def _default_memory_store_fact(args: Arguments) -> dict[str, Any]:
                 "predicate": predicate,
                 "target_object": target_object,
                 "confidence": confidence,
+                "project_scope": args.get("project_scope"),
             }
         )
     )
@@ -321,14 +322,14 @@ def build_uniforge_host_actions(
 _PRELUDE_RPC_STUBS = """\
 def memory_recall(query, project_scope=None, top_k=5):
     return uniexec_rpc('memory.recall', {'query': query, 'project_scope': project_scope, 'top_k': top_k})
-def memory_store_fact(subject, predicate, target_object, confidence=1.0):
-    return uniexec_rpc('memory.store_fact', {'subject': subject, 'predicate': predicate, 'target_object': target_object, 'confidence': confidence})
+def memory_store_fact(subject, predicate, target_object, confidence=1.0, project_scope=None):
+    return uniexec_rpc('memory.store_fact', {'subject': subject, 'predicate': predicate, 'target_object': target_object, 'confidence': confidence, 'project_scope': project_scope})
 def verify_code_gate(code_text, filename='code.py', test_path=None):
     return uniexec_rpc('verify.code_gate', {'code_text': code_text, 'filename': filename, 'test_path': test_path})
-def get_beacon():
-    return uniexec_rpc('beacon.get', {})
-def check_drift(target_path=None, intent_summary=''):
-    return uniexec_rpc('beacon.check_drift', {'target_path': target_path, 'intent_summary': intent_summary})
+def get_beacon(project_scope=None):
+    return uniexec_rpc('beacon.get', {'project_scope': project_scope})
+def check_drift(target_path=None, intent_summary='', project_scope=None):
+    return uniexec_rpc('beacon.check_drift', {'target_path': target_path, 'intent_summary': intent_summary, 'project_scope': project_scope})
 def consult_scientist(inquiry, domain_context=None):
     return uniexec_rpc('research.consult_scientist', {'inquiry': inquiry, 'domain_context': domain_context})
 def query_research_papers(query, category=None, top_k=5):

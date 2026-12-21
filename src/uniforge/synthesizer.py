@@ -6,6 +6,7 @@ import os
 import ast
 import json
 import hashlib
+import logging
 from pathlib import Path
 from typing import Dict, List, Any, Tuple
 from collections import defaultdict
@@ -14,6 +15,7 @@ from rich.table import Table
 from rich.panel import Panel
 
 console = Console()
+logger = logging.getLogger(__name__)
 
 IGNORED_DIRS = {
     ".git", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache",
@@ -90,7 +92,8 @@ class MultiRepoSynthesizer:
                 meta.ast_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
                 self._calculate_quality(meta)
 
-        except Exception as e:
+        except Exception as exc:
+            logger.warning("Failed to analyze file %s: %s", meta.full_path, exc)
             meta.quality_score = 0.0
 
     def _record_ast_node(self, node: ast.AST, meta: CodeFileMetadata, norm_tokens: List[str]) -> tuple[int, int]:
@@ -134,12 +137,18 @@ class MultiRepoSynthesizer:
 
     def _calculate_quality(self, meta: CodeFileMetadata):
         score = 50.0  # Base
-        if meta.lines > 15: score += 10
-        if meta.has_types: score += 15
-        if meta.is_async: score += 10
-        if meta.has_formal_or_z3: score += 15
-        if not meta.law000_clean: score -= 30
-        if meta.lines < 5 and len(meta.functions) == 0: score -= 30
+        if meta.lines > 15:
+            score += 10
+        if meta.has_types:
+            score += 15
+        if meta.is_async:
+            score += 10
+        if meta.has_formal_or_z3:
+            score += 15
+        if not meta.law000_clean:
+            score -= 30
+        if meta.lines < 5 and len(meta.functions) == 0:
+            score -= 30
         meta.quality_score = max(0.0, min(100.0, score))
 
     def _cluster_and_evaluate_duplicates(self):
@@ -169,9 +178,12 @@ class MultiRepoSynthesizer:
         for f in self.files:
             rb = repo_breakdown[f.repo_name]
             rb["total"] += 1
-            if f.status == "REDUNDANT_COPY": rb["redundant"] += 1
-            if f.status == "SOTA_CANONICAL": rb["sota"] += 1
-            if f.quality_score >= 80: rb["high_quality"] += 1
+            if f.status == "REDUNDANT_COPY":
+                rb["redundant"] += 1
+            if f.status == "SOTA_CANONICAL":
+                rb["sota"] += 1
+            if f.quality_score >= 80:
+                rb["high_quality"] += 1
 
         return {
             "total_files_analyzed": total,

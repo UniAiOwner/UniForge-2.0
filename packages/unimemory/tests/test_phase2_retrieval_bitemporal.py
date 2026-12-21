@@ -145,3 +145,199 @@ def test_unified_retriever_ranking_explainability_and_10k_edge_benchmark(tmp_pat
         assert all(0.0 <= c.normalized_score <= 1.0 for c in res.ranked_candidates)
     finally:
         conn.close()
+
+
+
+def test_semantic_predicates_default_to_multi_valued_without_data_loss(tmp_path: Path):
+    conn = init_db(tmp_path / "predicate_multi.db")
+    try:
+        sem = SemanticGraphManager(conn)
+        first = sem.add_fact("UniForge", "CONTAINS", "UniMemory")
+        second = sem.add_fact("UniForge", "CONTAINS", "UniVerify")
+
+        active = sem.query_facts("UniForge", is_current_only=True, limit=10)
+        active_ids = {fact.fact_id for fact in active}
+        assert first.fact_id in active_ids
+        assert second.fact_id in active_ids
+        assert sem.get_predicate_policy("contains") == "MULTI"
+
+        fts_ids = {
+            row["doc_id"]
+            for row in conn.execute(
+                "SELECT doc_id FROM memory_fts WHERE tier_name = 'semantic' AND memory_fts MATCH 'UniForge'"
+            ).fetchall()
+        }
+        assert first.fact_id in fts_ids
+        assert second.fact_id in fts_ids
+    finally:
+        conn.close()
+
+
+def test_functional_predicate_policy_retires_previous_value_and_persists(tmp_path: Path):
+    conn = init_db(tmp_path / "predicate_functional.db")
+    try:
+        sem = SemanticGraphManager(conn)
+        sem.set_predicate_policy(
+            "CURRENT_RELEASE",
+            "FUNCTIONAL",
+            "A project has one current release identifier.",
+        )
+        first = sem.add_fact(
+            "UniMemory",
+            "CURRENT_RELEASE",
+            "2.0.0",
+            valid_from="2026-01-01T00:00:00+00:00",
+            tx_from="2026-01-01T00:00:00+00:00",
+        )
+        second = sem.add_fact(
+            "UniMemory",
+            "CURRENT_RELEASE",
+            "2.1.0",
+            valid_from="2026-02-01T00:00:00+00:00",
+            tx_from="2026-02-01T00:00:00+00:00",
+        )
+
+        active = sem.query_facts("UniMemory", is_current_only=True, limit=20)
+        release_facts = [fact for fact in active if fact.predicate == "CURRENT_RELEASE"]
+        assert [fact.object for fact in release_facts] == ["2.1.0"]
+
+        historical = sem.query_facts("UniMemory", is_current_only=False, limit=20)
+        release_history = [fact for fact in historical if fact.predicate == "CURRENT_RELEASE"]
+        assert {fact.fact_id for fact in release_history} == {first.fact_id, second.fact_id}
+        assert next(fact for fact in release_history if fact.fact_id == first.fact_id).is_current is False
+
+        # Predicate policy survives manager recreation because it is schema-backed.
+        new_manager = SemanticGraphManager(conn)
+        assert new_manager.get_predicate_policy("current_release") == "FUNCTIONAL"
+    finally:
+        conn.close()
+
+
+def test_semantic_predicate_policy_rejects_unknown_cardinality(tmp_path: Path):
+    conn = init_db(tmp_path / "predicate_invalid.db")
+    try:
+        sem = SemanticGraphManager(conn)
+        try:
+            sem.set_predicate_policy("CONTAINS", "SINGLETON")
+        except ValueError as exc:
+            assert "FUNCTIONAL or MULTI" in str(exc)
+        else:
+            raise AssertionError("Invalid predicate cardinality must be rejected")
+    finally:
+        conn.close()
+
+
+def test_typed_graph_neighborhood_preserves_direction_and_provenance(tmp_path: Path):
+    conn = init_db(tmp_path / "typed_neighborhood.db")
+    try:
+        sem = SemanticGraphManager(conn)
+        outgoing = sem.add_fact(
+            "UniForge",
+            "DEPENDS_ON",
+            "UniMemory",
+            confidence=0.91,
+            provenance="architecture_adr",
+            authority="founder",
+        )
+        incoming = sem.add_fact(
+            "UniVerify",
+            "VALIDATES",
+            "UniForge",
+            confidence=0.87,
+            provenance="verification_plan",
+            authority="governor",
+        )
+
+        edges = sem.get_typed_local_neighborhood(["UniForge"], max_hops=1, max_edges=10)
+        by_id = {edge.fact_id: edge for edge in edges}
+
+        assert set(by_id) == {outgoing.fact_id, incoming.fact_id}
+        assert by_id[outgoing.fact_id].subject == "UniForge"
+        assert by_id[outgoing.fact_id].predicate == "DEPENDS_ON"
+        assert by_id[outgoing.fact_id].object == "UniMemory"
+        assert by_id[outgoing.fact_id].provenance == "architecture_adr"
+        assert by_id[outgoing.fact_id].authority == "founder"
+        assert by_id[incoming.fact_id].subject == "UniVerify"
+        assert by_id[incoming.fact_id].object == "UniForge"
+        assert by_id[incoming.fact_id].predicate == "VALIDATES"
+    finally:
+        conn.close()
+
+
+def test_typed_graph_neighborhood_respects_valid_time_window(tmp_path: Path):
+    conn = init_db(tmp_path / "typed_neighborhood_temporal.db")
+    try:
+        sem = SemanticGraphManager(conn)
+        january_edge = sem.add_fact(
+            "UniForge",
+            "CONTAINS",
+            "UniMemory",
+            valid_from="2026-01-01T00:00:00+00:00",
+            tx_from="2026-01-01T00:00:00+00:00",
+        )
+        march_edge = sem.add_fact(
+            "UniMemory",
+            "USES",
+            "SQLite",
+            valid_from="2026-03-01T00:00:00+00:00",
+            tx_from="2026-03-01T00:00:00+00:00",
+        )
+
+        february = sem.get_typed_local_neighborhood(
+            ["UniForge"],
+            max_hops=2,
+            max_edges=10,
+            valid_at="2026-02-01T00:00:00+00:00",
+        )
+        april = sem.get_typed_local_neighborhood(
+            ["UniForge"],
+            max_hops=2,
+            max_edges=10,
+            valid_at="2026-04-01T00:00:00+00:00",
+        )
+
+        assert {edge.fact_id for edge in february} == {january_edge.fact_id}
+        assert {edge.fact_id for edge in april} == {january_edge.fact_id, march_edge.fact_id}
+    finally:
+        conn.close()
+
+
+def test_temporal_entity_resolution_can_find_retired_historical_nodes(tmp_path: Path):
+    conn = init_db(tmp_path / "temporal_entity_resolution.db")
+    try:
+        sem = SemanticGraphManager(conn)
+        sem.add_fact(
+            "UniMemory",
+            "version",
+            "legacy-node",
+            valid_from="2026-01-01T00:00:00+00:00",
+            tx_from="2026-01-01T00:00:00+00:00",
+        )
+        sem.add_fact(
+            "UniMemory",
+            "version",
+            "current-node",
+            valid_from="2026-02-01T00:00:00+00:00",
+            tx_from="2026-02-01T00:00:00+00:00",
+        )
+
+        assert sem.resolve_entities(["legacy-node"]) == []
+        historical = sem.resolve_entities(
+            ["legacy-node"],
+            valid_at="2026-01-15T00:00:00+00:00",
+            tx_at="2026-01-15T00:00:00+00:00",
+        )
+        assert historical == ["legacy-node"]
+
+        historical_edges = sem.get_typed_local_neighborhood(
+            ["legacy-node"],
+            max_hops=1,
+            max_edges=5,
+            valid_at="2026-01-15T00:00:00+00:00",
+            tx_at="2026-01-15T00:00:00+00:00",
+        )
+        assert len(historical_edges) == 1
+        assert historical_edges[0].object == "legacy-node"
+    finally:
+        conn.close()
+

@@ -4,6 +4,7 @@ UniMemory CLI
 Command line interface for the UniMemory Substrate.
 """
 
+from contextlib import contextmanager
 from pathlib import Path
 
 import typer
@@ -20,15 +21,33 @@ app.add_typer(upis_app, name="upis")
 console = Console()
 
 
+@contextmanager
+def _engine_for_scope(project_scope: str, storage: Path):
+    """Yield global only for GLOBAL; project scopes use the UPIS registry."""
+    if project_scope == "GLOBAL":
+        yield get_engine()
+        return
+    from unimemory.project_intelligence.registry import ProjectRegistry
+    registry = ProjectRegistry(storage_root=storage)
+    if registry.get_project(project_scope) is None:
+        raise typer.BadParameter(f"Project '{project_scope}' is not registered in {storage}")
+    engine = registry.open_project_engine(project_scope)
+    try:
+        yield engine
+    finally:
+        engine.close()
+
+
 @app.command()
 def recall(
     query: str = typer.Argument(..., help="Query text to search across memory tiers"),
-    project: str | None = typer.Option(None, "--project", "-p", help="Scope recall to specific project"),
+    project: str | None = typer.Option(None, "--project", "-p", help="Registered project ID for isolated recall"),
+    storage: Path = typer.Option(Path(".uniforge"), "--storage", "-s", help="UPIS project registry storage"),
     top_k: int = typer.Option(5, "--top-k", "-k", help="Maximum results per tier"),
 ):
-    """Sub-millisecond multi-tier hybrid memory recall."""
-    engine = get_engine()
-    res = engine.recall(query=query, project_scope=project, top_k=top_k)
+    """Sub-millisecond hybrid recall; project-filtered requests use their isolated UPIS database."""
+    with _engine_for_scope(project or "GLOBAL", storage) as engine:
+        res = engine.recall(query=query, project_scope=project, top_k=top_k)
     console.print(Panel(res.to_readable_summary(), title="🧠 UniMemory Recall Engine", border_style="cyan"))
 
 
@@ -70,11 +89,12 @@ def working(
     key: str = typer.Argument(..., help="Context variable name"),
     value: str = typer.Argument(..., help="JSON or text value"),
     project: str = typer.Option("GLOBAL", "--project", "-p", help="Project scope"),
+    storage: Path = typer.Option(Path(".uniforge"), "--storage", help="UPIS project registry storage"),
     priority: int = typer.Option(1, "--priority", help="Priority 1-3"),
 ):
     """Store an active working context key-value item."""
-    engine = get_engine()
-    item = engine.set_working(key=key, value=value, project_scope=project, priority=priority)
+    with _engine_for_scope(project, storage) as engine:
+        item = engine.set_working(key=key, value=value, project_scope=project, priority=priority)
     console.print(f"[green]✔ Stored Working Context:[/green] {item['key']} = {item['value_json']}")
 
 
@@ -271,10 +291,11 @@ def import_sync_cmd(
 def sync_knowledge_cmd(
     project_path: Path = typer.Argument(Path("."), help="Project directory to ingest into UM-PIE"),
     scope: str = typer.Option("GLOBAL", "--scope", "-s", help="Project scope"),
+    storage: Path = typer.Option(Path(".uniforge"), "--storage", help="UPIS project registry storage"),
 ):
     """Synchronize project plans, ADRs, reports, and code into UM-PIE."""
-    engine = get_engine()
-    res = engine.sync_project_knowledge(project_path, project_scope=scope)
+    with _engine_for_scope(scope, storage) as engine:
+        res = engine.sync_project_knowledge(project_path, project_scope=scope)
     console.print(
         f"[bold green]✔ UM-PIE Sync ({scope}):[/bold green] "
         f"discovered={res['discovered']}, changed={res['changed']}, extracted={res['extracted']}, "
@@ -285,10 +306,11 @@ def sync_knowledge_cmd(
 @app.command(name="project-state")
 def project_state_cmd(
     scope: str = typer.Option("GLOBAL", "--scope", "-s", help="Project scope"),
+    storage: Path = typer.Option(Path(".uniforge"), "--storage", help="UPIS project registry storage"),
 ):
     """Display current UM-PIE project knowledge state."""
-    engine = get_engine()
-    items = engine.get_project_state(project_scope=scope)
+    with _engine_for_scope(scope, storage) as engine:
+        items = engine.get_project_state(project_scope=scope)
     for item in items:
         console.print(
             f"[{item.entity_type}] {item.canonical_name} | "
@@ -301,10 +323,11 @@ def project_state_cmd(
 def conflicts_cmd(
     scope: str = typer.Option("GLOBAL", "--scope", "-s", help="Project scope"),
     status: str = typer.Option("OPEN", "--status", help="Conflict status filter"),
+    storage: Path = typer.Option(Path(".uniforge"), "--storage", help="UPIS project registry storage"),
 ):
     """List UM-PIE project conflicts."""
-    engine = get_engine()
-    rows = engine.get_project_conflicts(project_scope=scope, status=status)
+    with _engine_for_scope(scope, storage) as engine:
+        rows = engine.get_project_conflicts(project_scope=scope, status=status)
     for r in rows:
         console.print(f"[{r['conflict_id']}] {r['conflict_type']} ({r['entity_name']}): {r['details']}")
 

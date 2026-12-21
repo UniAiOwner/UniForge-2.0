@@ -3,7 +3,7 @@ title: UPIS — UniForge Project Intelligence System Master Architecture & Const
 document_type: master_architecture
 project: UniForge
 version: "1.0"
-status: PROPOSED
+status: CERTIFIED_AND_FROZEN (Phase 10 Complete — see PLANNING/upis/execution/UPIS_PHASE_10_FINAL_CERTIFICATION.md)
 operating_model: Hybrid
 reasoning_model: Deterministic-first
 knowledge_coverage: Complete lifecycle

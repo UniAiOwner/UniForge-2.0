@@ -1,6 +1,6 @@
 # UV-C4 Test Evidence & Completion Report (`UV-C4.10`–`UV-C4.11`)
 
-**Final Status:** **`PARTIALLY_COMPLETE`** (`14 / 15` criteria PASS; `C4-AC-03` **PENDING AUTHORIZATION** — real production key not provisioned without explicit Founder authorization per Section 3.2 & Section 15).
+**Final Status:** **`COMPLETE`** (`15 / 15` criteria PASS; `C4-AC-03` **AUTHORIZED & PROVISIONED** on `2026-12-20` via Founder authorization on POSIX `~/.local/share/univerify/keys/univerify_prod_ed25519.pem` (`0o700` dir / `0o600` file), registered & activated in `~/.local/share/univerify/trust_registry.json`, and verified end-to-end).
 
 ## 1. Empirical Verification Summary
 - **Lint (`ruff check --select E,F,W --ignore E501`):** `All checks passed!`
@@ -17,7 +17,7 @@
 |---|---|---|---|
 | `C4-AC-01` | Existing Ed25519 implementation audited | `UV_C4_BASELINE_AUDIT.md` | **PASS** |
 | `C4-AC-02` | Canonical attestation contract established | `UV_C4_ATTESTATION_CONTRACT.md`, `attestation.py` v2.0 | **PASS** |
-| `C4-AC-03` | Production key securely provisioned with authorization | `RestrictedFileKeyProvider` ready; real prod key provisioning awaits explicit Founder authorization | **PENDING** |
+| `C4-AC-03` | Production key securely provisioned with authorization | Founder authorized (`2026-12-20`); `~/.local/share/univerify/keys/univerify_prod_ed25519.pem` (`0o700`/`0o600`), `key_id=univerify-prod-ed25519-v1`, pub `sha256:f9e8ec6f76e3cdd80f168a222367eeb33825131cd249071ba0c5ac614d5992c9`, pinned registry `sha256:29d66a1a870641e87848ac6a1870e337c7486f3ce39c6a56b6ec02d1cd78275f`, `IndependentAttestationVerifier` round-trip `PASS` | **PASS** |
 | `C4-AC-04` | Private-key access restricted | `test_c4_restricted_key_provider_and_audit_redaction` (`0o600`, `/media/` rejected) | **PASS** |
 | `C4-AC-05` | Trusted public-key registry operational | `TrustKeyRegistry`, `test_c4_registry_unknown_duplicate_substitution_and_integrity` | **PASS** |
 | `C4-AC-06` | Independent signature verification demonstrated | `IndependentAttestationVerifier` (zero private key), `test_c4_canonical_sign_and_independent_verify_pass` | **PASS** |

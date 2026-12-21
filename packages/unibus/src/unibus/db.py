@@ -60,6 +60,9 @@ CREATE TABLE IF NOT EXISTS bus_events (
     payload_json TEXT NOT NULL DEFAULT '{}',
     status TEXT NOT NULL DEFAULT 'PENDING',
     claimed_by TEXT,
+    claimed_at TEXT,
+    nack_count INTEGER NOT NULL DEFAULT 0,
+    max_retries INTEGER NOT NULL DEFAULT 3,
     created_at TEXT NOT NULL,
     resolved_at TEXT
 );
@@ -74,6 +77,33 @@ CREATE TABLE IF NOT EXISTS agent_heartbeats (
     last_seen TEXT NOT NULL,
     metadata_json TEXT NOT NULL DEFAULT '{}'
 );
+
+-- 6. Live Mesh Shared Blackboard (Pillar Intent & Working Context)
+CREATE TABLE IF NOT EXISTS mesh_blackboard (
+    entry_id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL,
+    pillar TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'WORKING',
+    intent_why TEXT NOT NULL,
+    hypothesis TEXT NOT NULL DEFAULT '',
+    affected_paths_json TEXT NOT NULL DEFAULT '[]',
+    blocking_reason TEXT,
+    trace_id TEXT,
+    ttl_seconds INTEGER NOT NULL DEFAULT 300,
+    expires_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_blackboard_mission ON mesh_blackboard(mission_id, pillar);
+CREATE INDEX IF NOT EXISTS idx_blackboard_expires ON mesh_blackboard(expires_at);
+
+-- 7. Mesh Idempotency Deduplication Ledger
+CREATE TABLE IF NOT EXISTS mesh_dedup (
+    idempotency_key TEXT PRIMARY KEY,
+    trace_id TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mesh_dedup_trace ON mesh_dedup(trace_id);
 """
 
 
@@ -121,6 +151,14 @@ class DatabaseManager:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(work_leases)").fetchall()}
             if "scope" not in cols:
                 conn.execute("ALTER TABLE work_leases ADD COLUMN scope TEXT NOT NULL DEFAULT 'global';")
+
+            event_cols = {r[1] for r in conn.execute("PRAGMA table_info(bus_events)").fetchall()}
+            if "claimed_at" not in event_cols:
+                conn.execute("ALTER TABLE bus_events ADD COLUMN claimed_at TEXT;")
+            if "nack_count" not in event_cols:
+                conn.execute("ALTER TABLE bus_events ADD COLUMN nack_count INTEGER NOT NULL DEFAULT 0;")
+            if "max_retries" not in event_cols:
+                conn.execute("ALTER TABLE bus_events ADD COLUMN max_retries INTEGER NOT NULL DEFAULT 3;")
             conn.commit()
         finally:
             conn.close()

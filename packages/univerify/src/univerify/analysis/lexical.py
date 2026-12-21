@@ -126,7 +126,7 @@ def extract_scannable_lines(text: str) -> List[Tuple[int, str]]:
     Otherwise return all `(1-based line_number, line)` pairs.
     """
     raw_lines = text.splitlines()
-    is_diff = any(l.startswith("+++ ") or l.startswith("@@ ") for l in raw_lines[:20])
+    is_diff = any(ln.startswith("+++ ") or ln.startswith("@@ ") for ln in raw_lines[:20])
     if not is_diff:
         return [(idx, line) for idx, line in enumerate(raw_lines, start=1)]
 

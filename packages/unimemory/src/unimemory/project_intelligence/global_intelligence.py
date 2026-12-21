@@ -12,27 +12,22 @@ Strict privacy, governance, and isolation guarantees:
 """
 
 from __future__ import annotations
-
 import hashlib
 import json
 import re
-import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Iterator
-
 from unimemory.models import (
     GlobalPatternContribution,
     GlobalPatternRecord,
-    GlobalSharingPolicy,
-)
-from unimemory.project_intelligence.proposals import (
-    AUTHORIZED_HUMAN_ACTOR_TYPES,
-    ApprovalGovernanceError,
 )
 from unimemory.project_intelligence.registry import validate_project_id
+from unimemory.project_intelligence.global_approvals import GlobalApprovalsMixin, GlobalGovernanceError
+from unimemory.project_intelligence.global_schema import init_global_schema
+from unimemory.project_intelligence.global_sharing import GlobalSharingMixin
 
 PERMITTED_GLOBAL_CATEGORIES = frozenset({
     "ARCHITECTURAL_PATTERN",
@@ -43,7 +38,6 @@ PERMITTED_GLOBAL_CATEGORIES = frozenset({
     "GOVERNANCE_PATTERN",
     "PERFORMANCE_PATTERN",
 })
-
 _SECRET_PATTERNS = re.compile(
     r"(?i)(api[_-]?key|secret|password|passwd|private\s+key|bearer\s+[a-z0-9._-]+|"
     + r"sk-[a-z0-9]{8,}|gh"
@@ -60,11 +54,7 @@ _INTERNAL_ID_OR_HASH_PATTERN = re.compile(
 )
 
 
-class GlobalGovernanceError(PermissionError):
-    """Raised when global sharing policy or human approval boundaries are violated."""
-
-
-class GlobalIntelligenceLayer:
+class GlobalIntelligenceLayer(GlobalApprovalsMixin, GlobalSharingMixin):
     """Privacy-preserving cross-project architectural pattern aggregator."""
 
     def __init__(
@@ -116,282 +106,7 @@ class GlobalIntelligenceLayer:
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS global_layer_meta (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                );
-            """)
-            row = conn.execute("SELECT value FROM global_layer_meta WHERE key = 'digest_salt'").fetchone()
-            if not row:
-                conn.execute(
-                    "INSERT INTO global_layer_meta (key, value) VALUES ('digest_salt', ?)",
-                    (secrets.token_hex(32),),
-                )
-
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS global_sharing_policies (
-                    project_id TEXT PRIMARY KEY,
-                    authorized INTEGER NOT NULL DEFAULT 0,
-                    authorized_by TEXT NOT NULL DEFAULT '',
-                    authorized_at TEXT NOT NULL DEFAULT '',
-                    withdrawn_at TEXT NOT NULL DEFAULT '',
-                    retention_policy TEXT NOT NULL DEFAULT 'REVOKE_UNPUBLISHED_AND_DECREMENT'
-                );
-            """)
-
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS global_intelligence_contributions (
-                    contribution_id TEXT PRIMARY KEY,
-                    contributor_digest TEXT NOT NULL,
-                    pattern_key TEXT NOT NULL,
-                    category TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    description TEXT NOT NULL,
-                    lifecycle_status TEXT NOT NULL CHECK(
-                        lifecycle_status IN (
-                            'CANDIDATE','CLASSIFIED','SANITIZED','VALIDATED',
-                            'APPROVED','AGGREGATED','INDEXED','REJECTED','WITHDRAWN'
-                        )
-                    ),
-                    sanitization_passed INTEGER NOT NULL DEFAULT 0,
-                    rejection_reasons_json TEXT NOT NULL DEFAULT '[]',
-                    approved_by TEXT NOT NULL DEFAULT '',
-                    approved_at TEXT NOT NULL DEFAULT '',
-                    audit_provenance_json TEXT NOT NULL DEFAULT '{}',
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    UNIQUE(contributor_digest, pattern_key)
-                );
-            """)
-
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS global_architectural_patterns (
-                    pattern_key TEXT PRIMARY KEY,
-                    category TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    description TEXT NOT NULL,
-                    contributor_count INTEGER NOT NULL DEFAULT 0,
-                    min_required_contributors INTEGER NOT NULL DEFAULT 3,
-                    aggregation_revision INTEGER NOT NULL DEFAULT 1,
-                    status TEXT NOT NULL CHECK(status IN ('PENDING_THRESHOLD','APPROVED','INDEXED','WITHDRAWN')),
-                    updated_at TEXT NOT NULL
-                );
-            """)
-            conn.commit()
-
-    def _contributor_digest(self, project_id: str) -> str:
-        with self._connect() as conn:
-            salt_row = conn.execute("SELECT value FROM global_layer_meta WHERE key = 'digest_salt'").fetchone()
-            salt = str(salt_row["value"]) if salt_row else "fallback"
-        return hashlib.sha256(f"{salt}|{project_id}".encode("utf-8")).hexdigest()[:24]
-
-    def _validate_human_actor(self, actor_id: str, actor_type: str) -> str:
-        norm_type = actor_type.strip().lower()
-        clean = actor_id.strip()
-        if (
-            norm_type not in AUTHORIZED_HUMAN_ACTOR_TYPES
-            or not clean
-            or clean.lower().startswith(("agent:", "agent-", "adapter:", "system:", "um-pie", "upis-", "bot:"))
-        ):
-            raise ApprovalGovernanceError(
-                f"Actor '{actor_id}' ({actor_type}) cannot authorize global intelligence actions."
-            )
-        return clean
-
-    def authorize_project_sharing(
-        self,
-        *,
-        project_id: str,
-        actor_id: str,
-        actor_type: str,
-        retention_policy: str = "REVOKE_UNPUBLISHED_AND_DECREMENT",
-    ) -> GlobalSharingPolicy:
-        pid = validate_project_id(project_id)
-        human = self._validate_human_actor(actor_id, actor_type)
-        now = datetime.now(UTC).isoformat()
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO global_sharing_policies (
-                    project_id, authorized, authorized_by, authorized_at, withdrawn_at, retention_policy
-                ) VALUES (?, 1, ?, ?, '', ?)
-                ON CONFLICT(project_id) DO UPDATE SET
-                    authorized = 1,
-                    authorized_by = excluded.authorized_by,
-                    authorized_at = excluded.authorized_at,
-                    withdrawn_at = '',
-                    retention_policy = excluded.retention_policy
-                """,
-                (pid, human, now, retention_policy),
-            )
-            conn.commit()
-        return self.get_sharing_policy(pid)
-
-    def withdraw_project_sharing(
-        self,
-        *,
-        project_id: str,
-        actor_id: str,
-        actor_type: str,
-    ) -> dict[str, Any]:
-        pid = validate_project_id(project_id)
-        human = self._validate_human_actor(actor_id, actor_type)
-        now = datetime.now(UTC).isoformat()
-        digest = self._contributor_digest(pid)
-
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO global_sharing_policies (
-                    project_id, authorized, authorized_by, authorized_at, withdrawn_at, retention_policy
-                ) VALUES (?, 0, ?, '', ?, 'REVOKE_UNPUBLISHED_AND_DECREMENT')
-                ON CONFLICT(project_id) DO UPDATE SET
-                    authorized = 0,
-                    withdrawn_at = excluded.withdrawn_at
-                """,
-                (pid, human, now),
-            )
-            affected_patterns = [
-                str(r["pattern_key"])
-                for r in conn.execute(
-                    """
-                    SELECT DISTINCT pattern_key FROM global_intelligence_contributions
-                    WHERE contributor_digest = ? AND lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
-                    """,
-                    (digest,),
-                ).fetchall()
-            ]
-            conn.execute(
-                """
-                UPDATE global_intelligence_contributions
-                SET lifecycle_status = 'WITHDRAWN', updated_at = ?
-                WHERE contributor_digest = ?
-                """,
-                (now, digest),
-            )
-            retired_count = 0
-            for pkey in affected_patterns:
-                pat_row = conn.execute(
-                    "SELECT status FROM global_architectural_patterns WHERE pattern_key = ?",
-                    (pkey,),
-                ).fetchone()
-                if not pat_row:
-                    continue
-                surviving = int(
-                    conn.execute(
-                        """
-                        SELECT count(DISTINCT contributor_digest) FROM global_intelligence_contributions
-                        WHERE pattern_key = ? AND lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
-                        """,
-                        (pkey,),
-                    ).fetchone()[0]
-                )
-                if surviving < self.min_contributors:
-                    conn.execute(
-                        """
-                        UPDATE global_architectural_patterns
-                        SET contributor_count = ?, status = 'WITHDRAWN', aggregation_revision = aggregation_revision + 1, updated_at = ?
-                        WHERE pattern_key = ?
-                        """,
-                        (surviving, now, pkey),
-                    )
-                    if str(pat_row["status"]) in ("APPROVED", "INDEXED"):
-                        retired_count += 1
-                else:
-                    conn.execute(
-                        """
-                        UPDATE global_architectural_patterns
-                        SET contributor_count = ?, aggregation_revision = aggregation_revision + 1, updated_at = ?
-                        WHERE pattern_key = ?
-                        """,
-                        (surviving, now, pkey),
-                    )
-            conn.commit()
-        return {
-            "project_id": pid,
-            "withdrawn": True,
-            "patterns_checked": len(affected_patterns),
-            "patterns_retired_below_threshold": retired_count,
-        }
-
-    def get_sharing_policy(self, project_id: str) -> GlobalSharingPolicy:
-        pid = validate_project_id(project_id)
-        if self.read_only and not self.global_db_path.is_file():
-            return GlobalSharingPolicy(project_id=pid, authorized=False)
-        with self._connect() as conn:
-            has_tbl = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='global_sharing_policies'"
-            ).fetchone()
-            if not has_tbl:
-                return GlobalSharingPolicy(project_id=pid, authorized=False)
-            row = conn.execute(
-                "SELECT * FROM global_sharing_policies WHERE project_id = ?",
-                (pid,),
-            ).fetchone()
-            if not row:
-                return GlobalSharingPolicy(project_id=pid, authorized=False)
-            return GlobalSharingPolicy(
-                project_id=str(row["project_id"]),
-                authorized=bool(row["authorized"]) and not str(row["withdrawn_at"]),
-                authorized_by=str(row["authorized_by"]),
-                authorized_at=str(row["authorized_at"]),
-                withdrawn_at=str(row["withdrawn_at"]),
-                retention_policy=str(row["retention_policy"]),
-            )
-
-    def _forbidden_project_tokens(self, project_id: str) -> set[str]:
-        tokens: set[str] = set()
-
-        def _add_variants(raw: str) -> None:
-            clean = raw.strip().lower()
-            if len(clean) >= 4:
-                tokens.add(clean)
-                tokens.add(clean.replace("_", "-"))
-                tokens.add(clean.replace("-", "_"))
-                spaced = re.sub(r"[-_]+", " ", clean).strip()
-                if len(spaced) >= 4:
-                    tokens.add(spaced)
-
-        _add_variants(project_id)
-        if self.registry is not None:
-            for p in self.registry.list_projects():
-                _add_variants(str(p.get("project_id", "")))
-                _add_variants(str(p.get("project_name", "")))
-        return {t for t in tokens if len(t) >= 4}
-
-    def sanitize_and_validate(
-        self,
-        *,
-        project_id: str,
-        category: str,
-        title: str,
-        description: str,
-    ) -> list[str]:
-        """Reject any payload carrying secrets, paths, emails/IPs, internal IDs/hashes, raw code, or identifying project tokens."""
-        reasons: list[str] = []
-        if category not in PERMITTED_GLOBAL_CATEGORIES:
-            reasons.append(f"DISALLOWED_CATEGORY:{category}")
-        combined = f"{title}\n{description}".strip()
-        if len(title.strip()) < 5 or len(description.strip()) < 12:
-            reasons.append("INSUFFICIENT_ABSTRACTION_DETAIL")
-        if _SECRET_PATTERNS.search(combined):
-            reasons.append("DISCLOSURE_RISK_SECRET_PATTERN")
-        if _PATH_PATTERN.search(combined):
-            reasons.append("DISCLOSURE_RISK_FILE_PATH")
-        if _CODE_PATTERN.search(combined):
-            reasons.append("DISCLOSURE_RISK_RAW_SOURCE_CODE")
-        if _EMAIL_IP_PATTERN.search(combined):
-            reasons.append("DISCLOSURE_RISK_EMAIL_OR_IP")
-        if _INTERNAL_ID_OR_HASH_PATTERN.search(combined):
-            reasons.append("DISCLOSURE_RISK_INTERNAL_ID_OR_HASH")
-
-        low = combined.lower()
-        for tok in sorted(self._forbidden_project_tokens(project_id)):
-            if re.search(rf"\b{re.escape(tok)}\b", low):
-                reasons.append("DISCLOSURE_RISK_PROJECT_IDENTIFIER")
-                break
-        return reasons
+            init_global_schema(conn)
 
     def submit_candidate(
         self,
@@ -469,18 +184,69 @@ class GlobalIntelligenceLayer:
             ).fetchone()
         return self._row_to_contrib(row)
 
+    def _contribution_approval_scope_from_row(self, row: sqlite3.Row) -> dict[str, str]:
+        content = {
+            "contribution_id": str(row["contribution_id"]),
+            "contributor_digest": str(row["contributor_digest"]),
+            "pattern_key": str(row["pattern_key"]),
+            "category": str(row["category"]),
+            "title": str(row["title"]),
+            "description": str(row["description"]),
+            "sanitization_passed": bool(row["sanitization_passed"]),
+            "rejection_reasons_json": str(row["rejection_reasons_json"] or "[]"),
+            "audit_provenance_json": str(row["audit_provenance_json"] or "{}"),
+        }
+        digest = hashlib.sha256(
+            json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+        return {
+            "contribution_id": content["contribution_id"],
+            "contributor_digest": content["contributor_digest"],
+            "pattern_key": content["pattern_key"],
+            "content_digest": digest,
+            "lifecycle_status": str(row["lifecycle_status"]),
+            "decision": "APPROVE",
+        }
+
+    def contribution_approval_scope(self, contribution_id: str) -> dict[str, str]:
+        clean_id = contribution_id.strip()
+        if not clean_id:
+            raise ValueError("contribution_id is required")
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM global_intelligence_contributions WHERE contribution_id = ?",
+                (clean_id,),
+            ).fetchone()
+        if row is None:
+            raise KeyError(f"Global contribution '{clean_id}' not found")
+        return self._contribution_approval_scope_from_row(row)
+
     def approve_and_aggregate(
         self,
         *,
         contribution_id: str,
-        actor_id: str,
-        actor_type: str,
+        governance_db_path: Path | str,
+        approval_request_id: str,
     ) -> GlobalPatternContribution:
         """
         Human-only transition: VALIDATED -> APPROVED -> AGGREGATED -> INDEXED.
-        Global queryable visibility activates ONLY when contributor_count >= min_contributors.
+        Requires a UniGov credential-bound human decision for the exact contribution content.
         """
-        human = self._validate_human_actor(actor_id, actor_type)
+        if self.read_only:
+            raise GlobalGovernanceError("Cannot approve contributions from a read-only GlobalIntelligenceLayer")
+        if not self._verify_active_source_provenance(governance_db_path):
+            raise GlobalGovernanceError("Existing source consent or contribution provenance is not valid")
+        scope = self.contribution_approval_scope(contribution_id)
+        operation_id = self.aggregate_approval_operation_id(
+            scope, operation_type="GLOBAL_CONTRIBUTION_APPROVAL"
+        )
+        provenance = self._verify_unigov_approval_record(
+            governance_db_path,
+            approval_request_id=approval_request_id,
+            operation_id=operation_id,
+            operation_type="GLOBAL_CONTRIBUTION_APPROVAL",
+            scope=scope,
+        )
         now = datetime.now(UTC).isoformat()
         with self._connect() as conn:
             row = conn.execute(
@@ -489,6 +255,19 @@ class GlobalIntelligenceLayer:
             ).fetchone()
             if not row:
                 raise KeyError(f"Global contribution '{contribution_id}' not found.")
+            if self._contribution_approval_scope_from_row(row) != scope:
+                raise GlobalGovernanceError("Contribution content or lifecycle changed after UniGov approval request")
+            active_consent = conn.execute(
+                """
+                SELECT 1 FROM global_sharing_policies
+                WHERE contributor_digest = ? AND authorized = 1 AND withdrawn_at = ''
+                  AND governance_approval_request_id != '' AND credential_sha256 != ''
+                LIMIT 1
+                """,
+                (str(row["contributor_digest"]),),
+            ).fetchone()
+            if active_consent is None:
+                raise GlobalGovernanceError("Source project sharing consent is not currently authorized")
             if str(row["lifecycle_status"]) in ("REJECTED", "WITHDRAWN") or not bool(row["sanitization_passed"]):
                 raise GlobalGovernanceError(
                     f"Cannot approve '{contribution_id}' with status='{row['lifecycle_status']}'."
@@ -498,16 +277,30 @@ class GlobalIntelligenceLayer:
             conn.execute(
                 """
                 UPDATE global_intelligence_contributions
-                SET lifecycle_status = 'APPROVED', approved_by = ?, approved_at = ?, updated_at = ?
+                SET lifecycle_status = 'APPROVED', approved_by = ?, approved_at = ?, updated_at = ?,
+                    governance_approval_request_id = ?, governance_operation_id = ?,
+                    credential_sha256 = ?, key_id = ?
                 WHERE contribution_id = ?
                 """,
-                (human, now, now, contribution_id),
+                (
+                    provenance["actor_id"], now, now, approval_request_id, operation_id,
+                    provenance["credential_sha256"], provenance["key_id"], contribution_id,
+                ),
             )
             distinct_cnt = int(
                 conn.execute(
                     """
-                    SELECT count(DISTINCT contributor_digest) FROM global_intelligence_contributions
-                    WHERE pattern_key = ? AND lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                    SELECT count(DISTINCT c.contributor_digest)
+                    FROM global_intelligence_contributions AS c
+                    JOIN global_sharing_policies AS s
+                      ON s.contributor_digest = c.contributor_digest
+                    WHERE c.pattern_key = ?
+                      AND c.lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                      AND c.governance_approval_request_id != ''
+                      AND c.credential_sha256 != ''
+                      AND s.authorized = 1 AND s.withdrawn_at = ''
+                      AND s.governance_approval_request_id != ''
+                      AND s.credential_sha256 != ''
                     """,
                     (pkey,),
                 ).fetchone()[0]
@@ -519,6 +312,12 @@ class GlobalIntelligenceLayer:
                     UPDATE global_intelligence_contributions
                     SET lifecycle_status = 'INDEXED', updated_at = ?
                     WHERE pattern_key = ? AND lifecycle_status IN ('APPROVED','AGGREGATED')
+                      AND governance_approval_request_id != '' AND credential_sha256 != ''
+                      AND contributor_digest IN (
+                          SELECT contributor_digest FROM global_sharing_policies
+                          WHERE authorized = 1 AND withdrawn_at = ''
+                            AND governance_approval_request_id != '' AND credential_sha256 != ''
+                      )
                     """,
                     (now, pkey),
                 )
@@ -554,32 +353,63 @@ class GlobalIntelligenceLayer:
             ).fetchone()
         return self._row_to_contrib(updated)
 
-    def query_global_patterns(self, *, category: str | None = None, query: str = "") -> list[GlobalPatternRecord]:
-        """Return ONLY privacy-safe, approved patterns meeting min_contributors threshold (never exposes contributor identities)."""
+    def query_global_patterns(
+        self,
+        *,
+        category: str | None = None,
+        query: str = "",
+        governance_db_path: Path | str | None = None,
+    ) -> list[GlobalPatternRecord]:
+        """Return patterns only when every active source consent and contribution has live UniGov provenance."""
+        if governance_db_path is None or not self._verify_active_source_provenance(governance_db_path):
+            return []
         with self._connect() as conn:
-            sql = "SELECT * FROM global_architectural_patterns WHERE status IN ('APPROVED','INDEXED') AND contributor_count >= ?"
-            params: list[Any] = [self.min_contributors]
+            sql = """
+                SELECT p.*,
+                       count(DISTINCT c.contributor_digest) AS verified_contributor_count
+                FROM global_architectural_patterns AS p
+                JOIN global_intelligence_contributions AS c
+                  ON c.pattern_key = p.pattern_key
+                JOIN global_sharing_policies AS s
+                  ON s.contributor_digest = c.contributor_digest
+                WHERE p.status IN ('APPROVED','INDEXED')
+                  AND c.lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                  AND c.governance_approval_request_id != ''
+                  AND c.credential_sha256 != ''
+                  AND s.authorized = 1 AND s.withdrawn_at = ''
+                  AND s.governance_approval_request_id != ''
+                  AND s.credential_sha256 != ''
+            """
+            params: list[Any] = []
             if category:
-                sql += " AND category = ?"
+                sql += " AND p.category = ?"
                 params.append(category.strip().upper())
-            sql += " ORDER BY contributor_count DESC, title ASC"
-            rows = conn.execute(sql, tuple(params)).fetchall()
+            sql += """
+                GROUP BY p.pattern_key
+                HAVING count(DISTINCT c.contributor_digest) >= ?
+                ORDER BY verified_contributor_count DESC, p.title ASC
+            """
+            params.append(self.min_contributors)
+            try:
+                rows = conn.execute(sql, tuple(params)).fetchall()
+            except sqlite3.Error:
+                return []
 
         q_low = query.strip().lower()
         results: list[GlobalPatternRecord] = []
-        for r in rows:
-            if q_low and q_low not in str(r["title"]).lower() and q_low not in str(r["description"]).lower():
+        for row in rows:
+            if q_low and q_low not in str(row["title"]).lower() and q_low not in str(row["description"]).lower():
                 continue
             results.append(
                 GlobalPatternRecord(
-                    pattern_key=str(r["pattern_key"]),
-                    category=str(r["category"]),
-                    title=str(r["title"]),
-                    description=str(r["description"]),
-                    contributor_count=int(r["contributor_count"]),
-                    min_required_contributors=int(r["min_required_contributors"]),
-                    status=str(r["status"]),
-                    updated_at=str(r["updated_at"]),
+                    pattern_key=str(row["pattern_key"]),
+                    category=str(row["category"]),
+                    title=str(row["title"]),
+                    description=str(row["description"]),
+                    contributor_count=int(row["verified_contributor_count"]),
+                    min_required_contributors=int(row["min_required_contributors"]),
+                    status=str(row["status"]),
+                    updated_at=str(row["updated_at"]),
                 )
             )
         return results
@@ -606,7 +436,9 @@ class GlobalIntelligenceLayer:
                 opt_in_cnt = (
                     int(
                         conn.execute(
-                            "SELECT count(*) FROM global_sharing_policies WHERE authorized = 1 AND withdrawn_at = ''"
+                            """SELECT count(*) FROM global_sharing_policies
+                               WHERE authorized = 1 AND withdrawn_at = ''
+                                 AND governance_approval_request_id != '' AND credential_sha256 != ''"""
                         ).fetchone()[0]
                     )
                     if "global_sharing_policies" in tables
@@ -620,7 +452,23 @@ class GlobalIntelligenceLayer:
                 published_cnt = (
                     int(
                         conn.execute(
-                            "SELECT count(*) FROM global_architectural_patterns WHERE status IN ('APPROVED','INDEXED') AND contributor_count >= ?",
+                            """
+                            SELECT count(*) FROM (
+                                SELECT p.pattern_key
+                                FROM global_architectural_patterns AS p
+                                JOIN global_intelligence_contributions AS c
+                                  ON c.pattern_key = p.pattern_key
+                                JOIN global_sharing_policies AS s
+                                  ON s.contributor_digest = c.contributor_digest
+                                WHERE p.status IN ('APPROVED','INDEXED')
+                                  AND c.lifecycle_status IN ('APPROVED','AGGREGATED','INDEXED')
+                                  AND c.governance_approval_request_id != '' AND c.credential_sha256 != ''
+                                  AND s.authorized = 1 AND s.withdrawn_at = ''
+                                  AND s.governance_approval_request_id != '' AND s.credential_sha256 != ''
+                                GROUP BY p.pattern_key
+                                HAVING count(DISTINCT c.contributor_digest) >= ?
+                            )
+                            """,
                             (self.min_contributors,),
                         ).fetchone()[0]
                     )

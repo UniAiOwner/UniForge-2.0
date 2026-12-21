@@ -2,14 +2,29 @@
 
 from __future__ import annotations
 
-import os
+import importlib.util
 import sys
 from pathlib import Path
 
-from uniforge.mcp_bridge import UniForgeMcpBridge
+import pytest
+
+from uniforge.mcp_bridge import DEFAULT_AIFORGE_ROOT, UniForgeMcpBridge
 from uniforge.scheduler import AutonomousScheduleRunner
 
 
+def _aiforge_mcp_available() -> bool:
+    if (DEFAULT_AIFORGE_ROOT / "src" / "aiforge" / "mcp_server.py").is_file():
+        return True
+    return (
+        importlib.util.find_spec("aiforge") is not None
+        and importlib.util.find_spec("aiforge.mcp_server") is not None
+    )
+
+
+@pytest.mark.skipif(
+    not _aiforge_mcp_available(),
+    reason="External AiForge repo / aiforge.mcp_server not available",
+)
 def test_uniforge_bridge_talks_live_to_aiforge_mcp(tmp_path: Path) -> None:
     from uniforge.mcp_bridge import DEFAULT_AIFORGE_ROOT
 
@@ -64,3 +79,46 @@ def test_autonomous_schedule_runner_persists_and_runs_due_jobs(tmp_path: Path) -
     bad = [r for r in report3.results if r["name"] == "bad-cmd"][0]
     assert bad["ok"] is False
     assert "allowlist" in bad["summary"]
+
+
+def test_uniforge_bridge_talks_to_stdio_mcp_server(tmp_path: Path) -> None:
+    server_script = tmp_path / "stdio_mcp_server.py"
+    server_script.write_text(
+        """import json
+import sys
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    req_id = msg.get("id")
+    if req_id is None:
+        continue
+    method = msg.get("method")
+    if method == "initialize":
+        result = {"protocolVersion": "2024-11-05", "capabilities": {}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "ci_echo_tool"}]}
+    elif method == "tools/call":
+        args = msg.get("params", {}).get("arguments", {})
+        payload = {"status": "ok", "echo": args.get("title", "")}
+        result = {"content": [{"type": "text", "text": json.dumps(payload)}], "isError": False}
+    else:
+        result = {}
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": result}) + "\\n")
+    sys.stdout.flush()
+""",
+        encoding="utf-8",
+    )
+
+    bridge = UniForgeMcpBridge(aiforge_root=tmp_path)
+    cmd = [sys.executable, str(server_script)]
+
+    tools = bridge.list_tools(command=cmd)
+    assert tools == ["ci_echo_tool"]
+
+    res = bridge.call_tool("ci_echo_tool", {"title": "CI Bridge Check"}, command=cmd, server_label="ci-stdio")
+    assert res.ok is True
+    assert res.payload == {"status": "ok", "echo": "CI Bridge Check"}
+    assert '<untrusted-source locator="mcp://ci-stdio/ci_echo_tool">' in res.fenced_text

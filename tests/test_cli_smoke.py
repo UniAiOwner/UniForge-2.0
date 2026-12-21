@@ -12,7 +12,9 @@ import pytest
     [
         ("uniforge", "uniforge.cli"),
         ("unigov", "unigov.cli"),
-        ("triad", "sovereign_triad.cli"),
+        ("councils", "councils.cli"),
+        ("deliberate", "councils.cli"),
+        ("ui-designer", "ui_designer.cli"),
         ("uniexec", "uniexec.cli"),
     ],
 )

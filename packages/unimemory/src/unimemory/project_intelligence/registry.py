@@ -180,14 +180,75 @@ class ProjectRegistry:
             ).fetchall()
             return [dict(r) for r in rows]
 
-    def open_project_engine(self, project_id: str) -> UniMemoryEngine:
-        """Open a UniMemoryEngine strictly bound to the registered project's isolated DB."""
-        record = self.get_project(project_id)
+    def _resolve_registered_project_database(self, project_id: str) -> tuple[str, Path]:
+        """Resolve and verify the one database path authorized for a project."""
+        pid = validate_project_id(project_id)
+        record = self.get_project(pid)
         if not record:
-            raise KeyError(f"Project '{project_id}' is not registered in {self.registry_db_path}")
+            raise KeyError(f"Project '{pid}' is not registered in {self.registry_db_path}")
+
+        project_dir = self.projects_dir / pid
+        database_path = project_dir / "intelligence.db"
+        registered_path = Path(record["intelligence_db_path"])
+        projects_root = self.projects_dir.resolve()
+
+        # Reject symlinks at every mutable boundary, not only at the final DB
+        # component. A symlinked project directory otherwise makes both the
+        # registered and expected paths resolve to the same external location.
+        if (
+            self.projects_dir.is_symlink()
+            or project_dir.is_symlink()
+            or database_path.is_symlink()
+            or registered_path.is_symlink()
+            or not database_path.is_file()
+        ):
+            raise PermissionError(
+                f"Registered database path for project '{pid}' is outside its isolated scope"
+            )
+
+        expected_path = database_path.resolve()
+        registered_resolved = registered_path.resolve()
+        try:
+            expected_path.relative_to(projects_root)
+        except ValueError as exc:
+            raise PermissionError(
+                f"Registered database path for project '{pid}' is outside its isolated scope"
+            ) from exc
+        if registered_resolved != expected_path:
+            raise PermissionError(
+                f"Registered database path for project '{pid}' is outside its isolated scope"
+            )
+        return pid, expected_path
+
+    def open_project_engine(self, project_id: str) -> UniMemoryEngine:
+        """Open an engine whose semantic and hybrid retrieval managers are registry-bound."""
+        pid, expected_path = self._resolve_registered_project_database(project_id)
         from unimemory.engine import UniMemoryEngine
 
-        return UniMemoryEngine(db_path=Path(record["intelligence_db_path"]), read_only=self.read_only)
+        engine = UniMemoryEngine(
+            db_path=expected_path,
+            read_only=self.read_only,
+            project_scope=pid,
+            expected_database_path=expected_path,
+        )
+        record = self.get_project(pid)
+        if (
+            record is None
+            or Path(str(record["intelligence_db_path"])).resolve() != expected_path
+        ):
+            engine.close()
+            raise PermissionError(f"Project '{pid}' registration changed while opening its engine")
+        engine.project_root = Path(str(record["project_root"])).resolve()
+        return engine
+
+    @contextmanager
+    def open_project_semantic_manager(self, project_id: str) -> Iterator[Any]:
+        """Yield the registry-bound semantic manager for one project database."""
+        engine = self.open_project_engine(project_id)
+        try:
+            yield engine.semantic
+        finally:
+            engine.close()
 
     def get_global_intelligence(self, *, min_contributors: int = 3):
         """Return the governed GlobalIntelligenceLayer backed by global_intelligence.db."""

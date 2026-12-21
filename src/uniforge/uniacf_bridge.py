@@ -186,9 +186,9 @@ def list_uniacf_objectives(project_root: Path) -> list[dict[str, Any]]:
     if not db_path.exists() or not _ensure_uniacf_importable():
         return []
     import sqlite3
+    from uniforge.sqlite_utils import sqlite_connection
 
-    with sqlite3.connect(str(db_path)) as conn:
-        conn.row_factory = sqlite3.Row
+    with sqlite_connection(db_path, row_factory=sqlite3.Row) as conn:
         rows = conn.execute(
             "SELECT objective_id, status, version, active_graph_revision, updated_at FROM objectives ORDER BY updated_at DESC"
         ).fetchall()

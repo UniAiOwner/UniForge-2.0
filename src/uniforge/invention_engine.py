@@ -78,7 +78,8 @@ class InventionEngine:
         try:
             raw = json.loads(self.cache_path.read_text(encoding="utf-8"))
             return [ResearchFinding.model_validate(item) for item in raw]
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to load research cache %s: %s", self.cache_path, exc)
             return []
 
     def _save_cache(self, findings: List[ResearchFinding]) -> None:

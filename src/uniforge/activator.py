@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from rich.console import Console
 
+from uniforge.sqlite_utils import connect_sqlite
 from uniforge.workspace import init_workspace, get_workspace_status, install_git_hooks
 
 console = Console()
@@ -184,7 +185,7 @@ def _sync_unigov_tasks(abs_root: Path, *, timeout_seconds: float = 10.0) -> Dict
         from unigov.db import resolve_gov_dir
 
         gov_dir = resolve_gov_dir(abs_root)
-        c = sqlite3.connect(gov_dir / "state.db", timeout=min(timeout_seconds, 5.0))
+        c = connect_sqlite(gov_dir / "state.db", timeout=min(timeout_seconds, 5.0))
         try:
             task_count = c.execute("SELECT count(*) FROM tasks").fetchone()[0]
             if task_count == 0 and (abs_root / "AGENTS.md").exists():
@@ -250,15 +251,24 @@ def _scan_runtime_pillars(abs_root: Path, *, timeout_seconds: float = 5.0) -> Di
     eng_ref: List[Any] = []
 
     def _mem_scan() -> Tuple[int, int]:
-        from unimemory.engine import UniMemoryEngine
+        from uniforge.memory_routing import open_project_memory_engine
 
         if cancel_flag.is_set():
             return 0, 0
-        eng = UniMemoryEngine()
+        eng = open_project_memory_engine(abs_root, register_if_missing=True)
         eng_ref.append(eng)
         eng.conn.set_progress_handler(lambda: 1 if cancel_flag.is_set() else 0, 500)
         try:
-            sync_res = eng.sync_project_knowledge(abs_root, project_scope=abs_root.name)
+            key_docs = [
+                p.name
+                for p in (abs_root / "README.md", abs_root / "dev_logs.txt", abs_root / "pyproject.toml")
+                if p.is_file()
+            ]
+            sync_res = eng.sync_project_knowledge(
+                abs_root,
+                project_scope=abs_root.name,
+                target_files=key_docs or None,
+            )
             doc = eng.doctor()
             return int(doc.get("active_semantic_facts_count", 0)), int(sync_res.get("discovered", 0))
         finally:
@@ -272,8 +282,9 @@ def _scan_runtime_pillars(abs_root: Path, *, timeout_seconds: float = 5.0) -> Di
             except sqlite3.Error as exc:
                 logger.debug("UniMemory interrupt skipped: %s", exc)
 
+    mem_timeout = max(float(timeout_seconds), 1.0)
     mem_ok, mem_res, mem_err = _run_with_timeout(
-        _mem_scan, timeout_seconds, "unimemory-sync", on_timeout=_abort_mem_scan
+        _mem_scan, mem_timeout, "unimemory-sync", on_timeout=_abort_mem_scan
     )
     if mem_ok and mem_res is not None:
         memory_facts, symbols_indexed = mem_res

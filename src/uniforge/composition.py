@@ -1,15 +1,14 @@
 """
-UniForge Composition Layer (`Option B` Integration Root).
+UniForge Composition Layer (Option B integration root).
 
-Wires cross-module execution (`UniExec`) and verification (`UniVerify`)
-without introducing circular imports between core packages:
-
-    UniExec -> UniForge Composition <- UniVerify
+Project-scoped UniMemory RPCs are routed only through an explicitly injected
+UPIS ProjectRegistry. Unscoped legacy calls retain the global engine path.
 """
-
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import contextmanager
+from typing import Iterator
 
 from uniexec.adapters import (
     build_uniforge_host_actions,
@@ -21,53 +20,72 @@ from unimemory.engine import get_engine as get_unimemory_engine
 from univerify.gatekeeper import Gatekeeper
 
 
-def _memory_recall_with_unimemory(args: Arguments) -> str:
-    res = get_unimemory_engine().recall(
-        query=str(args["query"]),
-        project_scope=args.get("project_scope"),
-        top_k=int(args.get("top_k", 5)),
-    )
-    return str(res.to_readable_summary())
+@contextmanager
+def _memory_engine_for_request(args: Arguments, project_registry=None) -> Iterator[object]:
+    """Yield the global engine only for unscoped requests; scoped calls fail closed."""
+    if "project_scope" not in args or args.get("project_scope") is None:
+        yield get_unimemory_engine()
+        return
 
-
-def _memory_store_fact_with_unimemory(args: Arguments) -> dict:
-    return dict(
-        get_unimemory_engine().store_fact(
-            subject=str(args["subject"]),
-            predicate=str(args["predicate"]),
-            target_object=str(args["target_object"]),
-            confidence=float(args.get("confidence", 1.0)),
+    raw_scope = args.get("project_scope")
+    if not isinstance(raw_scope, str) or not raw_scope.strip():
+        raise ValueError("project_scope must be a non-empty registered project ID")
+    if project_registry is None:
+        raise PermissionError(
+            "Project-scoped UniMemory access requires an explicitly configured ProjectRegistry"
         )
-    )
+    with project_registry.open_project_engine(raw_scope.strip()) as engine:
+        yield engine
 
 
-def _get_beacon_with_unimemory(_args: Arguments) -> dict:
-    beacon = get_unimemory_engine().get_beacon()
-    if not beacon:
-        return {"status": "NONE"}
-    return dict(beacon.model_dump())
+def _build_memory_handlers(project_registry=None):
+    def recall(args: Arguments) -> str:
+        with _memory_engine_for_request(args, project_registry) as engine:
+            result = engine.recall(
+                query=str(args["query"]),
+                project_scope=args.get("project_scope"),
+                top_k=int(args.get("top_k", 5)),
+            )
+            return str(result.to_readable_summary())
+
+    def store_fact(args: Arguments) -> dict:
+        with _memory_engine_for_request(args, project_registry) as engine:
+            return dict(engine.store_fact(
+                subject=str(args["subject"]),
+                predicate=str(args["predicate"]),
+                target_object=str(args["target_object"]),
+                confidence=float(args.get("confidence", 1.0)),
+            ))
+
+    def get_beacon(args: Arguments) -> dict:
+        with _memory_engine_for_request(args, project_registry) as engine:
+            beacon = engine.get_beacon()
+            return {"status": "NONE"} if not beacon else dict(beacon.model_dump())
+
+    def check_drift(args: Arguments) -> dict:
+        with _memory_engine_for_request(args, project_registry) as engine:
+            result = engine.check_drift(
+                target_path=args.get("target_path"),
+                intent_summary=str(args.get("intent_summary", "")),
+            )
+            return dict(result.model_dump())
+
+    return recall, store_fact, get_beacon, check_drift
 
 
-def _check_drift_with_unimemory(args: Arguments) -> dict:
-    res = get_unimemory_engine().check_drift(
-        target_path=args.get("target_path"),
-        intent_summary=str(args.get("intent_summary", "")),
-    )
-    return dict(res.model_dump())
-
-
-def wire_execution_memory_bridge() -> None:
-    """Register UniMemory handlers into UniExec's memory/beacon RPC slots."""
+def wire_execution_memory_bridge(*, project_registry=None) -> None:
+    """Wire memory RPC handlers with optional, explicit UPIS project routing."""
+    recall, store_fact, get_beacon, check_drift = _build_memory_handlers(project_registry)
     register_memory_action_handlers(
-        recall=_memory_recall_with_unimemory,
-        store_fact=_memory_store_fact_with_unimemory,
-        get_beacon=_get_beacon_with_unimemory,
-        check_drift=_check_drift_with_unimemory,
+        recall=recall,
+        store_fact=store_fact,
+        get_beacon=get_beacon,
+        check_drift=check_drift,
     )
 
 
 def verify_code_gate_with_univerify(args: Arguments) -> str:
-    """Composition-layer handler bridging `verify.code_gate` RPC to `UniVerify.Gatekeeper`."""
+    """Bridge verify.code_gate RPC to UniVerify Gatekeeper."""
     code_text = args.get("code_text")
     if not isinstance(code_text, str):
         raise TypeError("argument 'code_text' must be a string")
@@ -76,25 +94,25 @@ def verify_code_gate_with_univerify(args: Arguments) -> str:
     filename = str(args.get("filename", "code.py")).strip() or "code.py"
     if len(filename) > 512:
         raise ValueError("argument 'filename' exceeds max length 512")
-
-    res = Gatekeeper().verify_code(
+    result = Gatekeeper().verify_code(
         code_text=code_text,
         filename=filename,
         test_path=args.get("test_path"),
     )
-    return str(res.to_readable_summary())
+    return str(result.to_readable_summary())
 
 
 def wire_execution_verification_bridge() -> ActionHandler:
-    """Register UniVerify Gatekeeper into UniExec's `verify.code_gate` slot."""
     register_verify_code_gate_handler(verify_code_gate_with_univerify)
     return verify_code_gate_with_univerify
 
 
 def build_composed_host_actions(
     overrides: Mapping[str, ActionHandler] | None = None,
+    *,
+    project_registry=None,
 ) -> tuple[HostAction, ...]:
-    """Ensure composition bridges are wired and return all 13 UniForge HostActions."""
+    """Build all 13 host actions, injecting the UPIS registry when supplied."""
     wire_execution_verification_bridge()
-    wire_execution_memory_bridge()
+    wire_execution_memory_bridge(project_registry=project_registry)
     return build_uniforge_host_actions(overrides=overrides)

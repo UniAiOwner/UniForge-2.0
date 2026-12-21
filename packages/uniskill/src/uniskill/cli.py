@@ -1,42 +1,89 @@
-"""Sovereign Command-Line Interface for Antigravity Skill Manager (UniSkill).
-"""
+"""Sovereign Command-Line Interface for Antigravity Skill Manager (UniSkill)."""
 
-import json
 from pathlib import Path
-from typing import Optional, List
+from typing import List, Optional
+
 import typer
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from uniskill.registry import (
-    index_all_skills,
-    get_skill,
-    list_skills,
-    get_catalog_stats,
-    DEFAULT_SKILLS_ROOT,
-    DEFAULT_DB_PATH,
+from uniskill.cli_ops import (
+    compose_cmd,
+    doctor_cmd,
+    ensure_cmd,
+    extract_cmd,
+    outdated_cmd,
+    register_ops_commands,
 )
-from uniskill.sync import (
-    audit_triple_env_parity,
-    ENVIRONMENTS,
+from uniskill.cli_trust import (
+    effectiveness_cmd,
+    hygiene_cmd,
+    lifecycle_audit_cmd,
+    register_trust_and_lifecycle_commands,
+    trust_app,
+    trust_explain_cmd,
+    trust_history_cmd,
+    trust_inspect_cmd,
+    trust_verify_cmd,
 )
+from uniskill.elevate import elevate_skill_to_100_percent
 from uniskill.evaluator import evaluate_skill_for_project
-from uniskill.upgrader import upgrade_skill_file
 from uniskill.forge import synthesize_new_skill
 from uniskill.invariants import validate_skill_file
-from uniskill.router import route_skills_for_task
-from uniskill.runner import run_skill_script, list_skill_scripts
 from uniskill.learner import distill_lesson_into_skill
-from uniskill.elevate import elevate_skill_to_100_percent
-from uniskill.economizer import economize_skill
-from uniskill.composer import compose_skills
+from uniskill.registry import (
+    DEFAULT_DB_PATH,
+    DEFAULT_SKILLS_ROOT,
+    get_catalog_stats,
+    get_skill,
+    index_all_skills,
+    list_skills,
+)
+from uniskill.router import route_skills_for_task
+from uniskill.runner import list_skill_scripts, run_skill_script
+from uniskill.sync import audit_triple_env_parity
+from uniskill.upgrader import upgrade_skill_file
+
+__all__ = [
+    "DEFAULT_DB_PATH",
+    "DEFAULT_SKILLS_ROOT",
+    "_is_external_vendor_plugin",
+    "app",
+    "audit",
+    "complete_skill_name",
+    "compose_cmd",
+    "console",
+    "doctor_cmd",
+    "effectiveness_cmd",
+    "elevate_skill_to_100_percent",
+    "ensure_cmd",
+    "eval_cmd",
+    "extract_cmd",
+    "feedback_cmd",
+    "forge",
+    "hygiene_cmd",
+    "index",
+    "learn_cmd",
+    "lifecycle_audit_cmd",
+    "list_cmd",
+    "outdated_cmd",
+    "route_cmd",
+    "run_cmd",
+    "status",
+    "sync",
+    "trust_app",
+    "trust_explain_cmd",
+    "trust_history_cmd",
+    "trust_inspect_cmd",
+    "trust_verify_cmd",
+    "upgrade",
+]
 
 
 def complete_skill_name(incomplete: str) -> List[str]:
     """Dynamic shell autocompletion callback querying SQLite skills_catalog."""
     try:
-        from uniskill.registry import list_skills
         return [s["name"] for s in list_skills() if s["name"].startswith(incomplete)]
     except Exception:
         return []
@@ -72,7 +119,6 @@ def status():
 
     console.print(Panel(status_text, title="⬢ Sovereign Skill Manager Status"))
 
-    # Domain Table
     table = Table(title="Skills Domain Distribution (8 Sovereign Domains)")
     table.add_column("Domain Category", style="cyan", no_wrap=True)
     table.add_column("Skills Count", justify="right", style="green")
@@ -126,22 +172,43 @@ def sync(
         raise typer.Exit(1)
 
 
+def _is_external_vendor_plugin(file_path: Path) -> bool:
+    """Return True for third-party vendor plugin skills outside sovereign skill directories."""
+    posix = file_path.as_posix()
+    return "/.gemini/config/plugins/" in posix or "/.gemini/antigravity/cache/marketplaces/" in posix
+
+
 @app.command()
-def audit():
-    """Deep audit of all skills for YAML 1.2 frontmatter, Devanagari, and transport metaphors."""
+def audit(
+    include_vendor_plugins: bool = typer.Option(
+        False,
+        "--include-vendor-plugins",
+        help="Also audit third-party vendor plugin skills under ~/.gemini/config/plugins/.",
+    ),
+):
+    """Deep audit of sovereign skills for YAML 1.2 frontmatter, Devanagari, and transport metaphors."""
     console.print("[cyan]Running comprehensive constitutional invariants audit across catalog...[/cyan]")
     skills = list_skills()
     violations_count = 0
+    audited_count = 0
+    skipped_vendor = 0
 
     for s in skills:
         file_path = Path(s["file_path"])
+        if not include_vendor_plugins and _is_external_vendor_plugin(file_path):
+            skipped_vendor += 1
+            continue
+        audited_count += 1
         val = validate_skill_file(file_path)
         if not val["valid"]:
             violations_count += 1
             console.print(f"[bold red]VIOLATION:[/bold red] {s['name']} -> {val['errors']}")
 
+    if skipped_vendor:
+        console.print(f"[dim]Skipped {skipped_vendor} external vendor plugin skill(s) (use --include-vendor-plugins to include).[/dim]")
+
     if violations_count == 0:
-        console.print(f"[bold green]100% CLEAN: All {len(skills)} skills pass all constitutional invariants.[/bold green]")
+        console.print(f"[bold green]100% CLEAN: All {audited_count} sovereign skills pass all constitutional invariants.[/bold green]")
     else:
         console.print(f"[bold red]Found {violations_count} skills requiring upgrade/sanitization.[/bold red]")
         raise typer.Exit(1)
@@ -269,7 +336,6 @@ def run_cmd(
                 console.print(f"  • {s}")
         return
 
-    from uniskill.registry import get_skill
     from uniskill.runner import create_bwrap_uniexec_adapter, get_uniexec_adapter
 
     console.print(f"[cyan]Executing '{script_name}' from '{skill_name}' via UniExec...[/cyan]")
@@ -319,6 +385,7 @@ def feedback_cmd(
 ):
     """Record empirical compiler/test execution outcome for a skill."""
     from uniskill.registry import record_skill_execution_outcome
+
     res = record_skill_execution_outcome(skill_name, passed=passed)
     if "error" in res:
         console.print(f"[bold red]ERROR:[/bold red] {res['error']}")
@@ -327,350 +394,8 @@ def feedback_cmd(
     console.print(f"Recorded {status_str} for [bold cyan]{skill_name}[/bold cyan] -> Reliability: [bold]{res['reliability_score']}%[/bold] ({res['success_count']} passed, {res['failure_count']} failed)")
 
 
-@app.command("doctor")
-def doctor_cmd():
-    """Run self-contained UniSkill diagnostics (skills root, SQLite catalog, and env parity)."""
-    console.print("[cyan]Running UniSkill Self-Contained Diagnostics...[/cyan]\n")
-
-    stats = get_catalog_stats()
-    parity = audit_triple_env_parity()
-    root_exists = DEFAULT_SKILLS_ROOT.exists()
-    db_exists = DEFAULT_DB_PATH.exists()
-    parity_error = parity.get("error") if isinstance(parity, dict) else "Invalid parity payload"
-    mismatches = parity.get("mismatches", []) if isinstance(parity, dict) else []
-    missing_targets = parity.get("missing_in_targets", []) if isinstance(parity, dict) else []
-    drift_count = len(mismatches) + len(missing_targets)
-    parity_passed = (parity_error is None) and (drift_count == 0)
-    parity_details = (
-        f"Parity check error: {parity_error}"
-        if parity_error
-        else (
-            f"0 drifted skills across {len(ENVIRONMENTS)} environments"
-            if drift_count == 0
-            else f"{len(mismatches)} hash mismatch(es), {len(missing_targets)} missing target(s) across {len(ENVIRONMENTS)} environments"
-        )
-    )
-    total_skills = stats.get("total_skills", 0) if isinstance(stats, dict) else 0
-
-    results = [
-        {
-            "name": "Canonical Skills Root",
-            "passed": root_exists,
-            "details": f"{DEFAULT_SKILLS_ROOT}" if root_exists else f"Missing: {DEFAULT_SKILLS_ROOT}",
-        },
-        {
-            "name": "SQLite Catalog Index",
-            "passed": db_exists and total_skills > 0,
-            "details": f"{total_skills} indexed skills at {DEFAULT_DB_PATH}",
-        },
-        {
-            "name": "Triple-Environment Bit-Parity",
-            "passed": parity_passed,
-            "details": parity_details,
-        },
-    ]
-
-    table = Table(title="⬢ UniSkill Health & Parity Diagnosis")
-    table.add_column("Status", style="bold", width=8)
-    table.add_column("Diagnostic Pillar", style="bold cyan", width=34)
-    table.add_column("Empirical Details", style="white")
-
-    all_passed = True
-    for r in results:
-        passed = r["passed"]
-        if not passed:
-            all_passed = False
-        mark = "[bold green][✓] PASS[/bold green]" if passed else "[bold red][✗] FAIL[/bold red]"
-        table.add_row(mark, r["name"], r["details"])
-
-    console.print(table)
-    console.print("[dim]Tip: For full 7-pillar workspace governance diagnostics, run 'unigov doctor' or 'uniforge doctor'.[/dim]")
-    if all_passed:
-        console.print("\n[bold green]ALL UNISKILL DIAGNOSTIC PILLARS PASSED.[/bold green]")
-    else:
-        console.print("\n[bold red]ONE OR MORE UNISKILL PILLARS REQUIRE ATTENTION.[/bold red]")
-        raise typer.Exit(1)
-
-
-@app.command("ensure")
-def ensure_cmd(
-    prompt: str = typer.Argument(..., help="User prompt, feature specification, or task description"),
-    skill_name: Optional[str] = typer.Option(None, "--skill", "-s", autocompletion=complete_skill_name, help="Target skill (optional, auto-routed if omitted)"),
-):
-    """Dynamic 100% Convergence Gate: Analyze prompt gaps and autonomously elevate skill to 100% SOTA alignment."""
-    console.print(f"[cyan]Initiating Dynamic 100% Convergence Gate for:[/cyan] '{prompt}'...")
-    res = elevate_skill_to_100_percent(prompt, target_skill_name=skill_name)
-    if not res.get("success"):
-        console.print(f"[bold red]CONVERGENCE FAILED:[/bold red] {res.get('error')}")
-        raise typer.Exit(1)
-
-    table = Table(title="⬢ Dynamic 100% Skill Convergence Manifest")
-    table.add_column("Property", style="bold cyan")
-    table.add_column("Value", style="white")
-
-    table.add_row("Target Skill", f"[bold green]{res['skill_name']}[/bold green]")
-    table.add_row("Initial Relevance", f"[yellow]{res['initial_score']}%[/yellow]")
-    table.add_row("Projected Precision", f"[bold green]{res['final_score']}%[/bold green]")
-    table.add_row("Lifecycle Status", f"[cyan]{res.get('status', 'CLASSIFIED')}[/cyan]")
-    table.add_row("Injected Blueprint", res.get("injected_blueprint", "Tailored SOTA Code"))
-    table.add_row("Delta Gaps Closed", ", ".join(res.get("gaps_resolved", [])) or "[green]None[/green]")
-    table.add_row("SHA-256 Transition", f"{res['sha256_before']} -> [bold green]{res['sha256_after']}[/bold green]")
-    table.add_row("Triple-Env Parity", f"[green]{res['sync_status']}[/green]")
-    table.add_row("Direct Directive", f"[bold yellow]{res['reading_directive']}[/bold yellow]")
-
-    console.print(table)
-    if res.get("promoted"):
-        console.print("[bold green]Skill is now promoted and tailored for execution.[/bold green]")
-    else:
-        console.print(
-            f"[bold yellow]PROPOSAL STAGED ({res.get('proposal_id', 'N/A')}):[/bold yellow] "
-            "Canonical SKILL.md unchanged until UniVerify + UniGov promotion."
-        )
-
-
-@app.command("outdated")
-def outdated_cmd():
-    """Scan skills catalog for deprecated APIs, legacy toolchain versions, and staleness."""
-    from uniskill.linter import scan_catalog_for_outdated_skills
-
-    console.print("[cyan]Scanning registered skills for API deprecations and staleness...[/cyan]")
-    flagged = scan_catalog_for_outdated_skills()
-
-    if not flagged:
-        console.print("[bold green]Zero outdated skills found. All skills adhere to 2026 SOTA standards![/bold green]")
-        return
-
-    table = Table(title=f"⬢ Outdated / Stale Skills Diagnostic ({len(flagged)} candidate skills)")
-    table.add_column("Skill Name", style="bold cyan")
-    table.add_column("Issues Count", style="yellow", width=12)
-    table.add_column("Severity", style="bold", width=10)
-    table.add_column("Primary Deprecation / Recommendation", style="white")
-
-    for item in flagged:
-        sev_color = "red" if item["has_critical"] else "yellow"
-        sev_label = f"[{sev_color}]{'CRITICAL' if item['has_critical'] else 'WARNING'}[/{sev_color}]"
-        first_issue = item["issues"][0]
-        rec = f"{first_issue['name']}: {first_issue['recommendation']}"
-        table.add_row(item["skill_name"], str(item["issue_count"]), sev_label, rec)
-
-    console.print(table)
-    console.print("\n[yellow]Run 'uniskill upgrade <skill_name>' to autonomously modernize flagged skills.[/yellow]")
-
-
-@app.command("extract")
-def extract_cmd(
-    skill_name: str = typer.Argument(..., autocompletion=complete_skill_name, help="Skill name or path to SKILL.md"),
-    blueprint_only: bool = typer.Option(False, "--blueprint-only", "-b", help="Extract only code blocks and headings"),
-    invariants_only: bool = typer.Option(False, "--invariants-only", "-i", help="Extract only invariants, rules, and checklists"),
-    raw: bool = typer.Option(False, "--raw", "-r", help="Print raw extracted text without formatting tables"),
-):
-    """Zero-Noise Token Economizer: Extract high-density blueprints and invariants, stripping token fluff."""
-    try:
-        res = economize_skill(skill_name, blueprint_only=blueprint_only, invariants_only=invariants_only)
-    except FileNotFoundError as e:
-        console.print(f"[bold red]ERROR:[/bold red] {e}")
-        raise typer.Exit(1)
-
-    if raw:
-        print(res["content"])
-        return
-
-    table = Table(title=f"⬢ Token Economizer: {res['skill_name']}")
-    table.add_column("Metric", style="bold cyan")
-    table.add_column("Value", style="white")
-    table.add_row("Original Size", f"{res['original_chars']:,} chars (~{res['original_chars']//4:,} tokens)")
-    table.add_row("Economized Size", f"{res['economized_chars']:,} chars (~{res['economized_chars']//4:,} tokens)")
-    table.add_row("Compression", f"[bold green]{res['compression_percentage']}% token reduction[/bold green]")
-    table.add_row("Est. Tokens Saved", f"[bold yellow]~{res['tokens_saved_estimate']:,} tokens[/bold yellow]")
-    console.print(table)
-    console.print("\n" + res["content"])
-
-
-@app.command("compose")
-def compose_cmd(
-    skill_names: List[str] = typer.Argument(..., autocompletion=complete_skill_name, help="Two or more skills to compose into a single payload"),
-    max_tokens: int = typer.Option(2500, "--max-tokens", "-m", help="Token budget cap for composed payload"),
-    raw: bool = typer.Option(False, "--raw", "-r", help="Output raw composed payload without status table"),
-):
-    """Multi-Skill Intelligent Composer: Merge multiple skills into a single deduplicated prompt payload."""
-    try:
-        res = compose_skills(skill_names, max_tokens=max_tokens)
-    except Exception as e:
-        console.print(f"[bold red]COMPOSITION ERROR:[/bold red] {e}")
-        raise typer.Exit(1)
-
-    if raw:
-        print(res["payload"])
-        return
-
-    table = Table(title=f"⬢ Multi-Skill Composer ({len(res['skills'])} skills)")
-    table.add_column("Property", style="bold cyan")
-    table.add_column("Value", style="white")
-    table.add_row("Composed Skills", ", ".join(res["skills"]))
-    table.add_row("Total Original Size", f"{res['total_original_chars']:,} chars (~{res['total_original_chars']//4:,} tokens)")
-    table.add_row("Composed Size", f"{res['composed_chars']:,} chars")
-    table.add_row("Estimated Tokens", f"[bold green]~{res['estimated_tokens']:,} tokens[/bold green]")
-    table.add_row("Token Budget Cap", f"{res['max_tokens_budget']:,} tokens")
-    budget_status = "[red]TRUNCATED[/red]" if res["budget_exceeded"] else "[bold green]WITHIN BUDGET[/bold green]"
-    table.add_row("Budget Status", budget_status)
-    console.print(table)
-    console.print("\n" + res["payload"])
-
-
-trust_app = typer.Typer(help="WS-06 Skill Trust Assessment & Audit commands.")
-app.add_typer(trust_app, name="trust")
-
-
-@trust_app.command("inspect")
-def trust_inspect_cmd(
-    skill_id: str = typer.Argument(..., help="Canonical skill_id to inspect"),
-    version: str = typer.Option(..., "--version", "-v", help="Skill SemVer"),
-    contracts_db: Optional[str] = typer.Option(None, "--db", help="Path to contracts SQLite DB"),
-):
-    """Inspect current lifecycle state, trust tier, and latest assessment for a skill version."""
-    from uniskill.contracts import ContractPersistenceStore
-
-    db = Path(contracts_db) if contracts_db else (DEFAULT_DB_PATH.parent / "uniskill_contracts.db")
-    store = ContractPersistenceStore(db)
-    state = store.get_state(skill_id, version)
-    if not state:
-        console.print(f"[bold red]NOT FOUND:[/bold red] {skill_id}@{version} not registered in {db}")
-        raise typer.Exit(1)
-    assessments = store.list_trust_assessments(skill_id, version)
-    payload = {
-        "skill_id": skill_id,
-        "version": version,
-        "state": state["current_state"].value,
-        "trust_tier": state["trust_tier"].value,
-        "event_version": state["event_version"],
-        "latest_assessment": assessments[-1] if assessments else None,
-    }
-    print(json.dumps(payload, indent=2))
-
-
-@trust_app.command("explain")
-def trust_explain_cmd(
-    skill_id: str = typer.Argument(..., help="Canonical skill_id"),
-    version: str = typer.Option(..., "--version", "-v", help="Skill SemVer"),
-    contracts_db: Optional[str] = typer.Option(None, "--db", help="Path to contracts SQLite DB"),
-):
-    """Explain the latest persisted trust assessment decision."""
-    from uniskill.contracts import ContractPersistenceStore
-    from uniskill.trust import TrustAssessmentReport
-
-    db = Path(contracts_db) if contracts_db else (DEFAULT_DB_PATH.parent / "uniskill_contracts.db")
-    store = ContractPersistenceStore(db)
-    assessments = store.list_trust_assessments(skill_id, version)
-    if not assessments:
-        console.print(f"[bold red]NO ASSESSMENTS:[/bold red] No trust assessments found for {skill_id}@{version}")
-        raise typer.Exit(1)
-    report = TrustAssessmentReport.model_validate(assessments[-1])
-    console.print(report.explain())
-
-
-@trust_app.command("history")
-def trust_history_cmd(
-    skill_id: str = typer.Argument(..., help="Canonical skill_id"),
-    version: Optional[str] = typer.Option(None, "--version", "-v", help="Optional SemVer filter"),
-    contracts_db: Optional[str] = typer.Option(None, "--db", help="Path to contracts SQLite DB"),
-):
-    """Show immutable trust assessment history for a skill."""
-    from uniskill.contracts import ContractPersistenceStore
-
-    db = Path(contracts_db) if contracts_db else (DEFAULT_DB_PATH.parent / "uniskill_contracts.db")
-    store = ContractPersistenceStore(db)
-    assessments = store.list_trust_assessments(skill_id, version)
-    print(json.dumps({"skill_id": skill_id, "count": len(assessments), "assessments": assessments}, indent=2))
-
-
-@trust_app.command("verify")
-def trust_verify_cmd(
-    skill_id: str = typer.Argument(..., help="Canonical skill_id"),
-    version: str = typer.Option(..., "--version", "-v", help="Skill SemVer"),
-    contracts_db: Optional[str] = typer.Option(None, "--db", help="Path to contracts SQLite DB"),
-):
-    """Verify whether latest persisted trust assessment is trusted and admission_eligible (non-zero on failure)."""
-    from uniskill.contracts import ContractPersistenceStore
-
-    db = Path(contracts_db) if contracts_db else (DEFAULT_DB_PATH.parent / "uniskill_contracts.db")
-    store = ContractPersistenceStore(db)
-    assessments = store.list_trust_assessments(skill_id, version)
-    if not assessments:
-        console.print(f"[bold red]FAIL:[/bold red] No trust assessments for {skill_id}@{version}")
-        raise typer.Exit(1)
-    latest = assessments[-1]
-    if not latest.get("trusted") or not latest.get("admission_eligible"):
-        console.print(f"[bold red]BLOCKED:[/bold red] {skill_id}@{version} blockers={latest.get('blocker_codes')}")
-        raise typer.Exit(1)
-    console.print(f"[bold green]ELIGIBLE:[/bold green] {skill_id}@{version} ({latest.get('trust_tier')})")
-
-
-@app.command("lifecycle-audit")
-def lifecycle_audit_cmd(
-    state_db: Optional[str] = typer.Option(None, "--state-db", help="Path to .unigov/state.db"),
-    skill: Optional[str] = typer.Option(None, "--skill", "-s", help="Optional skill_id filter"),
-    limit: int = typer.Option(50, "--limit", "-n", help="Max rows per table"),
-    json_out: bool = typer.Option(False, "--json", help="Emit structured JSON snapshot"),
-):
-    """WP-4: Read-only audit of proposals, promotion journal, versions, env sync, and quarantine."""
-    from unibus.contracts import resolve_gov_dir
-    from uniskill.lifecycle_inspector import inspect_learning_lifecycle
-
-    db = Path(state_db) if state_db else (resolve_gov_dir(Path(".")) / "state.db")
-    snapshot = inspect_learning_lifecycle(db, skill_id=skill, limit=limit)
-    if json_out:
-        typer.echo(json.dumps(snapshot, indent=2, default=str))
-        return
-    table = Table(title="UF-MA-02 Governed Learning Lifecycle (Read-Only)")
-    table.add_column("Table", style="cyan")
-    table.add_column("Count", justify="right", style="bold green")
-    for name, count in snapshot["counts"].items():
-        table.add_row(name, str(count))
-    console.print(table)
-
-
-@app.command("hygiene")
-def hygiene_cmd(
-    skills_root: Optional[str] = typer.Option(None, "--skills-root", help="Skills directory to scan"),
-    state_db: Optional[str] = typer.Option(None, "--state-db", help="Optional .unigov/state.db path"),
-    stale_days: int = typer.Option(90, "--stale-days", help="Days threshold for stale detection"),
-    json_out: bool = typer.Option(False, "--json", help="Emit JSON report"),
-):
-    """Read-only hygiene audit for duplicate, conflicting, and stale skills."""
-    from unibus.contracts import resolve_gov_dir
-    from uniskill.learning_lifecycle import audit_skill_hygiene
-
-    root = Path(skills_root) if skills_root else (Path.home() / ".agents" / "skills")
-    db = Path(state_db) if state_db else (resolve_gov_dir(Path(".")) / "state.db")
-    report = audit_skill_hygiene(root, db_path=db, stale_days=stale_days)
-    if json_out:
-        typer.echo(json.dumps(report, indent=2))
-        return
-    console.print(
-        f"Skills Scanned: {report['scanned_skills']} | Duplicates: {len(report['duplicate_pairs'])} "
-        f"| Conflicts: {len(report['conflict_pairs'])} | Stale: {len(report['stale_skills'])}"
-    )
-
-
-@app.command("effectiveness")
-def effectiveness_cmd(
-    skill: Optional[str] = typer.Option(None, "--skill", "-s", help="Optional skill_id filter"),
-    state_db: Optional[str] = typer.Option(None, "--state-db", help="Optional .unigov/state.db path"),
-    json_out: bool = typer.Option(False, "--json", help="Emit JSON report"),
-):
-    """Show empirical outcome helpfulness scores and demotion recommendations."""
-    from unibus.contracts import resolve_gov_dir
-    from uniskill.learning_lifecycle import compute_skill_effectiveness
-
-    db = Path(state_db) if state_db else (resolve_gov_dir(Path(".")) / "state.db")
-    report = compute_skill_effectiveness(db, skill_id=skill)
-    if json_out:
-        typer.echo(json.dumps(report, indent=2))
-        return
-    console.print(
-        f"Tracked Skills: {len(report['skills'])} | Demotion Candidates: {report['demotion_candidates']}"
-    )
-
+register_ops_commands(app, complete_skill_name)
+register_trust_and_lifecycle_commands(app)
 
 if __name__ == "__main__":
     app()

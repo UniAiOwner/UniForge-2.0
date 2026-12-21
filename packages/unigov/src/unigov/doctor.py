@@ -13,11 +13,11 @@ import subprocess
 from pathlib import Path
 from typing import Dict, Any, List
 
+from .db import resolve_gov_dir
+
 _uniskill_src = Path(__file__).resolve().parents[3] / "uniskill" / "src"
 if _uniskill_src.exists() and str(_uniskill_src) not in sys.path:
     sys.path.insert(0, str(_uniskill_src))
-
-from .db import resolve_gov_dir
 
 
 def check_systemd_daemon() -> Dict[str, Any]:
@@ -184,7 +184,7 @@ def check_unicortex_brain_mcp() -> Dict[str, Any]:
         )
         req1 = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "doctor", "version": "1.0"}}}
         stdout, _ = p.communicate(input=json.dumps(req1) + "\n", timeout=5)
-        lines = [l for l in stdout.splitlines() if l.strip()]
+        lines = [line for line in stdout.splitlines() if line.strip()]
         if lines:
             resp = json.loads(lines[0])
             server_info = resp.get("result", {}).get("serverInfo", {})
@@ -227,7 +227,7 @@ def check_git_drift_and_secrets() -> Dict[str, Any]:
             "passed": passed,
             "details": "Clean (Zero secrets, zero shortcuts detected)" if passed else f"VIOLATIONS: {', '.join(violations)}",
         }
-    except Exception as e:
+    except Exception:
         return {
             "name": "Git Staged Drift & Secrets",
             "passed": True,
@@ -261,7 +261,8 @@ def check_unimemory_substrate() -> Dict[str, Any]:
             "details": f"Database missing at {db_path}",
         }
     try:
-        from unimemory.engine import get_engine
+        from unigov._pillar_ports import resolve_pillar_symbol
+        get_engine = resolve_pillar_symbol("unimemory.engine", "get_engine")
         engine = get_engine()
         doc = engine.doctor()
         if doc["is_healthy"]:
@@ -373,7 +374,8 @@ def check_unibus_subsystem() -> Dict[str, Any]:
 def check_uniwatch_subsystem() -> Dict[str, Any]:
     """Verifies UniWatch Filesystem Compiler & Syntax Watchdog."""
     try:
-        from uniwatch.engine import UniWatchEngine
+        from unigov._pillar_ports import resolve_pillar_symbol
+        UniWatchEngine = resolve_pillar_symbol("uniwatch.engine", "UniWatchEngine")
         doc = UniWatchEngine.doctor()
         if doc["status"] == "HEALTHY":
             if doc.get("backend") == "windows_watchdog":

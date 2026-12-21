@@ -77,27 +77,30 @@ def _sync_memory_for_repo(
 ) -> int:
     """Incrementally refresh UniMemory VFS symbols and optionally record a semantic note."""
     try:
-        from unimemory.engine import get_engine
+        from uniforge.memory_routing import open_project_memory_engine
 
-        eng = get_engine()
-        res = eng.sync_project_knowledge(
-            repo_root,
-            project_scope=repo_root.name,
-            target_files=changed_files,
-        )
-        if reason_note:
-            try:
-                eng.record_episode(
-                    project=repo_root.name,
-                    goal=reason_note[:200],
-                    steps_taken=["git_commit", "record_git_commit"],
-                    errors_encountered=[],
-                    root_cause_lesson=reason_note[:300],
-                    status="SUCCESS",
-                )
-            except (AttributeError, OSError, sqlite3.Error, RuntimeError) as exc:
-                logger.debug("UniMemory episode record skipped: %s", exc)
-        return int(res.get("discovered", 0))
+        eng = open_project_memory_engine(repo_root, register_if_missing=True)
+        try:
+            res = eng.sync_project_knowledge(
+                repo_root,
+                project_scope=repo_root.name,
+                target_files=changed_files,
+            )
+            if reason_note:
+                try:
+                    eng.record_episode(
+                        project=repo_root.name,
+                        goal=reason_note[:200],
+                        steps_taken=["git_commit", "record_git_commit"],
+                        errors_encountered=[],
+                        root_cause_lesson=reason_note[:300],
+                        status="SUCCESS",
+                    )
+                except (AttributeError, OSError, sqlite3.Error, RuntimeError) as exc:
+                    logger.debug("UniMemory episode record skipped: %s", exc)
+            return int(res.get("discovered", 0))
+        finally:
+            eng.close()
     except (ImportError, OSError, sqlite3.Error, RuntimeError) as exc:
         logger.debug("UniMemory incremental sync skipped for %s: %s", repo_root, exc)
         return 0

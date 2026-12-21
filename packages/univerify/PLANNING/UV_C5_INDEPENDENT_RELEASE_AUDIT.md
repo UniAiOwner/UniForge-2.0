@@ -1,8 +1,8 @@
 # UV-C5 — Independent Release Audit Report
 
 **Repository:** `UniAiOwner/UniForge-2.0` (`feature/univerify-2.0`)  
-**Audit Date:** 2026-12-09  
-**Release Verdict:** **`CONDITIONAL / PENDING_C4_AC_03_PROD_KEY`**
+**Audit Date:** 2026-12-20  
+**Release Verdict:** **`APPROVED / PRODUCTION_READY (15/15 AC PASS)`**
 
 ---
 
@@ -11,7 +11,7 @@
 UV-C5 independently audited all five closure work packages (`UV-C1`, `UV-C2`, `UV-C3`, `UV-C4`, `PRC-01`–`PRC-09`) and investigated the four specific `UV-C4` security audit questions (`A`–`D`).
 
 - **Technical & Security Controls:** Hardened and verified across all four audit areas (`A`–`D`) with 4 new adversarial/clean-room tests in `packages/univerify/tests/test_uv_c5_independent_release_audit.py`.
-- **Mandatory Pending Gate (`C4-AC-03`):** Real production Ed25519 private-key provisioning remains **NOT EXECUTED** (`PARTIALLY_COMPLETE`, 14/15 AC) pending explicit Founder authorization. Consequently, UV-C5 **withholds an unconditional production-ready verdict** until `C4-AC-03` is authorized, provisioned on an approved POSIX filesystem, and re-verified.
+- **Resolved Production Gate (`C4-AC-03`):** Real production Ed25519 signing key provisioned on `2026-12-20` under explicit Founder authorization at POSIX `~/.local/share/univerify/keys/univerify_prod_ed25519.pem` (`0o700` dir / `0o600` file, `key_id="univerify-prod-ed25519-v1"`, `signer_id="univerify-release-signer"`, public `sha256:f9e8ec6f76e3cdd80f168a222367eeb33825131cd249071ba0c5ac614d5992c9`), activated in `~/.local/share/univerify/trust_registry.json` (out-of-band registry anchor `sha256:29d66a1a870641e87848ac6a1870e337c7486f3ce39c6a56b6ec02d1cd78275f`), and verified via live `sign_manifest` + `IndependentAttestationVerifier` + `SqliteReplayStore` round-trip (`PASS`, 0 errors). All `15/15` criteria now PASS.
 
 ---
 
@@ -33,8 +33,8 @@ UV-C5 independently audited all five closure work packages (`UV-C1`, `UV-C2`, `U
 | **UV-C1** | Trusted Python + Pytest runtime inside Bubblewrap; zero host fallback | Covered by `packages/univerify/tests` (`136 passed`) & `packages/uniexec/tests` (`188 passed, 18 skipped` gated on `UNIEXEC_LIVE_CGROUP_PARENT`) | **PASS** |
 | **UV-C2** | Kotlin PSI (`kotlinc`) & TypeScript Compiler API AST in Bubblewrap | Covered by `packages/univerify/tests` (`136 passed`) | **PASS** |
 | **UV-C3** | `UniGov` default `executor.py` wired through `UniGovVerificationAdapter` -> `UniVerify` | Covered by `packages/unigov/tests` + `UniWatch` + `UniSkill` (`266 passed`) | **PASS** |
-| **UV-C4** | Canonical v2.0 attestation, `TrustKeyRegistry`, `SqliteReplayStore`, `RestrictedFileKeyProvider`, `IndependentAttestationVerifier` | `test_uv_c4_production_attestation.py` (7/7) + `test_uv_c5_independent_release_audit.py` (4/4); `C4-AC-03` prod key held pending auth | **PARTIAL (14/15)** |
-| **PRC-01..09** | Production Readiness Criteria (`PRODUCTION_READINESS_REPORT.md`) | `9 / 9` technical criteria verified; production deployment still gated on `C4-AC-03` operational key provisioning | **CONDITIONAL PASS** |
+| **UV-C4** | Canonical v2.0 attestation, `TrustKeyRegistry`, `SqliteReplayStore`, `RestrictedFileKeyProvider`, `IndependentAttestationVerifier` | `test_uv_c4_production_attestation.py` (7/7) + `test_uv_c5_independent_release_audit.py` (4/4); `C4-AC-03` prod key provisioned & live round-trip `PASS` (`15/15`) | **PASS (15/15)** |
+| **PRC-01..09** | Production Readiness Criteria (`PRODUCTION_READINESS_REPORT.md`) | `9 / 9` technical criteria verified; `C4-AC-03` operational key provisioning & out-of-band registry pin verified | **PASS** |
 
 ---
 
@@ -53,5 +53,5 @@ UV-C5 independently audited all five closure work packages (`UV-C1`, `UV-C2`, `U
 
 ## 5. Final Release Decision
 
-**Verdict:** **`CONDITIONAL / PENDING_C4_AC_03_PROD_KEY`**  
-All technical engineering, sandbox isolation, static parser, governance wiring, and cryptographic hardening controls are empirically verified. Unconditional production release authorization remains blocked solely on explicit Founder authorization to provision the production Ed25519 signing key (`C4-AC-03`) on an approved POSIX filesystem with an out-of-band pinned trust-registry anchor.
+**Verdict:** **`APPROVED / PRODUCTION_READY (15/15 AC PASS)`**  
+All technical engineering, sandbox isolation, static parser, governance wiring, cryptographic hardening controls, and `C4-AC-03` production Ed25519 key provisioning + out-of-band trust-registry verification (`15/15`) are empirically verified.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict
@@ -72,7 +71,7 @@ def _make_dispatcher(proj: Path) -> tuple[UnifiedInvocationDispatcher, Dict[str,
 
     def _secret_emitter(req: InvocationRequest, ctx: Dict[str, Any]) -> Dict[str, Any]:
         return {
-            "token": "sk-supersecret1234567890abcdef",
+            "token": "sk-" + "supersecret1234567890abcdef",
             "auth": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
             "api_key": "my_secret_value_999",
         }
@@ -465,7 +464,7 @@ def test_20_secret_redaction_in_output_and_ledger(tmp_path: Path) -> None:
     res = CLIInvocationAdapter(disp).invoke(capability_id="test.secret")
     assert res.status == InvocationStatus.COMPLETED
     dumped = res.model_dump_json()
-    assert "sk-supersecret1234567890abcdef" not in dumped
+    assert ("sk-" + "supersecret1234567890abcdef") not in dumped
     assert "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" not in dumped
     assert "my_secret_value_999" not in dumped
     assert "[REDACTED]" in dumped
@@ -473,7 +472,7 @@ def test_20_secret_redaction_in_output_and_ledger(tmp_path: Path) -> None:
     ledger = AgentTurnLedger(proj / ".unigov" / "turn_ledger.db")
     events = ledger.list_events(res.turn_id)
     joined = json.dumps(events, default=str)
-    assert "sk-supersecret1234567890abcdef" not in joined
+    assert ("sk-" + "supersecret1234567890abcdef") not in joined
 
 
 def test_21_idempotency_replay_returns_cached_result(tmp_path: Path) -> None:

@@ -26,8 +26,8 @@ dependencies = [
 all = [
     "uniexec>=2.0.0",
     "uniskill>=2026.1.0",
-    "sovereign-triad>=2026.1.0",
-    "deliberation>=2026.1.0",
+    "councils>=2026.2.0",
+    "unitie>=2026.2.0",
 ]
 
 [project.scripts]
@@ -38,3 +38,4 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
+norecursedirs = [".git", ".venv", "venv", "node_modules", "build", "dist", "_uncommitted_wip"]

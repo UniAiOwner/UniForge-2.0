@@ -4,8 +4,6 @@ import hashlib
 import json
 import logging
 import os
-
-logger = logging.getLogger(__name__)
 import platform
 import re
 import sqlite3
@@ -19,8 +17,9 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional
-
 from .db import resolve_gov_dir
+
+logger = logging.getLogger(__name__)
 
 _BREADCRUMBS: Deque[Dict[str, str]] = deque(maxlen=20)
 

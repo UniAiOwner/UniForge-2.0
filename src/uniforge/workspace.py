@@ -10,11 +10,11 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from rich.console import Console
+from unigov.db import init_workspace_folders, get_db, resolve_gov_dir
+from uniforge.sqlite_utils import connect_sqlite
 
 console = Console()
 logger = logging.getLogger(__name__)
-
-from unigov.db import init_workspace_folders, get_db, resolve_gov_dir
 
 
 def init_workspace(
@@ -86,6 +86,11 @@ if command -v uniskill >/dev/null 2>&1; then
     fi
 fi
 
+# 3. Hierarchical README Coverage & Relative-Link Gate (when enforced in AGENTS.md)
+if command -v uniforge >/dev/null 2>&1 && [ -f AGENTS.md ] && grep -q "evolve docs --strict" AGENTS.md; then
+    uniforge evolve docs --strict >/dev/null
+fi
+
 echo "✔ Pre-commit Gate Passed: Clean Architecture & 0-Suppress Invariants."
 """
         pre_hook.write_text(pre_script, encoding="utf-8")
@@ -119,8 +124,7 @@ def get_workspace_status(project_path: Path) -> Dict[str, Any]:
             "message": f"Workspace not initialized at {abs_path}. Run 'uniforge init' first.",
         }
     
-    conn = sqlite3.connect(db_file)
-    conn.row_factory = sqlite3.Row
+    conn = connect_sqlite(db_file, row_factory=sqlite3.Row)
     try:
         vision_row = conn.execute("SELECT project_name, core_objective, hard_constraints_json FROM project_vision WHERE id = 1").fetchone()
         if not vision_row:

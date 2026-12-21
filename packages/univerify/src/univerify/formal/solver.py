@@ -209,6 +209,7 @@ class Z3SolverAdapter:
                 solver.add(expr)
             solver.add(z3.Not(compiled_prop))
 
+            smt2_text = solver.to_smt2()
             check = solver.check()
             if check == z3.unsat:
                 return Z3ProofResult(
@@ -218,6 +219,7 @@ class Z3SolverAdapter:
                     solver_outcome="UNSAT",
                     counter_example=None,
                     mathematical_rationale=f"PROVEN: {obligation.description} (A ∧ ¬P is UNSAT).",
+                    smt2_assertions=smt2_text,
                     obligation_id=obligation.obligation_id,
                     obligation_digest=obligation.model_digest,
                     assumptions=assump_desc,
@@ -234,6 +236,7 @@ class Z3SolverAdapter:
                     solver_outcome="SAT",
                     counter_example=cex,
                     mathematical_rationale=f"REFUTED: Counterexample found for {obligation.description}.",
+                    smt2_assertions=smt2_text,
                     obligation_id=obligation.obligation_id,
                     obligation_digest=obligation.model_digest,
                     assumptions=assump_desc,

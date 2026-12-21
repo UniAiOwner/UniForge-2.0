@@ -8,7 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
 from typer.testing import CliRunner
 
 from unigov.governance_approvals import (
@@ -123,9 +122,11 @@ def test_p3a_sentinel_records_drift_without_auto_sync(tmp_path: Path) -> None:
 
 def test_p3b_unigov_monitor_loop_never_auto_syncs() -> None:
     import unigov.cli as unigov_cli
-    cli_src = inspect.getsource(unigov_cli)
-    assert "sync_all_skills_across_environments" not in cli_src
-    assert "PARITY_DRIFT_OBSERVED" in cli_src
+    import unigov.cli_commands.execution_and_watch as exec_watch
+
+    combined_src = inspect.getsource(unigov_cli) + "\n" + inspect.getsource(exec_watch)
+    assert "sync_all_skills_across_environments" not in combined_src
+    assert "PARITY_DRIFT_OBSERVED" in combined_src
 
 
 # ---------------------------------------------------------------------------

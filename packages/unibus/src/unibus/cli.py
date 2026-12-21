@@ -2,8 +2,10 @@
 UniBus Typer Command Line Interface.
 """
 
-import json
 import asyncio
+import json
+import logging
+import signal
 from typing import Optional
 
 import typer
@@ -15,6 +17,8 @@ from unibus import __version__
 from unibus.bus import UniBus
 from unibus.models import EventPriority, DecisionStatus, AgentStatus
 from unibus.uds import UDSServer
+
+logger = logging.getLogger(__name__)
 
 app = typer.Typer(
     name="unibus",
@@ -115,7 +119,8 @@ def constraint_set(
     """Set or update an architectural constraint."""
     try:
         parsed_val = json.loads(value)
-    except Exception:
+    except json.JSONDecodeError as exc:
+        logger.debug("Treating constraint value for %s as raw string: %s", key, exc)
         parsed_val = value
 
     record = bus.set_constraint(
@@ -287,9 +292,9 @@ def lease_list(
     table.add_column("Expires At", style="dim")
     table.add_column("Status")
 
-    for l in leases:
-        status_str = "[red]EXPIRED[/red]" if l.is_expired() else "[green]ACTIVE[/green]"
-        table.add_row(l.resource_id, l.owner_agent, l.expires_at[:19], status_str)
+    for lease in leases:
+        status_str = "[red]EXPIRED[/red]" if lease.is_expired() else "[green]ACTIVE[/green]"
+        table.add_row(lease.resource_id, lease.owner_agent, lease.expires_at[:19], status_str)
     console.print(table)
 
 
@@ -306,7 +311,8 @@ def event_publish(
     """Publish a priority event onto the Bus and UDS socket."""
     try:
         parsed_payload = json.loads(payload)
-    except Exception:
+    except json.JSONDecodeError as exc:
+        logger.debug("Wrapping non-JSON event payload for %s as raw: %s", topic, exc)
         parsed_payload = {"raw": payload}
 
     rec = bus.publish_event(topic=topic, payload=parsed_payload, priority=priority)
@@ -446,13 +452,34 @@ def daemon_run():
 
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
+    stop_triggered = False
+
+    def _request_shutdown(*_args):
+        nonlocal stop_triggered
+        if not stop_triggered:
+            stop_triggered = True
+            loop.call_soon_threadsafe(loop.stop)
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, _request_shutdown)
+        except (NotImplementedError, RuntimeError):
+            signal.signal(sig, _request_shutdown)
+
     try:
         loop.run_until_complete(server.start())
         console.print("[bold cyan]UniBus UDS Daemon listening. Press Ctrl+C to stop.[/bold cyan]")
         loop.run_forever()
     except KeyboardInterrupt:
+        pass
+    finally:
         console.print("\n[yellow]Stopping UniBus UDS Daemon...[/yellow]")
-        loop.run_until_complete(server.stop())
+        try:
+            loop.run_until_complete(server.stop())
+        except Exception as exc:
+            logger.warning("Error stopping UniBus UDS Daemon: %s", exc)
+        finally:
+            loop.close()
         console.print("[bold green]Stopped cleanly.[/bold green]")
 
 

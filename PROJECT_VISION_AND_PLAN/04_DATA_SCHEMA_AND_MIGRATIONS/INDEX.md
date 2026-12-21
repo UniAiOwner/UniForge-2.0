@@ -1,12 +1,12 @@
 # 04_DATA_SCHEMA_AND_MIGRATIONS — Data Schema, Indexes & Zero-Downtime Migrations
-**Project:** UniForge  
+**Project:** UniForge-2.0-offline  
 **Architectural Layer:** `LAYER_2_DATA`  
 **Dimension Overview:** Normalized SQL/Room tables, foreign keys, compound indexes, and tested schema migration plans.
 
 ---
 
 ### Live Tasks in this Dimension
-- No tasks mapped to this layer yet.
+- [ ] **M1-AUDIT-01** (`PENDING`): Repository Reconnaissance
 
 ### Modular Specifications in this Dimension
 - [01_Room_Database_Schema_and_DDL.md](./01_Room_Database_Schema_and_DDL.md): Room Database Relational Schema & SQL DDL Specification

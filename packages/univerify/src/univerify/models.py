@@ -44,6 +44,8 @@ class Z3ProofResult(BaseModel):
     solver_outcome: SolverOutcome = "NOT_RUN"  # SAT, UNSAT, UNKNOWN, NOT_RUN
     counter_example: Optional[Dict[str, Any]] = None
     mathematical_rationale: str = ""
+    smt2_assertions: Optional[str] = None
+    clean_room: bool = False
     obligation_id: Optional[str] = None
     obligation_digest: Optional[str] = None
     assumptions: List[str] = Field(default_factory=list)

@@ -23,6 +23,9 @@ from unimemory.project_intelligence import (
     CANONICAL_TRACEABILITY_STATES,
     ProjectRegistry,
 )
+from unimemory.project_intelligence.impact import ChangeImpactEngine
+from unimemory.project_intelligence.impact_models import _ImpactGraphMixin, _max_sev
+from unimemory.project_intelligence.impact_simulation import _ImpactSimulationMixin
 
 
 def _stage_approve_integrate(eng, project_scope: str, project_root: Path, rel_path: str) -> dict:
@@ -727,3 +730,10 @@ def test_p5_synthetic_graph_performance_benchmarks(tmp_path: Path) -> None:
             eng.close()
 
     assert len(benchmark_results) == 4
+
+
+def test_p5_impact_submodules_direct_contract() -> None:
+    """Verify split impact_models and impact_simulation modules directly."""
+    assert issubclass(ChangeImpactEngine, _ImpactGraphMixin)
+    assert issubclass(ChangeImpactEngine, _ImpactSimulationMixin)
+    assert _max_sev("I1", "I4") == "I4"

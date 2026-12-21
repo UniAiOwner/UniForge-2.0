@@ -122,12 +122,12 @@ class LiveUniExecPort:
                 )
 
         script_file = Path(request.script_path)
-        if not script_file.is_file():
+        if script_file.is_symlink() or not script_file.is_file():
             return ExecutionResponseContract(
                 executed=False,
                 exit_code=1,
-                error_code="SCRIPT_NOT_FOUND",
-                error_message=f"Script not found: {script_file}",
+                error_code="INVALID_SCRIPT_PATH" if script_file.is_symlink() else "SCRIPT_NOT_FOUND",
+                error_message=f"Rejected symlink or non-file script path: {script_file}",
             )
 
         engine = UniExecEngine(backend=backend)
@@ -306,10 +306,21 @@ class LiveUniMemoryPort:
     def record_experience(self, *, correlation_id: str, trace: Dict[str, Any]) -> None:
         from unimemory.engine import UniMemoryEngine
 
-        mem = UniMemoryEngine(db_path=self.db_path) if self.db_path else UniMemoryEngine()
+        if self.db_path is not None:
+            mem = UniMemoryEngine(db_path=self.db_path)
+            memory_project = "uniforge-uniskill"
+        elif self.workspace_root is not None:
+            from uniforge.memory_routing import open_project_memory_engine
+
+            mem = open_project_memory_engine(self.workspace_root, register_if_missing=True)
+            memory_project = self.workspace_root.resolve().name
+        else:
+            # No workspace/project identity was supplied: preserve the explicit platform-global ledger.
+            mem = UniMemoryEngine()
+            memory_project = "uniforge-uniskill"
         try:
             mem.record_episode(
-                project="uniforge-uniskill",
+                project=memory_project,
                 goal=str(trace.get("objective", correlation_id)),
                 steps_taken=[str(s) for s in trace.get("selected_skills", [])],
                 errors_encountered=[str(trace["error"])] if trace.get("error") else [],

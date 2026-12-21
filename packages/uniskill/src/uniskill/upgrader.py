@@ -9,9 +9,6 @@ import logging
 import re
 from pathlib import Path
 from typing import Dict, Any, Optional, Tuple
-
-logger = logging.getLogger(__name__)
-
 from uniskill.invariants import (
     validate_skill_file,
     parse_and_validate_frontmatter,
@@ -30,6 +27,8 @@ from uniskill.registry import (
     compute_file_sha256,
     DEFAULT_DB_PATH,
 )
+
+logger = logging.getLogger(__name__)
 
 
 METAPHOR_REPLACEMENTS = {

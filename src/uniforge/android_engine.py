@@ -2,103 +2,34 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
 import subprocess
 import time
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Callable, List, Optional
-from pydantic import BaseModel, Field
 
+from uniforge.android_engine_adb import (
+    adb_devices as _adb_devices_fn,
+    adb_qa as _adb_qa_fn,
+    audit_uiautomator_xml as _audit_uiautomator_xml_fn,
+    screencap_and_uiautomator_audit as _screencap_and_uiautomator_audit_fn,
+)
+from uniforge.android_engine_models import (
+    AdbQaReport,
+    AndroidBuildReport,
+    AndroidComplianceReport,
+    BuildHealReport,
+    ComplianceViolation,
+    GradleErrorItem,
+    ReleaseCheckReport,
+    ToolchainInfo,
+    UiAuditReport,
+)
 
-class ToolchainInfo(BaseModel):
-    java_home: Optional[str] = None
-    java_version: Optional[str] = None
-    android_home: Optional[str] = None
-    adb_path: Optional[str] = None
-    gradlew_path: Optional[str] = None
-    ready: bool = False
-
-
-class GradleErrorItem(BaseModel):
-    category: str
-    file_path: Optional[str] = None
-    line: Optional[int] = None
-    message: str
-    fix_hint: str = ""
-
-
-class ComplianceViolation(BaseModel):
-    rule_id: str
-    severity: str = "ERROR"
-    file_path: str
-    message: str
-
-
-class AndroidComplianceReport(BaseModel):
-    repo_root: str
-    passed: bool
-    compile_sdk: Optional[int] = None
-    target_sdk: Optional[int] = None
-    violations: List[ComplianceViolation] = Field(default_factory=list)
-
-
-class AndroidBuildReport(BaseModel):
-    repo_root: str
-    task: str
-    passed: bool
-    exit_code: int
-    duration_sec: float
-    apk_path: Optional[str] = None
-    errors: List[GradleErrorItem] = Field(default_factory=list)
-    raw_tail: str = ""
-
-
-class AdbQaReport(BaseModel):
-    device_serial: Optional[str] = None
-    apk_path: str
-    installed: bool = False
-    launched: bool = False
-    crash_lines: List[str] = Field(default_factory=list)
-    screenshot_path: Optional[str] = None
-    touch_target_violations: List[str] = Field(default_factory=list)
-    passed: bool = False
-    message: str = ""
-
-
-class UiAuditReport(BaseModel):
-    device_serial: Optional[str] = None
-    screenshot_path: Optional[str] = None
-    dump_xml_path: Optional[str] = None
-    density_dpi: int = 420
-    clickable_count: int = 0
-    touch_target_violations: List[str] = Field(default_factory=list)
-    overlap_violations: List[str] = Field(default_factory=list)
-    passed: bool = False
-    message: str = ""
-
-
-class BuildHealReport(BaseModel):
-    repo_root: str
-    task: str
-    attempts: int
-    healed: bool
-    rolled_back: bool = False
-    initial_error_count: int
-    final_error_count: int
-    message: str = ""
-
-
-class ReleaseCheckReport(BaseModel):
-    repo_root: str
-    minify_enabled: bool = False
-    google_services_gitignored: bool = True
-    artifact_path: Optional[str] = None
-    artifact_size_mb: Optional[float] = None
-    violations: List[str] = Field(default_factory=list)
-    passed: bool = False
+logger = logging.getLogger(__name__)
 
 
 class AndroidEngine:
@@ -167,7 +98,8 @@ class AndroidEngine:
                 proc = subprocess.run([str(java_bin), "-version"], capture_output=True, text=True, timeout=5)
                 first_line = (proc.stderr or proc.stdout).splitlines()[0] if (proc.stderr or proc.stdout) else ""
                 java_ver = first_line.strip()
-            except Exception:
+            except Exception as exc:
+                logger.warning("Failed to detect Java version via %s: %s", java_bin, exc)
                 java_ver = java_home.name
 
         android_home = self._find_android_home()
@@ -399,162 +331,22 @@ class AndroidEngine:
 
     def adb_devices(self) -> List[str]:
         tc = self.detect_toolchain()
-        if not tc.adb_path:
-            return []
-        proc = subprocess.run([tc.adb_path, "devices"], capture_output=True, text=True, timeout=10)
-        devices: List[str] = []
-        for line in proc.stdout.splitlines()[1:]:
-            parts = line.strip().split()
-            if len(parts) >= 2 and parts[1] == "device":
-                devices.append(parts[0])
-        return devices
+        return _adb_devices_fn(tc.adb_path)
 
     def adb_qa(
         self, apk_path: Path, package_name: str, screenshot_out: Optional[Path] = None
     ) -> AdbQaReport:
-        tc = self.detect_toolchain()
-        if not tc.adb_path:
-            return AdbQaReport(apk_path=str(apk_path), message="adb binary not found in ANDROID_HOME/platform-tools")
-        devices = self.adb_devices()
-        if not devices:
-            return AdbQaReport(apk_path=str(apk_path), message="No online ADB devices connected (connect USB/Wi-Fi or start emulator)")
-        serial = devices[0]
-        if not apk_path.exists():
-            return AdbQaReport(device_serial=serial, apk_path=str(apk_path), message="APK file does not exist")
-
-        inst = subprocess.run([tc.adb_path, "-s", serial, "install", "-r", str(apk_path)], capture_output=True, text=True, timeout=60)
-        if inst.returncode != 0:
-            return AdbQaReport(device_serial=serial, apk_path=str(apk_path), message=f"adb install failed: {inst.stderr or inst.stdout}")
-
-        subprocess.run([tc.adb_path, "-s", serial, "logcat", "-c"], capture_output=True, timeout=10)
-        launch = subprocess.run(
-            [tc.adb_path, "-s", serial, "shell", "monkey", "-p", package_name, "-c", "android.intent.category.LAUNCHER", "1"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        time.sleep(3)
-        logs = subprocess.run([tc.adb_path, "-s", serial, "logcat", "-d"], capture_output=True, text=True, timeout=15)
-        crash_lines = [
-            ln for ln in (logs.stdout or "").splitlines()
-            if ("FATAL EXCEPTION" in ln or "ANR in" in ln) and package_name in (logs.stdout or "")
-        ]
-        launched = launch.returncode == 0
-        touch_violations: List[str] = []
-        saved_shot: Optional[str] = None
-        if screenshot_out is not None and launched:
-            ui_audit = self.screencap_and_uiautomator_audit(screenshot_out, serial=serial)
-            saved_shot = ui_audit.screenshot_path
-            touch_violations = ui_audit.touch_target_violations
-
-        passed = launched and len(crash_lines) == 0
-        return AdbQaReport(
-            device_serial=serial,
-            apk_path=str(apk_path),
-            installed=True,
-            launched=launched,
-            crash_lines=crash_lines[:10],
-            screenshot_path=saved_shot,
-            touch_target_violations=touch_violations,
-            passed=passed,
-            message="ADB smoke launch passed with zero fatal crashes" if passed else "Launch or logcat fatal error detected",
-        )
+        return _adb_qa_fn(self.detect_toolchain, apk_path, package_name, screenshot_out=screenshot_out)
 
     @staticmethod
     def audit_uiautomator_xml(xml_text: str, density_dpi: int = 420) -> tuple[int, List[str], List[str]]:
         """Parse uiautomator XML bounds for <48dp touch targets and overlapping clickable elements."""
-        scale = max(density_dpi, 160) / 160.0
-        touch_violations: List[str] = []
-        overlap_violations: List[str] = []
-        clickable_boxes: List[tuple[str, int, int, int, int]] = []
-        bounds_re = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
-
-        root = ET.fromstring(xml_text)
-        for node in root.iter("node"):
-            if node.attrib.get("clickable") != "true":
-                continue
-            m = bounds_re.match(node.attrib.get("bounds", ""))
-            if not m:
-                continue
-            x1, y1, x2, y2 = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
-            w_dp = (x2 - x1) / scale
-            h_dp = (y2 - y1) / scale
-            label = node.attrib.get("resource-id") or node.attrib.get("content-desc") or node.attrib.get("text") or "clickable_node"
-            if w_dp < 48.0 or h_dp < 48.0:
-                touch_violations.append(f"{label} ({w_dp:.1f}x{h_dp:.1f}dp < 48dp)")
-            for prev_label, px1, py1, px2, py2 in clickable_boxes:
-                if x1 < px2 and x2 > px1 and y1 < py2 and y2 > py1:
-                    overlap_violations.append(f"{label} overlaps {prev_label}")
-            clickable_boxes.append((label, x1, y1, x2, y2))
-
-        return len(clickable_boxes), touch_violations, overlap_violations
+        return _audit_uiautomator_xml_fn(xml_text, density_dpi=density_dpi)
 
     def screencap_and_uiautomator_audit(
         self, out_png: Path, serial: Optional[str] = None
     ) -> UiAuditReport:
-        tc = self.detect_toolchain()
-        if not tc.adb_path:
-            return UiAuditReport(message="adb binary not found")
-        devices = self.adb_devices()
-        target_serial = serial or (devices[0] if devices else None)
-        if not target_serial:
-            return UiAuditReport(message="No online ADB devices connected")
-
-        out_png = Path(out_png).resolve()
-        out_png.parent.mkdir(parents=True, exist_ok=True)
-        shot_proc = subprocess.run(
-            [tc.adb_path, "-s", target_serial, "exec-out", "screencap", "-p"],
-            capture_output=True,
-            timeout=20,
-        )
-        if shot_proc.returncode != 0 or not shot_proc.stdout:
-            return UiAuditReport(device_serial=target_serial, message="adb screencap failed")
-        out_png.write_bytes(shot_proc.stdout)
-
-        dpi_proc = subprocess.run(
-            [tc.adb_path, "-s", target_serial, "shell", "wm", "density"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        density_dpi = 420
-        m_dpi = re.search(r"(\d+)", dpi_proc.stdout or "")
-        if m_dpi:
-            density_dpi = int(m_dpi.group(1))
-
-        dump_xml_path = out_png.with_suffix(".xml")
-        subprocess.run(
-            [tc.adb_path, "-s", target_serial, "shell", "uiautomator", "dump", "/sdcard/window_dump.xml"],
-            capture_output=True,
-            timeout=20,
-        )
-        subprocess.run(
-            [tc.adb_path, "-s", target_serial, "pull", "/sdcard/window_dump.xml", str(dump_xml_path)],
-            capture_output=True,
-            timeout=20,
-        )
-
-        clickable_count = 0
-        touch_v: List[str] = []
-        overlap_v: List[str] = []
-        if dump_xml_path.exists():
-            clickable_count, touch_v, overlap_v = self.audit_uiautomator_xml(
-                dump_xml_path.read_text(encoding="utf-8", errors="ignore"),
-                density_dpi=density_dpi,
-            )
-
-        passed = len(touch_v) == 0 and len(overlap_v) == 0
-        return UiAuditReport(
-            device_serial=target_serial,
-            screenshot_path=str(out_png),
-            dump_xml_path=str(dump_xml_path) if dump_xml_path.exists() else None,
-            density_dpi=density_dpi,
-            clickable_count=clickable_count,
-            touch_target_violations=touch_v,
-            overlap_violations=overlap_v,
-            passed=passed,
-            message="UI bounds audit passed" if passed else "Touch target or overlap violation detected",
-        )
+        return _screencap_and_uiautomator_audit_fn(self.detect_toolchain, out_png, serial=serial)
 
     def build_heal(
         self,
@@ -679,3 +471,17 @@ class AndroidEngine:
             violations=violations,
             passed=len(violations) == 0,
         )
+
+
+__all__ = [
+    "AdbQaReport",
+    "AndroidBuildReport",
+    "AndroidComplianceReport",
+    "AndroidEngine",
+    "BuildHealReport",
+    "ComplianceViolation",
+    "GradleErrorItem",
+    "ReleaseCheckReport",
+    "ToolchainInfo",
+    "UiAuditReport",
+]

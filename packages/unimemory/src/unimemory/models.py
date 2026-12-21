@@ -423,6 +423,8 @@ class GlobalSharingPolicy(BaseModel):
     authorized_at: str = ""
     withdrawn_at: str = ""
     retention_policy: str = "REVOKE_UNPUBLISHED_AND_DECREMENT"
+    governance_provenance_present: bool = False
+    governance_approval_request_id: str = ""
 
 
 class GlobalPatternContribution(BaseModel):

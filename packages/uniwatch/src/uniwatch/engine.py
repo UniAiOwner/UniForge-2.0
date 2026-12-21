@@ -6,12 +6,11 @@ import logging
 import sys
 from pathlib import Path
 from typing import Dict, Any, List
-
-logger = logging.getLogger(__name__)
-
 from uniwatch.config import INOTIFY_MAX_USER_WATCHES_PATH, IGNORED_DIRECTORIES
 from uniwatch.inotify import NativeInotify
 from uniwatch.watcher import audit_file, FileWatchAuditResult
+
+logger = logging.getLogger(__name__)
 
 
 class UniWatchEngine:
@@ -24,17 +23,25 @@ class UniWatchEngine:
     @staticmethod
     def check_tree(root_dir: Path) -> List[FileWatchAuditResult]:
         results: List[FileWatchAuditResult] = []
-        p = Path(root_dir).resolve()
+        raw_root = Path(root_dir)
+        if raw_root.is_symlink():
+            return results
+        p = raw_root.resolve()
         if p.is_file():
             return [audit_file(p)]
 
         for item in p.rglob("*"):
-            if not item.is_file():
+            if item.is_symlink() or not item.is_file():
                 continue
-            rel_parts = item.relative_to(p).parts[:-1]
+            try:
+                if not item.resolve().is_relative_to(p):
+                    continue
+                rel_parts = item.relative_to(p).parts[:-1]
+            except (OSError, ValueError):
+                continue
             if any(part in IGNORED_DIRECTORIES or part.startswith(".") for part in rel_parts):
                 continue
-            res = audit_file(item)
+            res = audit_file(item, root_dir=p)
             if not res.is_passed or res.warnings:
                 results.append(res)
         return results

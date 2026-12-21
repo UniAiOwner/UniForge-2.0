@@ -160,7 +160,8 @@ def _git_changed_files(root: Path) -> list[str]:
         if proc.returncode != 0:
             return []
         return [line.strip() for line in proc.stdout.splitlines() if line.strip()][:50]
-    except Exception:
+    except Exception as exc:
+        logger.warning("Failed to inspect git status for %s: %s", root, exc)
         return []
 
 

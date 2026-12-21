@@ -35,14 +35,25 @@ def _build_minimal_runtime(base_dir: Path, *, with_pytest: bool = True) -> Path:
     """Create a self-contained test runtime copy/stub under `base_dir` for unit testing."""
     rt_dir = base_dir / "python-pytest"
     bin_dir = rt_dir / "runtime" / "bin"
-    site_dir = rt_dir / "runtime" / "lib" / "python3.12" / "site-packages"
+    py_target = next(
+        (p for p in (Path("/usr/bin/python3.12"), Path("/usr/bin/python3")) if p.exists()),
+        Path(sys.executable),
+    )
+    ver_out = subprocess.check_output(
+        [
+            str(py_target),
+            "-c",
+            "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]} {sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}')",
+        ],
+        text=True,
+    ).strip()
+    py_mm, py_ver = ver_out.split()
+    site_dir = rt_dir / "runtime" / "lib" / f"python{py_mm}" / "site-packages"
     bin_dir.mkdir(parents=True, exist_ok=True)
     site_dir.mkdir(parents=True, exist_ok=True)
-    # Symlink to system python3.12 so -I works cleanly in isolated venv
-    py_target = Path("/usr/bin/python3.12") if Path("/usr/bin/python3.12").exists() else Path(sys.executable)
     (bin_dir / "python").symlink_to(py_target)
     (rt_dir / "runtime" / "pyvenv.cfg").write_text(
-        f"home = {py_target.parent}\ninclude-system-site-packages = false\nversion = 3.12.3\n",
+        f"home = {py_target.parent}\ninclude-system-site-packages = false\nversion = {py_ver}\n",
         encoding="utf-8",
     )
     (rt_dir / "requirements.lock").write_text("pytest==9.2.0\n", encoding="utf-8")
@@ -137,7 +148,8 @@ def test_c1_rt_06_file_hash_tamper_returns_invalid(tmp_path: Path) -> None:
     rt_dir = _build_minimal_runtime(tmp_path, with_pytest=True)
     generate_runtime_manifest(rt_dir)
     # Tamper a tracked file after manifest signing
-    target_file = rt_dir / "runtime" / "lib" / "python3.12" / "site-packages" / "pytest" / "__init__.py"
+    site_dir = next((rt_dir / "runtime" / "lib").glob("python*/site-packages"))
+    target_file = site_dir / "pytest" / "__init__.py"
     target_file.write_text("__version__ = '9.2.0'\n# TAMPERED\n", encoding="utf-8")
 
     res = verify_trusted_runtime(rt_dir, approved_roots=(tmp_path,))
@@ -161,7 +173,8 @@ def test_c1_rt_08_symlink_escape_inside_runtime_returns_invalid(tmp_path: Path) 
     generate_runtime_manifest(rt_dir)
     outside = tmp_path / "evil_outside.py"
     outside.write_text("evil = True\n", encoding="utf-8")
-    escape_link = rt_dir / "runtime" / "lib" / "python3.12" / "site-packages" / "evil_link.py"
+    site_dir = next((rt_dir / "runtime" / "lib").glob("python*/site-packages"))
+    escape_link = site_dir / "evil_link.py"
     escape_link.symlink_to(outside)
 
     res = verify_trusted_runtime(rt_dir, approved_roots=(tmp_path,))

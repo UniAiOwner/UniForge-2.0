@@ -25,6 +25,49 @@ from unimemory.project_intelligence.event_security import (
 from unimemory.project_intelligence.proposals import KnowledgeProposalManager
 
 
+
+
+def _connection_database_path(conn: sqlite3.Connection) -> Path | None:
+    rows = conn.execute("PRAGMA database_list").fetchall()
+    for row in rows:
+        if str(row[1]) == "main" and str(row[2]).strip():
+            return Path(str(row[2])).resolve()
+    return None
+
+
+def _validate_adapter_binding(
+    conn: sqlite3.Connection,
+    *,
+    project_scope: str | None,
+    expected_database_path: Path | str | None,
+) -> tuple[str | None, Path | None]:
+    """Bind an event adapter to one project scope and one physical SQLite database."""
+    scope = project_scope.strip() if isinstance(project_scope, str) else None
+    if project_scope is not None and not scope:
+        raise ValueError("project_scope must be a non-empty project ID")
+    actual_path = _connection_database_path(conn)
+    expected_path = Path(expected_database_path).resolve() if expected_database_path is not None else actual_path
+    if expected_database_path is not None and actual_path != expected_path:
+        raise PermissionError("UPIS adapter connection does not match its expected project database")
+    if scope is not None and expected_path is None:
+        raise PermissionError("Project-scoped UPIS adapter requires a file-backed SQLite database")
+    return scope, expected_path
+
+
+def _assert_project_id(project_id: str, project_scope: str | None) -> None:
+    if project_scope is not None and project_id != project_scope:
+        raise PermissionError(
+            f"UPIS event project '{project_id}' does not match adapter scope '{project_scope}'"
+        )
+
+
+def _assert_event_scope(envelope: UpisEventEnvelope, project_scope: str | None) -> None:
+    if project_scope is not None and envelope.project_id != project_scope:
+        raise PermissionError(
+            f"UPIS event project '{envelope.project_id}' does not match adapter scope '{project_scope}'"
+        )
+
+
 def _confined_relpath(project_root: Path, raw_path: str | Path) -> str:
     root = project_root.resolve()
     p = Path(raw_path)
@@ -37,10 +80,24 @@ def _confined_relpath(project_root: Path, raw_path: str | Path) -> str:
 class UniWatchAdapter:
     """Converts trusted UniWatch file events & FileWatchAuditResult into governed proposals."""
 
-    def __init__(self, conn: sqlite3.Connection, project_root: Path | str | None = None) -> None:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        project_root: Path | str | None = None,
+        *,
+        project_scope: str | None = None,
+        expected_database_path: Path | str | None = None,
+    ) -> None:
         self.conn = conn
+        self.project_scope, self.expected_database_path = _validate_adapter_binding(
+            conn, project_scope=project_scope, expected_database_path=expected_database_path
+        )
         self.project_root = Path(project_root).resolve() if project_root else None
-        self.proposals = KnowledgeProposalManager(conn)
+        self.proposals = KnowledgeProposalManager(
+            conn,
+            project_scope=self.project_scope,
+            expected_database_path=self.expected_database_path,
+        )
 
     def build_signed_event_from_audit(
         self,
@@ -53,6 +110,7 @@ class UniWatchAdapter:
         sequence_number: int | None = None,
     ) -> UpisEventEnvelope:
         """Build a signed UPIS event directly from a real `UniWatch` `FileWatchAuditResult`."""
+        _assert_project_id(project_id, self.project_scope)
         root = Path(project_root).resolve()
         rel = _confined_relpath(root, audit_result.file_path)
         fpath = root / rel
@@ -83,6 +141,7 @@ class UniWatchAdapter:
 
     def handle_event(self, envelope: UpisEventEnvelope) -> str:
         """Handle a verified `watch.*` event; returns staged `proposal_id` or `''`."""
+        _assert_event_scope(envelope, self.project_scope)
         if envelope.event_type in ("watch.monitoring_error", "watch.syntax_violation", "watch.source_deleted"):
             return ""
         raw_fp = str(envelope.payload.get("file_path", "")).strip()
@@ -113,9 +172,22 @@ class UniWatchAdapter:
 class UniVerifyAdapter:
     """Converts authentic UniVerify results & manifests into verification evidence proposals."""
 
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        project_scope: str | None = None,
+        expected_database_path: Path | str | None = None,
+    ) -> None:
         self.conn = conn
-        self.proposals = KnowledgeProposalManager(conn)
+        self.project_scope, self.expected_database_path = _validate_adapter_binding(
+            conn, project_scope=project_scope, expected_database_path=expected_database_path
+        )
+        self.proposals = KnowledgeProposalManager(
+            conn,
+            project_scope=self.project_scope,
+            expected_database_path=self.expected_database_path,
+        )
 
     def build_signed_event_from_gate_result(
         self,
@@ -129,6 +201,7 @@ class UniVerifyAdapter:
         sequence_number: int | None = None,
     ) -> UpisEventEnvelope:
         """Build a signed UPIS event directly from `Gatekeeper.verify_code_with_evidence()`."""
+        _assert_project_id(project_id, self.project_scope)
         ver_id = str(getattr(gate_result, "verification_id", None) or "uv-unknown")
         decision_status = str(
             getattr(gate_result, "decision_status", None)
@@ -158,6 +231,7 @@ class UniVerifyAdapter:
 
     def handle_event(self, envelope: UpisEventEnvelope) -> str:
         """Stage verification evidence proposal without auto-approving or mutating history directly."""
+        _assert_event_scope(envelope, self.project_scope)
         if envelope.event_type in ("verify.started", "verify.unavailable"):
             return ""
         ver_id = str(envelope.payload.get("verification_id", envelope.event_id))
@@ -190,9 +264,22 @@ class UniVerifyAdapter:
 class UniExecAdapter:
     """Converts UniExec execution results into implementation/runtime proposals (never verification proof)."""
 
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        project_scope: str | None = None,
+        expected_database_path: Path | str | None = None,
+    ) -> None:
         self.conn = conn
-        self.proposals = KnowledgeProposalManager(conn)
+        self.project_scope, self.expected_database_path = _validate_adapter_binding(
+            conn, project_scope=project_scope, expected_database_path=expected_database_path
+        )
+        self.proposals = KnowledgeProposalManager(
+            conn,
+            project_scope=self.project_scope,
+            expected_database_path=self.expected_database_path,
+        )
 
     def build_signed_event_from_execution(
         self,
@@ -205,6 +292,7 @@ class UniExecAdapter:
         sequence_number: int | None = None,
     ) -> UpisEventEnvelope:
         """Build a signed UPIS event directly from `UniExecEngine.execute()`."""
+        _assert_project_id(project_id, self.project_scope)
         status_str = str(getattr(execution_result.status, "value", execution_result.status)).upper()
         evt_map = {
             "SUCCESS": "exec.completed",
@@ -237,6 +325,7 @@ class UniExecAdapter:
 
     def handle_event(self, envelope: UpisEventEnvelope) -> str:
         """Stage implementation runtime evidence ONLY (explicitly never marks requirement VERIFIED)."""
+        _assert_event_scope(envelope, self.project_scope)
         if envelope.event_type == "exec.started":
             return ""
         task_id = str(envelope.payload.get("task_id", envelope.aggregate_id))
@@ -273,8 +362,23 @@ class UniBusAdapter:
         project_root: Path | str | None = None,
         authorized_projects: set[str] | None = None,
         max_retries: int = 3,
+        project_scope: str | None = None,
+        expected_database_path: Path | str | None = None,
     ) -> None:
         self.conn = conn
+        inferred_scope = project_scope
+        if inferred_scope is None and authorized_projects is not None:
+            if len(authorized_projects) == 1:
+                inferred_scope = next(iter(authorized_projects))
+            elif len(authorized_projects) > 1:
+                raise ValueError(
+                    "Multi-project UniBusAdapter requires an explicit project_scope and one registry-bound database per adapter"
+                )
+        self.project_scope, self.expected_database_path = _validate_adapter_binding(
+            conn, project_scope=inferred_scope, expected_database_path=expected_database_path
+        )
+        if self.project_scope is not None and authorized_projects is not None and self.project_scope not in authorized_projects:
+            raise PermissionError("UPIS adapter scope is not included in authorized_projects")
         self.bus = bus
         self.processor = EventSecurityProcessor(
             conn,
@@ -282,12 +386,20 @@ class UniBusAdapter:
             authorized_projects=authorized_projects,
             max_retries=max_retries,
         )
-        self.watch_adapter = UniWatchAdapter(conn, project_root=project_root)
-        self.verify_adapter = UniVerifyAdapter(conn)
-        self.exec_adapter = UniExecAdapter(conn)
+        self.watch_adapter = UniWatchAdapter(
+            conn, project_root=project_root, project_scope=self.project_scope,
+            expected_database_path=self.expected_database_path,
+        )
+        self.verify_adapter = UniVerifyAdapter(
+            conn, project_scope=self.project_scope, expected_database_path=self.expected_database_path
+        )
+        self.exec_adapter = UniExecAdapter(
+            conn, project_scope=self.project_scope, expected_database_path=self.expected_database_path
+        )
 
     def publish_signed_envelope(self, envelope: UpisEventEnvelope, *, priority: str = "NORMAL") -> str:
         """Publish a signed UPIS event envelope onto UniBus without replacing UniBus transport."""
+        _assert_event_scope(envelope, self.project_scope)
         from unibus.models import EventPriority
 
         prio = getattr(EventPriority, priority.upper(), EventPriority.NORMAL)

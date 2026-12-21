@@ -14,14 +14,11 @@ from __future__ import annotations
 
 import concurrent.futures
 import hashlib
-import hmac
-import json
 import os
 import sqlite3
 import threading
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Any
 
 from unigov.db import compute_task_revision
@@ -32,70 +29,30 @@ from unigov.organ_contracts import (
     OrganResponseEnvelope,
     OrganResponseStatus,
 )
+from unigov.organ_orchestrator_auth import (
+    DEFAULT_ALLOWED_ACTORS,
+    OrchestratedPipelineResult,
+    build_rejected_response,
+    emit_bus_event,
+    issue_governance_token,
+    persist_audit_log,
+    validate_invocation_actor,
+    verify_capability_authorization,
+    verify_governance_token,
+)
 from unigov.organ_registry import (
     OrganRegistry,
     OrganRegistryError,
     OrganUnavailableError,
 )
 
-DEFAULT_ALLOWED_ACTORS: frozenset[str] = frozenset(
-    {
-        "unigov-system",
-        "orchestrator",
-        "human-operator",
-        "antigravity-agent",
-    }
-)
-
-
-@dataclass(frozen=True)
-class OrchestratedPipelineResult:
-    """Aggregated outcome of a multi-organ intelligence pipeline run."""
-
-    task_id: str
-    task_revision: str
-    correlation_id: str
-    pipeline_status: str  # SUCCESS | PARTIAL | FAILED
-    responses: dict[str, OrganResponseEnvelope]
-    evidence: tuple[OrganEvidenceItem, ...]
-    failed_organs: tuple[str, ...]
-    bus_events_emitted: int
-
-
-def issue_governance_token(
-    secret: bytes,
-    *,
-    organ_id: str,
-    capability: str,
-    task_id: str,
-    task_revision: str,
-    actor: str,
-) -> str:
-    """Issue an HMAC-SHA256 authorization token bound to task, revision, capability, and actor."""
-    msg = f"{organ_id}|{capability}|{task_id}|{task_revision}|{actor}".encode()
-    return hmac.new(secret, msg, hashlib.sha256).hexdigest()
-
-
-def verify_governance_token(
-    secret: bytes,
-    token: str,
-    *,
-    organ_id: str,
-    capability: str,
-    task_id: str,
-    task_revision: str,
-    actor: str,
-) -> bool:
-    """Constant-time verification of a governance authorization token."""
-    expected = issue_governance_token(
-        secret,
-        organ_id=organ_id,
-        capability=capability,
-        task_id=task_id,
-        task_revision=task_revision,
-        actor=actor,
-    )
-    return hmac.compare_digest(token.strip(), expected)
+__all__ = [
+    "DEFAULT_ALLOWED_ACTORS",
+    "GovernedOrganOrchestrator",
+    "OrchestratedPipelineResult",
+    "issue_governance_token",
+    "verify_governance_token",
+]
 
 
 class GovernedOrganOrchestrator:
@@ -161,19 +118,7 @@ class GovernedOrganOrchestrator:
         *,
         event_id: str | None = None,
     ) -> tuple[bool, str | None]:
-        if not isinstance(topic, str) or not topic.strip():
-            return False, "Malformed UniBus topic"
-        try:
-            json.dumps(payload, sort_keys=True)
-        except (TypeError, ValueError) as exc:
-            return False, f"Malformed UniBus payload: {exc}"
-        if self._bus is None:
-            return (not self._require_bus), ("UniBus not configured" if self._require_bus else None)
-        try:
-            self._bus.publish_event(topic=topic, payload=payload, event_id=event_id)
-            return True, None
-        except Exception as exc:  # UniBus transport isolation boundary; recorded in bus_err/audit
-            return False, f"{type(exc).__name__}: {exc}"
+        return emit_bus_event(self._bus, self._require_bus, topic, payload, event_id=event_id)
 
     def _persist_audit_log(
         self,
@@ -183,16 +128,13 @@ class GovernedOrganOrchestrator:
         passed: bool,
         details: dict[str, Any],
     ) -> tuple[bool, str | None]:
-        try:
-            snippet = json.dumps(details, sort_keys=True)[:4000]
-            with self._conn:
-                self._conn.execute(
-                    "INSERT INTO audit_logs (task_id, check_type, passed, output_snippet) VALUES (?, ?, ?, ?)",
-                    (task_id, check_type, 1 if passed else 0, snippet),
-                )
-            return True, None
-        except (sqlite3.Error, TypeError, ValueError) as exc:
-            return False, f"{type(exc).__name__}: {exc}"
+        return persist_audit_log(
+            self._conn,
+            task_id=task_id,
+            check_type=check_type,
+            passed=passed,
+            details=details,
+        )
 
     def _rejected_response(
         self,
@@ -203,60 +145,43 @@ class GovernedOrganOrchestrator:
         error_message: str,
         audit_task_id: str | None,
     ) -> OrganResponseEnvelope:
-        response = OrganResponseEnvelope(
-            organ_id=envelope.organ_id,
-            capability=envelope.capability,
+        return build_rejected_response(
+            self._conn,
+            envelope,
             status=status,
-            correlation_id=envelope.correlation_id,
-            idempotency_key=envelope.idempotency_key,
-            task_id=envelope.task_id,
-            task_revision=envelope.task_revision,
-            data={},
             error_code=error_code,
             error_message=error_message,
+            audit_task_id=audit_task_id,
         )
-        self._persist_audit_log(
-            task_id=audit_task_id,
-            check_type=f"ORGAN_{envelope.organ_id.upper()}",
-            passed=False,
-            details={
-                "correlation_id": envelope.correlation_id,
+
+    def _emit_failure_event(self, envelope: OrganInvocationEnvelope, response: OrganResponseEnvelope) -> None:
+        self._emit_bus_event(
+            "unigov.organ.failed",
+            {
+                "organ_id": envelope.organ_id,
                 "capability": envelope.capability,
-                "actor": envelope.actor,
-                "status": status.value,
-                "error_code": error_code,
-                "error_message": error_message,
+                "task_id": envelope.task_id,
+                "correlation_id": envelope.correlation_id,
+                "status": response.status.value,
+                "error_code": response.error_code,
             },
         )
-        return response
 
     def invoke(self, envelope: OrganInvocationEnvelope) -> OrganResponseEnvelope:
         """Invoke a single cognitive organ under full UniGov governance."""
         # 1. Actor authorization & anti-spoofing checks
         registered_organs = {item["organ_id"] for item in self._registry.discover(include_unavailable=True)}
-        if envelope.actor in registered_organs or envelope.actor == envelope.organ_id:
+        actor_err = validate_invocation_actor(
+            envelope,
+            registered_organs=registered_organs,
+            allowed_actors=self._allowed_actors,
+        )
+        if actor_err is not None:
             return self._rejected_response(
                 envelope,
                 status=OrganResponseStatus.REJECTED,
-                error_code="SELF_AUTHORIZATION_FORBIDDEN",
-                error_message=f"Organ '{envelope.actor}' cannot act as an authoritative governance actor",
-                audit_task_id=None,
-            )
-        for spoof_key in ("actor", "authorized_by", "claimed_by"):
-            if spoof_key in envelope.payload and envelope.payload[spoof_key] != envelope.actor:
-                return self._rejected_response(
-                    envelope,
-                    status=OrganResponseStatus.REJECTED,
-                    error_code="ACTOR_SPOOF_ATTEMPT",
-                    error_message=f"Payload field '{spoof_key}' does not match envelope actor '{envelope.actor}'",
-                    audit_task_id=None,
-                )
-        if envelope.actor not in self._allowed_actors:
-            return self._rejected_response(
-                envelope,
-                status=OrganResponseStatus.REJECTED,
-                error_code="UNAUTHORIZED_ACTOR",
-                error_message=f"Actor '{envelope.actor}' is not authorized to invoke organs",
+                error_code=actor_err[0],
+                error_message=actor_err[1],
                 audit_task_id=None,
             )
 
@@ -341,36 +266,14 @@ class GovernedOrganOrchestrator:
                     error_message=f"Capability '{envelope.capability}' requires canonical governance authorization",
                     audit_task_id=envelope.task_id,
                 )
-            if self._authorization_verifier is not None:
-                auth_ok, auth_reason = self._authorization_verifier(envelope, cap_spec, row)
-            else:
-                token_valid = verify_governance_token(
-                    self._governance_secret,
-                    envelope.authorization_token,
-                    organ_id=envelope.organ_id,
-                    capability=envelope.capability,
-                    task_id=envelope.task_id,
-                    task_revision=envelope.task_revision,
-                    actor=envelope.actor,
-                )
-                has_active_lease = False
-                row_cols = set(row.keys())
-                if (
-                    "claimed_by" in row_cols
-                    and row["claimed_by"] == envelope.actor
-                    and row["lease_expires_at"]
-                ):
-                    exp_row = self._conn.execute(
-                        "SELECT datetime(?) > datetime('now') AS active",
-                        (row["lease_expires_at"],),
-                    ).fetchone()
-                    has_active_lease = bool(exp_row and exp_row["active"])
-                auth_ok = token_valid or has_active_lease
-                auth_reason = (
-                    "ok"
-                    if auth_ok
-                    else "Authorization token failed canonical HMAC verification and actor holds no active task lease"
-                )
+            auth_ok, auth_reason = verify_capability_authorization(
+                envelope,
+                cap_spec,
+                row,
+                conn=self._conn,
+                governance_secret=self._governance_secret,
+                authorization_verifier=self._authorization_verifier,
+            )
             if not auth_ok:
                 return self._rejected_response(
                     envelope,
@@ -425,17 +328,7 @@ class GovernedOrganOrchestrator:
                 error_message=f"Organ '{envelope.organ_id}' timed out after {envelope.timeout_seconds}s",
                 audit_task_id=envelope.task_id,
             )
-            self._emit_bus_event(
-                "unigov.organ.failed",
-                {
-                    "organ_id": envelope.organ_id,
-                    "capability": envelope.capability,
-                    "task_id": envelope.task_id,
-                    "correlation_id": envelope.correlation_id,
-                    "status": response.status.value,
-                    "error_code": response.error_code,
-                },
-            )
+            self._emit_failure_event(envelope, response)
             return response
         except Exception as exc:  # fail-closed organ crash boundary; marks FAILED & audits
             executor.shutdown(wait=False)
@@ -451,17 +344,7 @@ class GovernedOrganOrchestrator:
                 error_message=f"{type(exc).__name__}: {exc}",
                 audit_task_id=envelope.task_id,
             )
-            self._emit_bus_event(
-                "unigov.organ.failed",
-                {
-                    "organ_id": envelope.organ_id,
-                    "capability": envelope.capability,
-                    "task_id": envelope.task_id,
-                    "correlation_id": envelope.correlation_id,
-                    "status": response.status.value,
-                    "error_code": response.error_code,
-                },
-            )
+            self._emit_failure_event(envelope, response)
             return response
         finally:
             executor.shutdown(wait=False)
@@ -481,17 +364,7 @@ class GovernedOrganOrchestrator:
                 error_message=f"Organ '{envelope.organ_id}' returned malformed or mismatched response envelope",
                 audit_task_id=envelope.task_id,
             )
-            self._emit_bus_event(
-                "unigov.organ.failed",
-                {
-                    "organ_id": envelope.organ_id,
-                    "capability": envelope.capability,
-                    "task_id": envelope.task_id,
-                    "correlation_id": envelope.correlation_id,
-                    "status": response.status.value,
-                    "error_code": response.error_code,
-                },
-            )
+            self._emit_failure_event(envelope, response)
             return response
 
         # 9. Emit completion/failure event
