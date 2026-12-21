@@ -2596,3 +2596,20 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-21 — Editable Install Drift Fix, v2/master Sync & Doctor 20/20
+
+### 🚀 Major Achievements:
+- Created safety backup branch `backup/local-master-97eec8d` and merged `v2/master` (`d3e09b8`, tag `v2.1.0` + full `UM-GIF-01` P0–P9 `CERTIFIED_OFFLINE`) into local `master` (`6e1db31`), preserving `97eec8d` (Antigravity App MCP dashboard & active-workspace daemon).
+- Fixed `tests/test_doctor.py` capability assertions (`'10 capabilities'` -> `'11 capabilities'`).
+- Reinstalled all 10 editable packages (`uniforge`, `unigov`, `unimemory`, `uniskill`, `univerify`, `uniexec`, `unibus`, `uniwatch`, `unireview`, `unitie`) into `~/.local/venv314` from `/media/uniai/UniAi/PROJECTS_MIGRATED/UniForge`, removing the `UniForge-2.0-offline` hijack.
+- Removed leftover untracked cache directories `packages/deliberation` and `packages/triad` (consolidated into `packages/councils` in `v2/master`).
+- Restarted `unigov-watcher.service` cleanly (`ActiveState=active`, `SubState=running`, `NRestarts=0`).
+
+### 🧪 Verification:
+- `pytest tests/test_doctor.py tests/test_uniforge_mcp_app.py -q`: `11 passed in 12.08s`.
+- Pre-commit gate (`unigov check-drift --staged --skip-llm` + `uniskill audit`): `298 sovereign skills 100% CLEAN`.
+- `uniforge doctor --json`: `20/20` passed (`True / 20`).
+
+---
+*Signed by: Shoeb Ahmad*
