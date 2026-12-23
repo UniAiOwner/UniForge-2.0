@@ -1,12 +1,10 @@
-"""UniForge Screen Studio v3: Roborazzi + Paparazzi + Compose @Preview + UiState-Aware Simulator."""
+"""UniForge Screen Studio: host-side Compose snapshots and synthetic wireframes."""
 
-import html
 import http.server
 import json
 import os
 import shutil
 import socketserver
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any, Dict
@@ -27,6 +25,7 @@ from .screen_blueprint import (
     extract_theme_tokens,
 )
 from .screen_snapshot_engines import (
+    _find_capture_snapshot_tests,
     _find_matching_snapshot_tests,
     _inject_toml_entries,
     _resolve_gradle_bin,
@@ -72,28 +71,165 @@ __all__ = [
 
 console = Console()
 
+# Reference viewports are logical Android app-window sizes, not claims about
+# particular OEM phones. Insets and density are inputs to host render adapters.
+SCREEN_STUDIO_PROFILES: Dict[str, Dict[str, Any]] = {
+    "compact": {
+        "width_dp": 360,
+        "height_dp": 800,
+        "density_dpi": 420,
+        "font_scale": 1.0,
+        "insets_dp": {"top": 24, "bottom": 24, "left": 0, "right": 0},
+    },
+    "standard": {
+        "width_dp": 393,
+        "height_dp": 873,
+        "density_dpi": 420,
+        "font_scale": 1.0,
+        "insets_dp": {"top": 24, "bottom": 24, "left": 0, "right": 0},
+    },
+    "large": {
+        "width_dp": 432,
+        "height_dp": 960,
+        "density_dpi": 480,
+        "font_scale": 1.0,
+        "insets_dp": {"top": 24, "bottom": 24, "left": 0, "right": 0},
+    },
+    "landscape": {
+        "width_dp": 800,
+        "height_dp": 360,
+        "density_dpi": 420,
+        "font_scale": 1.0,
+        "insets_dp": {"top": 24, "bottom": 0, "left": 24, "right": 24},
+    },
+    # Explicit width-boundary fixtures for adaptive layout verification.
+    "breakpoint-599": {
+        "width_dp": 599,
+        "height_dp": 800,
+        "density_dpi": 420,
+        "font_scale": 1.0,
+        "insets_dp": {"top": 24, "bottom": 24, "left": 0, "right": 0},
+    },
+    "breakpoint-600": {
+        "width_dp": 600,
+        "height_dp": 800,
+        "density_dpi": 420,
+        "font_scale": 1.0,
+        "insets_dp": {"top": 24, "bottom": 24, "left": 0, "right": 0},
+    },
+    "breakpoint-839": {
+        "width_dp": 839,
+        "height_dp": 800,
+        "density_dpi": 420,
+        "font_scale": 1.0,
+        "insets_dp": {"top": 24, "bottom": 24, "left": 0, "right": 0},
+    },
+    "breakpoint-840": {
+        "width_dp": 840,
+        "height_dp": 800,
+        "density_dpi": 420,
+        "font_scale": 1.0,
+        "insets_dp": {"top": 24, "bottom": 24, "left": 0, "right": 0},
+    },
+    # Compatibility profile for callers that still use `device="tablet"`.
+    "tablet": {
+        "width_dp": 960,
+        "height_dp": 600,
+        "density_dpi": 240,
+        "font_scale": 1.0,
+        "insets_dp": {"top": 24, "bottom": 24, "left": 0, "right": 0},
+    },
+}
+WINDOW_WIDTH_BREAKPOINTS_DP = (599, 600, 839, 840)
+
+
+def get_screen_studio_profile(profile: Optional[str] = None, device: str = "phone") -> Dict[str, Any]:
+    """Return an explicit logical viewport profile and Android window classes."""
+    name = (profile or ("tablet" if device.lower() == "tablet" else "standard")).lower()
+    if name not in SCREEN_STUDIO_PROFILES:
+        raise ValueError(f"Unknown Screen Studio profile {name!r}; choose one of {', '.join(SCREEN_STUDIO_PROFILES)}.")
+    selected = dict(SCREEN_STUDIO_PROFILES[name])
+    width = int(selected["width_dp"])
+    height = int(selected["height_dp"])
+    insets = selected["insets_dp"]
+    density_scale = float(selected["density_dpi"]) / 160.0
+    selected.update(
+        {
+            "name": name,
+            "density": density_scale,
+            "density_scale": density_scale,
+            "estimated_pixel_size": {
+                "width_px": round(width * density_scale),
+                "height_px": round(height * density_scale),
+                "estimate_only": True,
+            },
+            "safe_content_size_dp": {
+                "width": width - int(insets["left"]) - int(insets["right"]),
+                "height": height - int(insets["top"]) - int(insets["bottom"]),
+            },
+            "status_bar_inset_dp": int(insets["top"]),
+            "navigation_bar_inset_dp": int(insets["bottom"]),
+            "side_gesture_insets_dp": {"left": int(insets["left"]), "right": int(insets["right"])},
+            "width_class": "compact" if width < 600 else "medium" if width < 840 else "expanded" if width < 1200 else "large" if width < 1600 else "extra-large",
+            "height_class": "compact" if height < 480 else "medium" if height < 900 else "expanded",
+            "breakpoint_probe_widths_dp": list(WINDOW_WIDTH_BREAKPOINTS_DP),
+            "breakpoint_probe_classes": {
+                "599": "compact",
+                "600": "medium",
+                "839": "medium",
+                "840": "expanded",
+            },
+            "profile_kind": "reference viewport; not a physical OEM device model",
+        }
+    )
+    return selected
+
 
 def _try_exact_compose_preview(bp: ScreenBlueprint, out_path: Path) -> bool:
-    """Attempt pixel-exact Compose rendering via `android preview render` when @Preview exists."""
-    android_bin = shutil.which("android")
-    if not android_bin or not bp.preview_functions:
-        return False
-    try:
-        proc = subprocess.run(
-            [android_bin, "preview", "render", bp.source_path, "-o", str(out_path)],
-            cwd=bp.project_root,
-            capture_output=True,
-            text=True,
-            timeout=90,
-        )
-        return proc.returncode == 0 and out_path.exists()
-    except Exception:
-        return False
+    """Return false: the Android CLI has no supported `preview render` command.
+
+    Kept for API compatibility with older callers. Native previews must use a
+    configured host-side Compose snapshot test instead of claiming this path
+    produced a real Compose render.
+    """
+    return False
 
 
-def _build_studio_html(bp: ScreenBlueprint, initial_theme: str = "light", initial_device: str = "phone", watch: bool = False, standalone_frame: bool = False) -> str:
-    bp_json = json.dumps(bp.to_dict())
-    screen_title = html.escape(bp.screen_name)
+def _validate_output_path(
+    screen_path: Path, out_path: Path, allowed_suffixes: set[str]
+) -> tuple[Path, Path]:
+    """Resolve paths and reject output aliases that could destroy source code."""
+    source = Path(screen_path).resolve(strict=True)
+    output = Path(out_path).resolve()
+    if source == output:
+        raise ValueError(f"Output path must not overwrite the Compose source file: {source}")
+    if output.suffix.lower() not in allowed_suffixes:
+        raise ValueError(f"Output must use one of: {', '.join(sorted(allowed_suffixes))}")
+    return source, output
+
+
+def _build_studio_html(
+    bp: ScreenBlueprint,
+    initial_theme: str = "light",
+    initial_device: str = "phone",
+    watch: bool = False,
+    standalone_frame: bool = False,
+    profile: Optional[Dict[str, Any]] = None,
+) -> str:
+    # Escaping '<' keeps source-derived text from terminating the inline script.
+    bp_json = (
+        json.dumps(bp.to_dict(), ensure_ascii=True)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+    screen_title = (
+        bp.screen_name.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&#x27;")
+    )
     device_cls = f"device {initial_theme.lower()}" + (" tablet" if initial_device.lower() == "tablet" else "")
     reload_script = (
         """
@@ -112,6 +248,9 @@ def _build_studio_html(bp: ScreenBlueprint, initial_theme: str = "light", initia
     )
     inspector_display = "none" if standalone_frame else "flex"
     body_bg = "transparent" if standalone_frame else "#0b1117"
+    profile = profile or get_screen_studio_profile(device=initial_device)
+    device_width_dp = int(profile["width_dp"])
+    device_height_dp = int(profile["height_dp"])
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -124,7 +263,7 @@ def _build_studio_html(bp: ScreenBlueprint, initial_theme: str = "light", initia
   * {{ box-sizing: border-box; font-family: 'Inter', system-ui, -apple-system, sans-serif; }}
   body {{ margin: 0; background: {body_bg}; color: #e2e8f0; display: flex; min-height: 100vh; }}
   .stage {{ flex: 1; display: flex; align-items: center; justify-content: center; padding: {0 if standalone_frame else 24}px; }}
-  .device {{ width: 390px; height: 844px; border-radius: 34px; border: 6px solid #1e293b; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(0,0,0,0.45); }}
+  .device {{ width: {device_width_dp}px; height: {device_height_dp}px; border-radius: 34px; border: 6px solid #1e293b; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(0,0,0,0.45); }}
   .device.tablet {{ width: 960px; height: 600px; border-radius: 22px; flex-direction: row; }}
   .device.light {{ background: {bp.theme_tokens['bg_light']}; color: #0f172a; }}
   .device.dark {{ background: {bp.theme_tokens['bg_dark']}; color: #f8fafc; }}
@@ -201,7 +340,7 @@ function render() {{
   const snapSel = document.getElementById('snapSelect');
   if (BP.real_snapshots && BP.real_snapshots.length > 0) {{
     snapBtn.style.display = 'block';
-    snapBtn.textContent = showRealSnapshot ? 'Interactive Wireframe' : 'Real PNG Snapshot (' + BP.real_snapshots.length + ')';
+    snapBtn.textContent = showRealSnapshot ? 'Synthetic Wireframe' : 'Discovered PNG (unverified, ' + BP.real_snapshots.length + ')';
     snapSel.style.display = showRealSnapshot ? 'block' : 'none';
     snapSel.innerHTML = '';
     BP.real_snapshots.forEach((s, idx) => {{
@@ -232,7 +371,13 @@ function render() {{
     const s = BP.real_snapshots[activeSnapIdx] || BP.real_snapshots[0];
     const wrap = document.createElement('div');
     wrap.className = 'card';
-    wrap.innerHTML = '<div style="font-size:12px;font-weight:700;margin-bottom:8px">' + s.name + ' (Real Compose PNG)</div><img src="' + s.data_uri + '" style="width:100%;border-radius:12px;display:block"/>';
+    const caption = document.createElement('div');
+    caption.style.cssText = 'font-size:12px;font-weight:700;margin-bottom:8px';
+    caption.textContent = s.name + ' (discovered PNG; not verified by this render)';
+    const image = document.createElement('img');
+    image.src = s.data_uri;
+    image.style.cssText = 'width:100%;border-radius:12px;display:block';
+    wrap.append(caption, image);
     body.appendChild(wrap);
     return;
   }}
@@ -241,7 +386,13 @@ function render() {{
     if (n.kind === 'topbar') {{
       const tb = document.createElement('div');
       tb.className = 'topbar';
-      tb.innerHTML = '<div class="brand"><div class="brand-badge">+</div><div><div style="font-weight:800;font-size:16px">' + (n.labels[0] || BP.screen_name) + '</div><div style="font-size:11px;opacity:0.7">' + (n.labels[1] || 'Compose Screen') + '</div></div></div><span class="pill">Offline Ready</span>';
+      const brand = document.createElement('div'); brand.className = 'brand';
+      const badge = document.createElement('div'); badge.className = 'brand-badge'; badge.textContent = '+';
+      const text = document.createElement('div');
+      const title = document.createElement('div'); title.style.cssText = 'font-weight:800;font-size:16px'; title.textContent = n.labels[0] || BP.screen_name;
+      const subtitle = document.createElement('div'); subtitle.style.cssText = 'font-size:11px;opacity:0.7'; subtitle.textContent = n.labels[1] || 'Compose Screen';
+      text.append(title, subtitle); brand.append(badge, text); tb.append(brand);
+      const pill = document.createElement('span'); pill.className = 'pill'; pill.textContent = 'Synthetic wireframe'; tb.append(pill);
       body.appendChild(tb);
     }} else if (n.kind === 'search') {{
       const inp = document.createElement('input');
@@ -257,7 +408,9 @@ function render() {{
       (items.length ? items : [n.name]).forEach((lbl, i) => {{
         const c = document.createElement('div');
         c.className = 'card';
-        c.innerHTML = '<div class="tile-icon" style="background:' + tileColors[i % tileColors.length] + '">' + (i + 1) + '</div><div style="font-weight:700;font-size:13px">' + lbl + '</div>';
+        const icon = document.createElement('div'); icon.className = 'tile-icon'; icon.style.background = tileColors[i % tileColors.length]; icon.textContent = String(i + 1);
+        const label = document.createElement('div'); label.style.cssText = 'font-weight:700;font-size:13px'; label.textContent = lbl;
+        c.append(icon, label);
         c.onclick = () => logClick('Action: ' + lbl);
         g.appendChild(c);
       }});
@@ -267,7 +420,9 @@ function render() {{
       c.className = 'card' + (n.kind === 'hero_cta' ? ' hero' : '');
       const titleText = n.labels[0] || n.name;
       const subText = n.labels.slice(1, 3).join(' • ') || n.source_file;
-      c.innerHTML = '<div style="font-weight:800;font-size:14px">' + titleText + '</div><div style="font-size:12px;opacity:0.75;margin-top:4px">' + subText + '</div>';
+      const title = document.createElement('div'); title.style.cssText = 'font-weight:800;font-size:14px'; title.textContent = titleText;
+      const subtitle = document.createElement('div'); subtitle.style.cssText = 'font-size:12px;opacity:0.75;margin-top:4px'; subtitle.textContent = subText;
+      c.append(title, subtitle);
       c.onclick = () => logClick('Clicked ' + n.name + ' (' + n.source_file + ')');
       body.appendChild(c);
     }}
@@ -286,7 +441,11 @@ function render() {{
 function openSheet(name) {{
   const d = document.getElementById('sheetDrawer');
   d.className = 'sheet open';
-  d.innerHTML = '<strong>' + name + '</strong><p style="font-size:12px;margin:6px 0">Interactive modal preview</p><button class="btn" onclick="closeSheet()">Close</button>';
+  d.replaceChildren();
+  const title = document.createElement('strong'); title.textContent = name;
+  const description = document.createElement('p'); description.style.cssText = 'font-size:12px;margin:6px 0'; description.textContent = 'Synthetic modal preview';
+  const close = document.createElement('button'); close.className = 'btn'; close.textContent = 'Close'; close.onclick = closeSheet;
+  d.append(title, description, close);
   logClick('Opened sheet: ' + name);
 }}
 function closeSheet() {{ document.getElementById('sheetDrawer').className = 'sheet'; }}
@@ -306,7 +465,7 @@ render();
 </html>"""
 
 
-def _render_via_playwright(html_content: str, out_path: Path, is_tablet: bool) -> bool:
+def _render_via_playwright(html_content: str, out_path: Path, profile: Dict[str, Any]) -> bool:
     """Use Playwright + Chromium/Chrome to capture crisp high-DPI pixel screenshot of #device."""
     try:
         from playwright.sync_api import sync_playwright
@@ -319,8 +478,10 @@ def _render_via_playwright(html_content: str, out_path: Path, is_tablet: bool) -
         with sync_playwright() as p:
             exe = shutil.which("google-chrome") or shutil.which("chromium")
             browser = p.chromium.launch(executable_path=exe, headless=True) if exe else p.chromium.launch(headless=True)
-            vw, vh = (1080, 720) if is_tablet else (480, 920)
-            page = browser.new_page(viewport={"width": vw, "height": vh}, device_scale_factor=2)
+            density = float(profile["density_dpi"]) / 160.0
+            vw = max(480, int(profile["width_dp"]))
+            vh = max(920, int(profile["height_dp"]))
+            page = browser.new_page(viewport={"width": vw, "height": vh}, device_scale_factor=density)
             page.goto(f"file://{tmp_html}")
             page.wait_for_selector("#device")
             loc = page.locator("#device")
@@ -354,54 +515,165 @@ def render_screen_bundle(
     engine: str = "auto",
     no_daemon: bool = False,
     write_audit: bool = True,
+    profile: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Render Screen.kt and return structured image + audit bundle for CLI/AI agents."""
-    bp = extract_screen_blueprint(screen_path)
-    out = Path(out_path).resolve()
+    """Render a verified host-side Compose snapshot or an explicitly synthetic preview.
+
+    ``auto`` and native engine names never fall back to a wireframe. Use
+    ``engine='ast'`` to request the source-derived synthetic preview.
+    """
+    source, out = _validate_output_path(screen_path, out_path, {".png", ".jpg", ".jpeg"})
+    if exact:
+        raise RuntimeError(
+            "The installed Android CLI does not provide the `preview render` command. "
+            "Use a configured host-side Compose snapshot engine; `--exact` is unavailable."
+        )
+    bp = extract_screen_blueprint(source)
+    profile_data = get_screen_studio_profile(profile, device)
+    capture_metadata: Dict[str, Any] = {}
     out.parent.mkdir(parents=True, exist_ok=True)
     project_root = Path(bp.project_root)
+    detection = detect_screenshot_engines(project_root)
+    toolchain = detection.get("toolchain", {"status": "unknown", "components": {}})
 
     eng = engine.lower()
     if eng == "auto":
-        info = detect_screenshot_engines(project_root)
-        if info["recommended"] in {"roborazzi", "paparazzi"}:
-            eng = info["recommended"]
+        if detection["recommended"] in {"roborazzi", "paparazzi"}:
+            eng = detection["recommended"]
+        else:
+            raise RuntimeError(
+                "No host-side Compose snapshot engine is configured. Run `uniforge screen-setup` "
+                "and bind a snapshot test to this screen, or explicitly use `--engine ast` for a synthetic wireframe."
+            )
 
-    used_engine = "ast"
     if eng in {"roborazzi", "paparazzi"}:
-        ok, msg, snaps = _run_gradle_screenshot_task(
-            project_root, engine=eng, mode="record", screen_name=bp.screen_name, no_daemon=no_daemon
-        )
-        if ok and snaps:
-            _export_snapshot_to_out(snaps[0], out)
-            used_engine = eng
-        else:
-            console.print(f"[yellow]⚠ {eng.title()} capture unavailable ({msg[:120]}); falling back to Studio render.[/yellow]")
+        if eng == "paparazzi":
+            raise RuntimeError(
+                "Paparazzi is supported for snapshot regression verification, but Screen Studio native capture "
+                "currently requires Roborazzi's explicit fresh-output contract."
+            )
+        capture_tests = _find_capture_snapshot_tests(project_root, bp.screen_name)
+        if not capture_tests:
+            raise RuntimeError(
+                f"No capture-enabled Compose snapshot test is mapped to {bp.screen_name}. Add a test that "
+                "composes this screen and writes the PNG path from UNIFORGE_SCREEN_STUDIO_OUTPUT."
+            )
 
-    if used_engine == "ast":
-        if exact and _try_exact_compose_preview(bp, out):
-            used_engine = "android-preview"
+        capture_result = _run_gradle_screenshot_task(
+            project_root,
+            engine=eng,
+            mode="capture",
+            screen_name=bp.screen_name,
+            no_daemon=no_daemon,
+            profile=profile_data,
+            theme=theme,
+        )
+        if len(capture_result) == 4:
+            ok, msg, snaps, capture_metadata = capture_result
         else:
-            html_doc = _build_studio_html(bp, initial_theme=theme, initial_device=device, watch=False, standalone_frame=True)
-            if _render_via_playwright(html_doc, out, is_tablet=(device.lower() == "tablet")):
-                used_engine = "playwright"
-            else:
-                is_dark = theme.lower() == "dark"
-                is_tablet = device.lower() == "tablet"
-                width, height = (1280, 800) if is_tablet else (540, 1140)
-                bg = (7, 11, 14) if is_dark else (248, 250, 252)
-                surface = (15, 23, 30) if is_dark else (255, 255, 255)
-                img = Image.new("RGB", (width, height), bg)
-                draw = ImageDraw.Draw(img)
-                draw.rounded_rectangle([20, 20, width - 20, 90], radius=16, fill=surface)
-                draw.text((36, 44), bp.screen_name, fill=(0, 137, 123), font=ImageFont.load_default())
-                fmt = "JPEG" if out.suffix.lower() in {".jpg", ".jpeg"} else "PNG"
-                img.save(out, format=fmt)
-                used_engine = "pillow"
+            ok, msg, snaps = capture_result
+            capture_metadata = {}
+        candidates = [Path(p).resolve() for p in snaps if Path(p).exists()]
+        if not candidates:
+            state = "passed" if ok else "failed"
+            raise RuntimeError(
+                f"{eng.title()} native capture {state}, but it produced no fresh screenshot for "
+                f"{bp.screen_name}. {msg[-1200:]}"
+            )
+        if len(candidates) != 1:
+            raise RuntimeError(
+                f"Snapshot test for {bp.screen_name} produced {len(candidates)} candidate images; "
+                "cannot safely choose one. Rename/map the test output to the screen."
+            )
+        _export_snapshot_to_out(candidates[0], out)
+        used_engine = eng
+        baseline_match = None
+        render_kind = "native-compose"
+        render_message = "Fresh host-side Compose screenshot captured from the requested screen."
+        profile_application = "adapter-declared" if capture_metadata.get("adapter_claims_profile_applied") is True else (
+            "adapter-declared-not-applied" if capture_metadata.get("adapter_claims_profile_applied") is False else "unknown"
+        )
+        theme_application = "adapter-declared" if capture_metadata.get("adapter_claims_theme_applied") is True else (
+            "adapter-declared-not-applied" if capture_metadata.get("adapter_claims_theme_applied") is False else "unknown"
+        )
+    elif eng in {"ast", "wireframe", "synthetic"}:
+        html_doc = _build_studio_html(
+            bp,
+            initial_theme=theme,
+            initial_device=device,
+            watch=False,
+            standalone_frame=True,
+            profile=profile_data,
+        )
+        if _render_via_playwright(html_doc, out, profile=profile_data):
+            used_engine = "synthetic-playwright"
+        else:
+            is_dark = theme.lower() == "dark"
+            density = float(profile_data["density_dpi"]) / 160.0
+            width = int(profile_data["width_dp"] * density)
+            height = int(profile_data["height_dp"] * density)
+            bg = (7, 11, 14) if is_dark else (248, 250, 252)
+            surface = (15, 23, 30) if is_dark else (255, 255, 255)
+            img = Image.new("RGB", (width, height), bg)
+            draw = ImageDraw.Draw(img)
+            draw.rounded_rectangle([20, 20, width - 20, 90], radius=16, fill=surface)
+            draw.text((36, 44), bp.screen_name, fill=(0, 137, 123), font=ImageFont.load_default())
+            fmt = "JPEG" if out.suffix.lower() in {".jpg", ".jpeg"} else "PNG"
+            img.save(out, format=fmt)
+            used_engine = "synthetic-pillow"
+        baseline_match = None
+        render_kind = "synthetic-wireframe"
+        render_message = "Synthetic source-derived wireframe; not a Compose runtime render."
+        profile_application = "synthetic-viewport-applied"
+        theme_application = "synthetic-theme-applied"
+    elif eng in {"android-preview", "preview"}:
+        raise RuntimeError(
+            "The installed Android CLI does not provide the `preview render` command. "
+            "Use a configured host-side Compose snapshot engine; `--exact` cannot render this screen."
+        )
+    else:
+        raise ValueError(f"Unsupported Screen Studio engine: {engine}")
 
     audit = build_screen_audit(bp, out)
+    try:
+        from PIL import ImageStat
+
+        with Image.open(out) as rendered_img:
+            gray = rendered_img.convert("L")
+            stat = ImageStat.Stat(gray)
+            stddev = round(float(stat.stddev[0]), 2)
+            extrema = gray.getextrema()
+            dyn_range = int(extrema[1] - extrema[0])
+            non_blank = stddev > 2.0 and dyn_range > 10
+            q_score = round(min(100.0, (dyn_range / 255.0) * 60.0 + min(stddev, 64.0) / 64.0 * 40.0), 1)
+            audit["visual_quality"] = {
+                "width_px": rendered_img.width,
+                "height_px": rendered_img.height,
+                "non_blank": non_blank,
+                "luma_stddev": stddev,
+                "dynamic_range": dyn_range,
+                "visual_score": q_score,
+            }
+    except Exception:
+        audit["visual_quality"] = {"non_blank": None, "visual_score": None}
     audit["engine"] = used_engine
+    audit["render_kind"] = render_kind
+    audit["render_message"] = render_message
+    audit["theme"] = theme
+    audit["baseline_match"] = baseline_match
     audit["output_path"] = str(out)
+    audit["profile"] = {
+        "requested": profile_data,
+        "theme_requested": theme,
+        "application_status": profile_application,
+        "theme_status": theme_application,
+        "insets_status": (
+            "synthetic render does not model Android window insets"
+            if render_kind == "synthetic-wireframe"
+            else ("adapter-declared" if capture_metadata.get("insets_verified") is True else "requested-only; adapter inset handling unverified")
+        ),
+    }
+    audit["toolchain"] = toolchain
     if write_audit:
         audit_path = out.with_suffix(".audit.json")
         audit_path.write_text(json.dumps(audit, indent=2), encoding="utf-8")
@@ -416,8 +688,9 @@ def render_screen_image(
     device: str = "phone",
     exact: bool = False,
     engine: str = "auto",
+    profile: Optional[str] = None,
 ) -> Path:
-    """Render Screen.kt using Roborazzi/Paparazzi, @Preview (--exact), Playwright Chromium, or Pillow."""
+    """Render a host-side snapshot or explicitly synthetic wireframe."""
     res = render_screen_bundle(
         screen_path=screen_path,
         out_path=out_path,
@@ -426,46 +699,59 @@ def render_screen_image(
         exact=exact,
         engine=engine,
         write_audit=False,
+        profile=profile,
     )
     return Path(res["output_path"])
 
 
 def render_interactive_preview(screen_path: Path, out_html: Path, watch: bool = False) -> Path:
-    """Generate a self-contained HTML5 interactive Phone/Tablet simulator with Inspector controls."""
-    bp = extract_screen_blueprint(screen_path)
+    """Generate an explicitly synthetic HTML wireframe; this does not run Compose."""
+    source, out = _validate_output_path(screen_path, out_html, {".html"})
+    bp = extract_screen_blueprint(source)
     doc = _build_studio_html(bp, initial_theme="light", initial_device="phone", watch=watch, standalone_frame=False)
-    out = Path(out_html).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(doc, encoding="utf-8")
     return out
 
 
 def serve_interactive_preview(screen_path: Path, out_html: Path, port: int = 8765) -> None:
-    """Serve the interactive HTML5 preview with hot-reload on .kt changes."""
+    """Serve only the generated synthetic HTML and rebuild it only after source changes."""
     sp = Path(screen_path).resolve()
-    render_interactive_preview(sp, out_html, watch=True)
+    out = Path(_validate_output_path(sp, out_html, {".html"})[1])
+    render_interactive_preview(sp, out, watch=True)
+    last_mtime = sp.stat().st_mtime_ns
 
     class Handler(http.server.SimpleHTTPRequestHandler):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, directory=str(out_html.parent), **kwargs)
-
         def do_GET(self):
+            nonlocal last_mtime
             if self.path == "/__mtime":
-                mtime = os.path.getmtime(sp) if sp.exists() else 0.0
-                render_interactive_preview(sp, out_html, watch=True)
+                mtime = sp.stat().st_mtime_ns if sp.exists() else 0
+                if mtime != last_mtime and sp.exists():
+                    render_interactive_preview(sp, out, watch=True)
+                    last_mtime = mtime
                 payload = json.dumps({"mtime": mtime}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(payload)
                 return
-            if self.path == "/":
-                self.path = "/" + out_html.name
-            return super().do_GET()
+            if self.path not in {"/", f"/{out.name}"}:
+                self.send_error(404)
+                return
+            try:
+                data = out.read_bytes()
+            except OSError:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
 
         def log_message(self, format, *args):
             return
 
     with socketserver.TCPServer(("127.0.0.1", port), Handler) as httpd:
-        console.print(f"[bold green]UniForge Screen Studio Live:[/bold green] http://127.0.0.1:{port}/")
+        console.print(f"[bold green]Synthetic Screen Studio Wireframe:[/bold green] http://127.0.0.1:{port}/")
         httpd.serve_forever()

@@ -251,7 +251,7 @@ def _scan_runtime_pillars(abs_root: Path, *, timeout_seconds: float = 5.0) -> Di
     eng_ref: List[Any] = []
 
     def _mem_scan() -> Tuple[int, int]:
-        from uniforge.memory_routing import open_project_memory_engine
+        from uniforge.memory_routing import open_project_memory_engine, sanitize_project_id
 
         if cancel_flag.is_set():
             return 0, 0
@@ -266,7 +266,7 @@ def _scan_runtime_pillars(abs_root: Path, *, timeout_seconds: float = 5.0) -> Di
             ]
             sync_res = eng.sync_project_knowledge(
                 abs_root,
-                project_scope=abs_root.name,
+                project_scope=sanitize_project_id(abs_root.name),
                 target_files=key_docs or None,
             )
             doc = eng.doctor()

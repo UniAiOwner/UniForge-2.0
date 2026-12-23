@@ -205,15 +205,16 @@ TOOLS_MANIFEST = [
     },
     {
         "name": "unigov_screen_render",
-        "description": "Render a Jetpack Compose *Screen.kt file into a PNG/JPEG via Roborazzi, Paparazzi, or Studio fallback with layout audit JSON.",
+        "description": "Capture a screen-bound Compose UI on the host with Roborazzi, or explicitly request a synthetic wireframe; includes profile and toolchain metadata.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "screen_file": {"type": "string", "description": "Path to *Screen.kt file"},
                 "out_path": {"type": "string", "description": "Output .png or .jpg path"},
-                "engine": {"type": "string", "description": "auto, roborazzi, paparazzi, or ast (default auto)"},
+                "engine": {"type": "string", "description": "auto, roborazzi (native host capture), paparazzi (verification only), or ast (synthetic wireframe); default auto"},
                 "theme": {"type": "string", "description": "light or dark (default light)"},
                 "device": {"type": "string", "description": "phone or tablet (default phone)"},
+                "profile": {"type": "string", "description": "compact (360x800dp), standard (393x873dp), large (432x960dp), landscape (800x360dp), tablet, or breakpoint-599/600/839/840 reference viewport"},
             },
             "required": ["screen_file", "out_path"]
         },

@@ -229,6 +229,20 @@ def reconcile_single_task(
     4. missing_items: list of things missing if status is PARTIAL or MISSING.
     """
 
+    if provider is None and model is None:
+        return TaskReconciliationResult(
+            task_id=task_id,
+            status="PARTIAL",
+            matched_files=[c.as_posix() for c in candidates],
+            evidence=(
+                "Deterministic, LLM-free scan: candidate files found, but semantic task completion "
+                "was not evaluated. Candidate files: "
+                f"({', '.join(c.name for c in candidates[:5])}). "
+                "Review these files with the host agent, or explicitly pass --provider/--model for an LLM audit."
+            ),
+            missing_items=["Semantic completion has not been verified."],
+        )
+
     res = generate_structured(
         conn,
         "reconcile",
@@ -337,7 +351,7 @@ def reconcile_project(
 
     tasks = conn.execute("SELECT * FROM tasks WHERE level = 'TASK' ORDER BY rowid ASC").fetchall()
     if not tasks:
-        console.print("[yellow]No leaf TASK items found in .antigravity/state.db.[/yellow]")
+        console.print("[yellow]No leaf TASK items found in the workspace governance database.[/yellow]")
         return ReconciliationSummary(total_tasks=0, completed_tasks=0, partial_tasks=0, missing_tasks=0, results=[])
 
     console.print(f"[cyan]Auditing codebase reality across {len(tasks)} task(s)...[/cyan]")
@@ -386,7 +400,7 @@ def reconcile_project(
     console.print(summary_panel)
 
     if not auto_apply:
-        if not typer.confirm("Apply these reconciled reality statuses to .antigravity/state.db?", default=True):
+        if not typer.confirm("Apply these reconciled reality statuses to the workspace governance database?", default=True):
             console.print("[yellow]Reconciliation changes skipped by user.[/yellow]")
             return ReconciliationSummary(
                 total_tasks=len(tasks),
@@ -431,7 +445,7 @@ def reconcile_project(
 
         apply_topological_phase_locks(conn)
 
-    console.print("[bold green]Success:[/bold green] .antigravity/state.db synchronized with codebase reality.")
+    console.print("[bold green]Success:[/bold green] Workspace governance state synchronized with codebase reality.")
     return ReconciliationSummary(
         total_tasks=len(tasks),
         completed_tasks=completed_cnt,

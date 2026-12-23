@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from unimemory.project_intelligence.registry import ProjectRegistry
-from uniforge.memory_routing import open_project_memory_engine
+from uniforge.memory_routing import open_project_memory_engine, sanitize_project_id
 
 
 def test_project_memory_helper_opens_registry_bound_database(tmp_path: Path) -> None:
@@ -48,3 +48,20 @@ def test_project_memory_helper_does_not_silently_register_missing_project(tmp_pa
             "missing-project",
             project_registry=registry,
         )
+
+
+def test_project_memory_helper_sanitizes_spaces_in_folder_name(tmp_path: Path) -> None:
+    project_root = tmp_path / "UniCalculator V2"
+    project_root.mkdir()
+
+    assert sanitize_project_id("UniCalculator V2") == "UniCalculator-V2"
+    assert sanitize_project_id("  ___My App!!  ") == "My-App"
+
+    engine = open_project_memory_engine(project_root, register_if_missing=True)
+    try:
+        assert engine.db_path == (
+            project_root / ".uniforge" / "projects" / "UniCalculator-V2" / "intelligence.db"
+        )
+        assert engine.semantic.project_scope == "UniCalculator-V2"
+    finally:
+        engine.close()

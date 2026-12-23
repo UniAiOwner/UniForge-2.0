@@ -2613,3 +2613,27 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-23 — Screen Studio End-to-End Qualification, Multi-Module Gradle Fix & UniMemory/UniGov Hardening
+
+### 🚀 Major Achievements:
+- **Screen Studio Real Host-Side Capture & Multi-Module Fix (`packages/unigov/src/unigov/screen_snapshot_engines.py`, `screen_renderer.py`, `cli_commands/screen_and_ops.py`):**
+  - Added `_resolve_module_tasks()` to scope Gradle snapshot tasks to the owning Android sub-module (e.g. `:feature:calculator:testDebugUnitTest`), eliminating multi-module `--tests filter` failures.
+  - Added `UNIFORGE_SCREEN_STUDIO_APPLIES_INSETS` / `insets_verified` tracking and automatic PIL `visual_quality` telemetry (`non_blank`, `luma_stddev`, `dynamic_range`, `visual_score`).
+  - Updated `packages/unigov/tests/test_screen_renderer.py` to align with the explicit `engine="ast"` wireframe contract and composable-invocation binding.
+  - Qualified end-to-end host-side Roborazzi + Robolectric capture (no phone/emulator) on `UniCalculator V2` (`StandardCalculatorScreen.kt`) across `standard` (`1031×2144 px`), `compact` (`945×1953 px`), and `tablet` (`1440×804 px` 2-pane landscape) with `insets adapter-declared`.
+- **UniMemory Space-Safe Project ID Sanitization (`src/uniforge/memory_routing.py`, `activator.py`, `evidence_rag.py`):**
+  - Added `sanitize_project_id()` so space-containing project folders (e.g. `UniCalculator V2` -> `UniCalculator-V2`) register and index cleanly in UniMemory.
+- **Deterministic Host-Agent-Native `unigov reconcile` (`packages/unigov/src/unigov/reconciler.py`, `llm.py`):**
+  - Removed hidden external Gemini API calls when `--provider`/`--model` are not explicitly passed, defaulting to deterministic local candidate matching for Antigravity/Codex verification; removed deprecated `gemini-2.5-pro` fallback.
+- **System Install Fix:** Reinstalled `packages/ui_designer` editable into `~/.local/venv314` from `UniForge/packages/ui_designer`.
+
+### 🧪 Verification:
+- `pytest packages/unigov/tests/test_unigov.py packages/unigov/tests/test_screen_renderer.py tests/test_memory_routing.py tests/test_uf_rag_01.py -q`: `55 passed` (44 + 11).
+- `unigov screen-render ... StandardCalculatorScreen.kt --profile standard --engine roborazzi`: Exit `0`, `insets adapter-declared`, `Visual Quality: 1031×2144 px · non_blank=True · luma_stddev=30.72 · score=70.3/100`.
+
+### 📌 Current State:
+- `UniForge` (`v2/master`) is 100% green, doctor-verified, and pushed to `UniAiOwner/UniForge-2.0.git`.
+
+---
+*Signed by: Shoeb Ahmad*

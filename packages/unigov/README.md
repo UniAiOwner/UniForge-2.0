@@ -33,13 +33,14 @@ flowchart TD
 4. **Verification & `UniGovVerificationAdapter` Integration** ([`src/unigov/executor_sandbox.py`](src/unigov/executor_sandbox.py), [`src/unigov/verification_policy.py`](src/unigov/verification_policy.py)):
    - `_run_verify_with_univerify` delegates Gate 2 workspace verification to `univerify.integrations.unigov_adapter.UniGovVerificationAdapter.verify_task_workspace`, validates the response contract via `validate_univerify_response`, and maps `decision_status` through `map_decision_to_governance_action` (`ALLOW` / `ESCALATE` / `REJECT`).
    - Also supports `unigov verify <task_id> --use-univerify/--no-use-univerify` and `--auto-fix` self-healing loops.
-5. **Cryptographic Human Approval & Cedar Policy** ([`src/unigov/auth_provider.py`](src/unigov/auth_provider.py), [`src/unigov/credential_issuer.py`](src/unigov/credential_issuer.py), [`src/unigov/credential_verifier.py`](src/unigov/credential_verifier.py), [`src/unigov/cedar_policy.py`](src/unigov/cedar_policy.py)):
+5. **Host-Agent Reconciliation** (`src/unigov/reconciler.py`): `unigov reconcile` performs deterministic candidate discovery and Tier-1 checks by default; it makes no implicit LLM request. Candidate-only results remain `PARTIAL` and explicitly say semantic completion is unverified. Pass `--provider` or `--model` to opt into a structured LLM audit.
+6. **Cryptographic Human Approval & Cedar Policy** ([`src/unigov/auth_provider.py`](src/unigov/auth_provider.py), [`src/unigov/credential_issuer.py`](src/unigov/credential_issuer.py), [`src/unigov/credential_verifier.py`](src/unigov/credential_verifier.py), [`src/unigov/cedar_policy.py`](src/unigov/cedar_policy.py)):
    - Ed25519 challenge-response human approval credentials (`HumanApprovalCredential`) with nonce consumption and operation binding verification.
    - `evaluate_tool_authorization` evaluates `PolicyRule` allow/forbid rules with optional Cedar engine probing (`probe_cedar_engine`).
-6. **Git Checkpoints, Worktrees, AST Graph & TIA** ([`src/unigov/checkpoints.py`](src/unigov/checkpoints.py), [`src/unigov/worktree.py`](src/unigov/worktree.py), [`src/unigov/ast_graph.py`](src/unigov/ast_graph.py), [`src/unigov/tia.py`](src/unigov/tia.py)):
+7. **Git Checkpoints, Worktrees, AST Graph & TIA** ([`src/unigov/checkpoints.py`](src/unigov/checkpoints.py), [`src/unigov/worktree.py`](src/unigov/worktree.py), [`src/unigov/ast_graph.py`](src/unigov/ast_graph.py), [`src/unigov/tia.py`](src/unigov/tia.py)):
    - Task-scoped Git checkpoints (`create_task_checkpoint`, `rollback_task_checkpoint`) and ephemeral Git worktree sandboxes (`create_task_worktree`, `merge_task_worktree`).
    - Cross-language AST graph (`build_project_ast_graph`, `calculate_blast_radius`, `generate_repomap`) and Test Impact Analysis (`find_impacted_tests`).
-7. **Native MCP Server & Unified Invocation** ([`src/unigov/mcp.py`](src/unigov/mcp.py), [`src/unigov/unified_invocation.py`](src/unigov/unified_invocation.py), [`src/unigov/organ_orchestrator.py`](src/unigov/organ_orchestrator.py)):
+8. **Native MCP Server & Unified Invocation** ([`src/unigov/mcp.py`](src/unigov/mcp.py), [`src/unigov/unified_invocation.py`](src/unigov/unified_invocation.py), [`src/unigov/organ_orchestrator.py`](src/unigov/organ_orchestrator.py)):
    - Stdio JSON-RPC 2.0 MCP server (`unigov mcp-serve`) exposing `unigov_*` and `uniskill_*` tools, plus U3 lifecycle session/claim/evidence handlers (`mcp_lifecycle_handlers.py`).
 
 ## Installation & CLI

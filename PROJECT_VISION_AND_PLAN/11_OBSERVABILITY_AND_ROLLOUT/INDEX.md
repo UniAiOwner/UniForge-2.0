@@ -1,12 +1,23 @@
 # 11_OBSERVABILITY_AND_ROLLOUT — Observability, Telemetry & Staged Rollout
-**Project:** UniForge-2.0-offline  
+**Project:** UniForge  
 **Architectural Layer:** `LAYER_4_SECURITY`  
 **Dimension Overview:** Structured breadcrumb crash logging (zero PII leaks), local diagnostic log bundles, and staged feature rollout flags.
 
 ---
 
 ### Live Tasks in this Dimension
-- [ ] **M2-ARCH-01** (`BLOCKED`): Define Incubation ADR
+- [x] **M0-BASE-TEST** (`COMPLETED`): Unit & Integration Test Verification Suites
+- [x] **UM2-07** (`COMPLETED`): 07. Beacon path policy engine
+- [x] **UM2-08** (`COMPLETED`): 08. Beacon fail-closed policy
+- [x] **UM2-09** (`COMPLETED`): 09. Phase 1 integration and adversarial tests
+- [x] **UM2-19** (`COMPLETED`): 19. Retrieval evaluation harness
+- [x] **UM2-27** (`COMPLETED`): 27. Crash and concurrency tests
+- [x] **UM2-28** (`COMPLETED`): 28. Performance benchmark suite
+- [x] **UM2-29** (`COMPLETED`): 29. Full monorepo CI
+- [x] **UM2-30** (`COMPLETED`): 30. Final forensic audit and certification
+- [x] **ISC-P0** (`COMPLETED`): P0. UniGov CI & Integration Remediation
+- [x] **ISC-P1** (`COMPLETED`): P1. UniExec Security Certification
+- [x] **ISC-P5** (`COMPLETED`): P5. Master System Certification & Release Hygiene
 
 ### Universal Error Telemetry & Share Contract (`INV-OBS-001`)
 - **Offline-First Local Auto-Save**: Capture uncaught crashes & non-fatal errors to local ring buffer (`<2ms` sync write).

@@ -334,9 +334,19 @@ class AndroidEngine:
         return _adb_devices_fn(tc.adb_path)
 
     def adb_qa(
-        self, apk_path: Path, package_name: str, screenshot_out: Optional[Path] = None
+        self,
+        apk_path: Path,
+        package_name: str,
+        screenshot_out: Optional[Path] = None,
+        serial: Optional[str] = None,
     ) -> AdbQaReport:
-        return _adb_qa_fn(self.detect_toolchain, apk_path, package_name, screenshot_out=screenshot_out)
+        return _adb_qa_fn(
+            self.detect_toolchain,
+            apk_path,
+            package_name,
+            screenshot_out=screenshot_out,
+            serial=serial,
+        )
 
     @staticmethod
     def audit_uiautomator_xml(xml_text: str, density_dpi: int = 420) -> tuple[int, List[str], List[str]]:

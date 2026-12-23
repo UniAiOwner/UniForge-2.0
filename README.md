@@ -66,6 +66,10 @@ uniforge activate
 # Run holistic 20-pillar diagnostics
 uniforge doctor
 
+# Use the same project workflow from Codex or Antigravity at the repository root
+uniforge activate .
+uniforge doctor --json
+
 # Scaffold + generate runnable starter code & passing pytest tests from a vision prompt
 uniforge auto-build "Build a CLI expense tracker" --target ./my_app
 
@@ -76,6 +80,8 @@ uniforge evolve suggest
 # Verify 100% hierarchical README coverage and zero broken links
 uniforge evolve docs --strict
 ```
+
+`unigov reconcile` runs deterministic, LLM-free candidate discovery by default. Pass `--provider` or `--model` to explicitly request a structured LLM audit; candidate-only results stay `PARTIAL` until semantic completion is verified.
 
 ---
 

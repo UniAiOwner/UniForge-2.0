@@ -68,8 +68,8 @@ def test_extract_blueprint_and_render_png_jpg_and_interactive_html(tmp_path: Pat
     jpg_out = tmp_path / "out" / "dash_tab.jpg"
     html_out = tmp_path / "out" / "dash.html"
 
-    render_screen_image(screen, png_out, theme="light", device="phone")
-    render_screen_image(screen, jpg_out, theme="dark", device="tablet")
+    render_screen_image(screen, png_out, theme="light", device="phone", engine="ast")
+    render_screen_image(screen, jpg_out, theme="dark", device="tablet", engine="ast")
     render_interactive_preview(screen, html_out)
 
     assert png_out.exists()
@@ -123,14 +123,14 @@ def test_diff_heatmap_bundle_audit_and_targeted_tests(tmp_path: Path) -> None:
     test_file = tmp_path / "app" / "src" / "test" / "java" / "com" / "sample" / "ScreenSnapshotTest.kt"
     test_file.parent.mkdir(parents=True, exist_ok=True)
     test_file.write_text(
-        "package com.sample\nclass ScreenSnapshotTest { fun captureDashboardScreen() {} }\n",
+        "package com.sample\nclass ScreenSnapshotTest {\n    fun captureDashboardScreen() { DashboardScreen() }\n}\n",
         encoding="utf-8",
     )
     matched = _find_matching_snapshot_tests(tmp_path, "DashboardScreen")
     assert matched == ["com.sample.ScreenSnapshotTest"]
 
     out_png = tmp_path / "out" / "dash_bundle.png"
-    bundle = render_screen_bundle(screen, out_png, write_audit=True)
+    bundle = render_screen_bundle(screen, out_png, engine="ast", write_audit=True)
     assert Path(bundle["output_path"]).exists()
     assert Path(bundle["audit_path"]).exists()
     assert bundle["screen_name"] == "DashboardScreen"
@@ -178,7 +178,10 @@ def test_mcp_screen_tools_and_dead_code_decorator_filter(tmp_path: Path) -> None
         "jsonrpc": "2.0",
         "id": 2,
         "method": "tools/call",
-        "params": {"name": "unigov_screen_render", "arguments": {"screen_file": str(screen), "out_path": str(out_png)}},
+        "params": {
+            "name": "unigov_screen_render",
+            "arguments": {"screen_file": str(screen), "out_path": str(out_png), "engine": "ast"},
+        },
     })
     assert out_png.exists()
     assert '"screen_name": "DashboardScreen"' in call_resp["result"]["content"][0]["text"]

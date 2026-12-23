@@ -67,11 +67,11 @@ def _call_gemini(
         console.print("[bold red]Error:[/bold red] GEMINI_API_KEY missing. Set it or export ANTIGRAVITY_PROVIDER=ollama.")
         raise typer.Exit(1)
 
-    default_model = "gemini-2.5-flash"
+    default_model = "gemini-3.8-flash"
     primary_model = model or os.environ.get("GEMINI_MODEL") or default_model
     client = genai.Client(api_key=api_key)
 
-    candidate_models = [primary_model, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-pro"]
+    candidate_models = [primary_model, "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
     seen_m = set()
     models_to_try = []
     for m in candidate_models:

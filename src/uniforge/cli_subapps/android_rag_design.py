@@ -111,13 +111,14 @@ def android_qa(
     package: str = typer.Option("com.uniledger.app", "--package", "-p", help="Android applicationId"),
     apk: Optional[Path] = typer.Option(None, "--apk", help="Path to APK (defaults to app/build/outputs/apk/debug/app-debug.apk)"),
     screenshot: Optional[Path] = typer.Option(None, "--screenshot", help="Save live screencap + run uiautomator bounds audit"),
+    serial: Optional[str] = typer.Option(None, "--serial", help="ADB device serial to install and launch on; required if multiple devices are online."),
     json_out: bool = typer.Option(False, "--json", help="Output JSON"),
 ) -> None:
     """Install APK on connected ADB device, launch app, and scan logcat for crashes/ANRs."""
     from uniforge.android_engine import AndroidEngine
 
     apk_path = apk or (repo.resolve() / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk")
-    report = AndroidEngine().adb_qa(apk_path, package_name=package, screenshot_out=screenshot)
+    report = AndroidEngine().adb_qa(apk_path, package_name=package, screenshot_out=screenshot, serial=serial)
     if json_out:
         typer.echo(report.model_dump_json(indent=2))
         if not report.passed:
@@ -133,12 +134,13 @@ def android_qa(
 @android_app.command("screencap")
 def android_screencap(
     out_png: Path = typer.Option(Path("screen_audit.png"), "--out", "-o", help="Output PNG path"),
+    serial: Optional[str] = typer.Option(None, "--serial", help="ADB device serial; required if multiple devices are online."),
     json_out: bool = typer.Option(False, "--json", help="Output JSON"),
 ) -> None:
     """Capture live ADB screencap + uiautomator XML bounds audit."""
     from uniforge.android_engine import AndroidEngine
 
-    report = AndroidEngine().screencap_and_uiautomator_audit(out_png)
+    report = AndroidEngine().screencap_and_uiautomator_audit(out_png, serial=serial)
     if json_out:
         typer.echo(report.model_dump_json(indent=2))
     else:

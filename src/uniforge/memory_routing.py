@@ -2,8 +2,21 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 
 from unimemory.project_intelligence.registry import ProjectRegistry
+
+_NON_PROJECT_ID_CHARS_RE = re.compile(r"[^a-zA-Z0-9._-]+")
+
+
+def sanitize_project_id(raw_name: str) -> str:
+    """Normalize a folder or project name into a valid UniMemory project_id."""
+    cleaned = _NON_PROJECT_ID_CHARS_RE.sub("-", raw_name.strip()).strip("._-")
+    if not cleaned:
+        return "project"
+    if not cleaned[0].isalnum():
+        cleaned = f"p-{cleaned}"
+    return cleaned[:64]
 
 
 def open_project_memory_engine(
@@ -22,7 +35,7 @@ def open_project_memory_engine(
     root = Path(project_root).expanduser().resolve()
     if not root.is_dir():
         raise FileNotFoundError(f"Project root does not exist: {root}")
-    project_id = (project_scope or root.name).strip()
+    project_id = project_scope.strip() if project_scope is not None else sanitize_project_id(root.name)
     if not project_id:
         raise ValueError("project_scope must be a non-empty project ID")
     registry = project_registry or ProjectRegistry(

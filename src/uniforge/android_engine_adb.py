@@ -68,52 +68,107 @@ def screencap_and_uiautomator_audit(
     tc = detect_toolchain()
     if not tc.adb_path:
         return UiAuditReport(message="adb binary not found")
-    devices = adb_devices(tc.adb_path)
-    target_serial = serial or (devices[0] if devices else None)
+    try:
+        devices = adb_devices(tc.adb_path)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return UiAuditReport(message=f"Could not list ADB devices: {exc}")
+    if serial and serial not in devices:
+        return UiAuditReport(device_serial=serial, message="Requested ADB device is not online")
+    if serial:
+        target_serial = serial
+    elif len(devices) == 1:
+        target_serial = devices[0]
+    elif len(devices) > 1:
+        return UiAuditReport(message="Multiple ADB devices are online; specify a device serial")
+    else:
+        target_serial = None
     if not target_serial:
         return UiAuditReport(message="No online ADB devices connected")
 
     out_png = Path(out_png).resolve()
     out_png.parent.mkdir(parents=True, exist_ok=True)
-    shot_proc = subprocess.run(
-        [tc.adb_path, "-s", target_serial, "exec-out", "screencap", "-p"],
-        capture_output=True,
-        timeout=20,
-    )
+    try:
+        shot_proc = subprocess.run(
+            [tc.adb_path, "-s", target_serial, "exec-out", "screencap", "-p"],
+            capture_output=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return UiAuditReport(device_serial=target_serial, message=f"adb screencap failed: {exc}")
     if shot_proc.returncode != 0 or not shot_proc.stdout:
         return UiAuditReport(device_serial=target_serial, message="adb screencap failed")
     out_png.write_bytes(shot_proc.stdout)
 
-    dpi_proc = subprocess.run(
-        [tc.adb_path, "-s", target_serial, "shell", "wm", "density"],
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
+    try:
+        dpi_proc = subprocess.run(
+            [tc.adb_path, "-s", target_serial, "shell", "wm", "density"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        dpi_proc = None
     density_dpi = 420
-    m_dpi = re.search(r"(\d+)", dpi_proc.stdout or "")
+    m_dpi = re.search(r"(\d+)", (dpi_proc.stdout if dpi_proc else "") or "")
     if m_dpi:
         density_dpi = int(m_dpi.group(1))
 
     dump_xml_path = out_png.with_suffix(".xml")
-    subprocess.run(
-        [tc.adb_path, "-s", target_serial, "shell", "uiautomator", "dump", "/sdcard/window_dump.xml"],
-        capture_output=True,
-        timeout=20,
-    )
-    subprocess.run(
-        [tc.adb_path, "-s", target_serial, "pull", "/sdcard/window_dump.xml", str(dump_xml_path)],
-        capture_output=True,
-        timeout=20,
-    )
+    dump_xml_path.unlink(missing_ok=True)
+    try:
+        dump_proc = subprocess.run(
+            [tc.adb_path, "-s", target_serial, "shell", "uiautomator", "dump", "/sdcard/window_dump.xml"],
+            capture_output=True,
+            timeout=20,
+        )
+        if dump_proc.returncode != 0:
+            return UiAuditReport(
+                device_serial=target_serial,
+                screenshot_path=str(out_png),
+                message="Screenshot captured, but UIAutomator hierarchy dump failed",
+            )
+        pull_proc = subprocess.run(
+            [tc.adb_path, "-s", target_serial, "pull", "/sdcard/window_dump.xml", str(dump_xml_path)],
+            capture_output=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return UiAuditReport(
+            device_serial=target_serial,
+            screenshot_path=str(out_png),
+            message=f"Screenshot captured, but UIAutomator hierarchy could not be retrieved: {exc}",
+        )
+    if pull_proc.returncode != 0 or not dump_xml_path.exists() or dump_xml_path.stat().st_size == 0:
+        return UiAuditReport(
+            device_serial=target_serial,
+            screenshot_path=str(out_png),
+            message="Screenshot captured, but UIAutomator hierarchy is missing",
+        )
 
     clickable_count = 0
     touch_v: List[str] = []
     overlap_v: List[str] = []
-    if dump_xml_path.exists():
+    try:
         clickable_count, touch_v, overlap_v = audit_uiautomator_xml(
             dump_xml_path.read_text(encoding="utf-8", errors="ignore"),
             density_dpi=density_dpi,
+        )
+    except (ET.ParseError, OSError, ValueError) as exc:
+        return UiAuditReport(
+            device_serial=target_serial,
+            screenshot_path=str(out_png),
+            dump_xml_path=str(dump_xml_path),
+            density_dpi=density_dpi,
+            message=f"Screenshot captured, but UIAutomator hierarchy is invalid: {exc}",
+        )
+
+    if clickable_count == 0:
+        return UiAuditReport(
+            device_serial=target_serial,
+            screenshot_path=str(out_png),
+            dump_xml_path=str(dump_xml_path),
+            density_dpi=density_dpi,
+            message="UIAutomator hierarchy is valid but contains no clickable nodes; bounds audit is inconclusive",
         )
 
     passed = len(touch_v) == 0 and len(overlap_v) == 0
@@ -135,6 +190,7 @@ def adb_qa(
     apk_path: Path,
     package_name: str,
     screenshot_out: Optional[Path] = None,
+    serial: Optional[str] = None,
 ) -> AdbQaReport:
     if not _ANDROID_PACKAGE_RE.fullmatch(package_name or ""):
         return AdbQaReport(
@@ -145,38 +201,45 @@ def adb_qa(
     tc = detect_toolchain()
     if not tc.adb_path:
         return AdbQaReport(apk_path=str(apk_path), message="adb binary not found in ANDROID_HOME/platform-tools")
-    devices = adb_devices(tc.adb_path)
+    try:
+        devices = adb_devices(tc.adb_path)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return AdbQaReport(apk_path=str(apk_path), message=f"Could not list ADB devices: {exc}")
     if not devices:
         return AdbQaReport(
             apk_path=str(apk_path),
             message="No online ADB devices connected (connect USB/Wi-Fi or start emulator)",
         )
-    serial = devices[0]
+    if serial and serial not in devices:
+        return AdbQaReport(device_serial=serial, apk_path=str(apk_path), message="Requested ADB device is not online")
+    if not serial and len(devices) > 1:
+        return AdbQaReport(apk_path=str(apk_path), message="Multiple ADB devices are online; pass --serial to select one")
+    target_serial = serial or devices[0]
     if not apk_path.exists():
-        return AdbQaReport(device_serial=serial, apk_path=str(apk_path), message="APK file does not exist")
+        return AdbQaReport(device_serial=target_serial, apk_path=str(apk_path), message="APK file does not exist")
 
     inst = subprocess.run(
-        [tc.adb_path, "-s", serial, "install", "-r", str(apk_path)],
+        [tc.adb_path, "-s", target_serial, "install", "-r", str(apk_path)],
         capture_output=True,
         text=True,
         timeout=60,
     )
     if inst.returncode != 0:
         return AdbQaReport(
-            device_serial=serial,
+            device_serial=target_serial,
             apk_path=str(apk_path),
             message=f"adb install failed: {inst.stderr or inst.stdout}",
         )
 
-    subprocess.run([tc.adb_path, "-s", serial, "logcat", "-c"], capture_output=True, timeout=10)
+    subprocess.run([tc.adb_path, "-s", target_serial, "logcat", "-c"], capture_output=True, timeout=10)
     launch = subprocess.run(
-        [tc.adb_path, "-s", serial, "shell", "monkey", "-p", package_name, "-c", "android.intent.category.LAUNCHER", "1"],
+        [tc.adb_path, "-s", target_serial, "shell", "monkey", "-p", package_name, "-c", "android.intent.category.LAUNCHER", "1"],
         capture_output=True,
         text=True,
         timeout=15,
     )
     time.sleep(3)
-    logs = subprocess.run([tc.adb_path, "-s", serial, "logcat", "-d"], capture_output=True, text=True, timeout=15)
+    logs = subprocess.run([tc.adb_path, "-s", target_serial, "logcat", "-d"], capture_output=True, text=True, timeout=15)
     crash_lines = [
         ln
         for ln in (logs.stdout or "").splitlines()
@@ -185,14 +248,18 @@ def adb_qa(
     launched = launch.returncode == 0
     touch_violations: List[str] = []
     saved_shot: Optional[str] = None
+    ui_audit_passed = True
+    ui_audit_message = ""
     if screenshot_out is not None and launched:
-        ui_audit = screencap_and_uiautomator_audit(detect_toolchain, screenshot_out, serial=serial)
+        ui_audit = screencap_and_uiautomator_audit(detect_toolchain, screenshot_out, serial=target_serial)
         saved_shot = ui_audit.screenshot_path
         touch_violations = ui_audit.touch_target_violations
+        ui_audit_passed = ui_audit.passed
+        ui_audit_message = ui_audit.message
 
-    passed = launched and len(crash_lines) == 0
+    passed = launched and len(crash_lines) == 0 and ui_audit_passed
     return AdbQaReport(
-        device_serial=serial,
+        device_serial=target_serial,
         apk_path=str(apk_path),
         installed=True,
         launched=launched,
@@ -200,7 +267,11 @@ def adb_qa(
         screenshot_path=saved_shot,
         touch_target_violations=touch_violations,
         passed=passed,
-        message="ADB smoke launch passed with zero fatal crashes" if passed else "Launch or logcat fatal error detected",
+        message=(
+            "ADB smoke launch and requested UI bounds audit passed"
+            if passed
+            else (ui_audit_message or "Launch or logcat fatal error detected")
+        ),
     )
 
 

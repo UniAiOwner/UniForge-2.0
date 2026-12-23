@@ -860,6 +860,83 @@ def test_tier1_deterministic_reconciler(isolated_workspace):
     assert "InwardBoxModel" in res.evidence
 
 
+def test_reconcile_without_provider_or_model_does_not_call_llm(isolated_workspace, monkeypatch):
+    from unigov import reconciler
+
+    ws, conn = isolated_workspace
+    candidate = ws / "src" / "Candidate.kt"
+    candidate.parent.mkdir(parents=True, exist_ok=True)
+    candidate.write_text("class ExistingCandidate {}", encoding="utf-8")
+
+    monkeypatch.setattr(reconciler, "find_candidate_files", lambda *args: [candidate])
+    monkeypatch.setattr(reconciler, "check_tier1_deterministic_completion", lambda *args: None)
+    monkeypatch.setattr(
+        reconciler,
+        "generate_structured",
+        lambda *args, **kwargs: pytest.fail("default reconciliation must not call an external LLM"),
+    )
+
+    result = reconciler.reconcile_single_task(
+        conn,
+        {
+            "task_id": "T-HOST-01",
+            "title": "Audit shipping workflow",
+            "description": "Verify shipping behavior",
+            "target_files_json": json.dumps(["src/Candidate.kt"]),
+            "status": "READY",
+        },
+        root_dir=ws,
+    )
+
+    assert result.status == "PARTIAL"
+    assert result.matched_files == [candidate.as_posix()]
+    assert result.missing_items == ["Semantic completion has not been verified."]
+    assert "LLM-free" in result.evidence
+
+
+def test_reconcile_explicit_provider_opts_into_llm_audit(isolated_workspace, monkeypatch):
+    from unigov import reconciler
+
+    ws, conn = isolated_workspace
+    candidate = ws / "src" / "Candidate.kt"
+    candidate.parent.mkdir(parents=True, exist_ok=True)
+    candidate.write_text("class ExistingCandidate {}", encoding="utf-8")
+    monkeypatch.setattr(reconciler, "find_candidate_files", lambda *args: [candidate])
+    monkeypatch.setattr(reconciler, "check_tier1_deterministic_completion", lambda *args: None)
+    monkeypatch.setattr(reconciler, "extract_code_excerpts", lambda *args: "class ExistingCandidate {}")
+    captured = {}
+
+    def fake_generate(_conn, command, _prompt, schema, **kwargs):
+        captured.update(command=command, **kwargs)
+        return schema(
+            task_id="",
+            status="PARTIAL",
+            matched_files=[],
+            evidence="LLM audit requested",
+            missing_items=["Review implementation detail"],
+        )
+
+    monkeypatch.setattr(reconciler, "generate_structured", fake_generate)
+    result = reconciler.reconcile_single_task(
+        conn,
+        {
+            "task_id": "T-HOST-02",
+            "title": "Audit shipping workflow",
+            "description": "Verify shipping behavior",
+            "target_files_json": json.dumps(["src/Candidate.kt"]),
+            "status": "READY",
+        },
+        root_dir=ws,
+        provider="ollama",
+        model="local-audit-model",
+    )
+
+    assert captured["command"] == "reconcile"
+    assert captured["provider"] == "ollama"
+    assert captured["model"] == "local-audit-model"
+    assert result.task_id == "T-HOST-02"
+
+
 def test_project_memory_and_registry(isolated_workspace, monkeypatch):
     from pathlib import Path
     import unigov.db

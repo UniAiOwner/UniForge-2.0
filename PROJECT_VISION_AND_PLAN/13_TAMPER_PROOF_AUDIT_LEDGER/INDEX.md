@@ -1,13 +1,12 @@
 # 13_TAMPER_PROOF_AUDIT_LEDGER — Cryptographic Audit Ledger & Fraud Prevention
-**Project:** UniForge-2.0-offline  
+**Project:** UniForge  
 **Architectural Layer:** `LAYER_5_INTELLIGENCE`  
 **Dimension Overview:** Merkle-tree hash chained audit entries for every transaction, discount, or cancellation to detect employee theft.
 
 ---
 
 ### Live Tasks in this Dimension
-- [ ] **M3-PROOF-00** (`PENDING`): Rule-of-Three Validation
-- [ ] **M3-PROOF-01** (`BLOCKED`): Workflow A: UniForge Evolution Proof
+- No tasks mapped to this layer yet.
 
 ### Modular Specifications in this Dimension
 - [01_Merkle_Hash_Chaining_Architecture.md](./01_Merkle_Hash_Chaining_Architecture.md): Merkle Hash-Chained Audit Ledger Architecture

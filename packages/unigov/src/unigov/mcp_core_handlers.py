@@ -235,6 +235,7 @@ def handle_unigov_screen_render(args: Dict[str, Any]) -> Dict[str, Any]:
         out_path=Path(args["out_path"]),
         theme=args.get("theme", "light"),
         device=args.get("device", "phone"),
+        profile=args.get("profile"),
         engine=args.get("engine", "auto"),
         write_audit=True,
     )

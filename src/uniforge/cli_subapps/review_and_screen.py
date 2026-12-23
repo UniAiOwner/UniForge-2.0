@@ -11,6 +11,12 @@ import typer
 from rich.console import Console
 
 
+def _require_distinct_output(output: Path, *inputs: Path) -> None:
+    output_path = output.resolve()
+    if any(output_path == source.resolve() for source in inputs):
+        raise typer.BadParameter("output path must not overwrite an input/source file")
+
+
 def register_review_and_screen(app: typer.Typer, console: Console) -> None:
     """Register screen rendering, review/unireview, firebase/web/visual audits, and handoff/resume."""
 
@@ -20,34 +26,94 @@ def register_review_and_screen(app: typer.Typer, console: Console) -> None:
         out: Optional[Path] = typer.Option(None, "--out", "-o", help="Output .png or .jpg path."),
         theme: str = typer.Option("light", "--theme", help="Theme: light or dark."),
         device: str = typer.Option("phone", "--device", help="Form factor: phone or tablet."),
-        exact: bool = typer.Option(False, "--exact", help="Attempt pixel-exact Compose @Preview render via android CLI."),
-        engine: str = typer.Option("auto", "--engine", help="Render engine: auto, roborazzi, paparazzi, or ast."),
+        profile: Optional[str] = typer.Option(None, "--profile", help="Viewport: compact, standard, large, landscape, tablet, or breakpoint-599/600/839/840."),
+        exact: bool = typer.Option(False, "--exact", help="Deprecated: Android CLI preview rendering is unavailable."),
+        engine: str = typer.Option("auto", "--engine", help="Render engine: auto, roborazzi, paparazzi, or ast (synthetic wireframe)."),
         no_daemon: bool = typer.Option(False, "--no-daemon", help="Disable Gradle daemon for clean cold runs."),
         json_out: bool = typer.Option(False, "--json", help="Emit structured JSON bundle + audit telemetry."),
     ) -> None:
-        """Render a Jetpack Compose Screen.kt file into a PNG/JPEG visual mockup or real snapshot."""
+        """Render a mapped host-side Compose snapshot, or explicitly request a synthetic wireframe."""
         from unigov.screen_renderer import render_screen_bundle
 
         target_out = out or (screen_file.parent / f"{screen_file.stem}_preview.png")
-        bundle = render_screen_bundle(
-            screen_file, target_out, theme=theme, device=device, exact=exact, engine=engine, no_daemon=no_daemon, write_audit=json_out
-        )
+        _require_distinct_output(target_out, screen_file)
+        try:
+            bundle = render_screen_bundle(
+                screen_file,
+                target_out,
+                theme=theme,
+                device=device,
+                exact=exact,
+                engine=engine,
+                no_daemon=no_daemon,
+                write_audit=json_out,
+                profile=profile,
+            )
+        except (RuntimeError, ValueError) as exc:
+            console.print(f"[bold red]Screen render unavailable:[/bold red] {exc}")
+            raise typer.Exit(code=1) from exc
         if json_out:
             typer.echo(json.dumps(bundle, indent=2))
         else:
             console.print(f"[bold green]✓ Screen Rendered:[/bold green] {bundle['output_path']} ({bundle['engine']})")
+            render_profile = bundle.get("profile", {})
+            requested = render_profile.get("requested", {})
+            if requested:
+                console.print(
+                    f"Profile: {requested.get('name')} · {requested.get('width_dp')}×{requested.get('height_dp')} dp · "
+                    f"density {requested.get('density_dpi')} dpi · font scale {requested.get('font_scale')} · "
+                    f"adapter {render_profile.get('application_status', 'unknown')} · insets {render_profile.get('insets_status', 'unknown')}"
+                )
+            toolchain = bundle.get("toolchain", {})
+            if toolchain and toolchain.get("status") != "compatible":
+                console.print(f"[yellow]Toolchain reference lane: {toolchain.get('status', 'unknown')} (informational; target project was not changed).[/yellow]")
 
     @app.command("screen-diff")
     def screen_diff_cmd(
         reference_img: Path = typer.Argument(..., help="Reference mockup or golden PNG/JPEG."),
         actual_img: Path = typer.Argument(..., help="Actual rendered PNG/JPEG to compare."),
         out: Optional[Path] = typer.Option(None, "--out", "-o", help="Output diff heatmap PNG path."),
+        adb: bool = typer.Option(False, "--adb", help="Capture live ADB screencap into actual_img before diffing."),
+        serial: Optional[str] = typer.Option(None, "--serial", help="ADB device serial (required when multiple devices are online)."),
         json_out: bool = typer.Option(False, "--json", help="Emit structured JSON diff telemetry."),
     ) -> None:
-        """Compare a mockup/golden image against a rendered Compose PNG and emit a diff heatmap."""
+        """Compare a mockup/golden image against a Compose PNG or optional live ADB capture."""
         from unigov.screen_renderer import diff_screen_images
 
         diff_target = out or (actual_img.parent / f"{actual_img.stem}_diff.png")
+        _require_distinct_output(actual_img, reference_img)
+        _require_distinct_output(diff_target, reference_img, actual_img)
+        if adb:
+            from uniforge.android_engine import AndroidEngine
+
+            android = AndroidEngine()
+            adb_path = android.detect_toolchain().adb_path
+            devices = android.adb_devices()
+            if not adb_path:
+                console.print("[red]ADB binary not found.[/red]")
+                raise typer.Exit(code=1)
+            if serial:
+                if serial not in devices:
+                    console.print(f"[red]ADB device {serial!r} is not online.[/red]")
+                    raise typer.Exit(code=1)
+                target_serial = serial
+            elif len(devices) == 1:
+                target_serial = devices[0]
+            elif len(devices) > 1:
+                console.print("[red]Multiple ADB devices are online; pass --serial.[/red]")
+                raise typer.Exit(code=1)
+            else:
+                console.print("[red]No online ADB device found.[/red]")
+                raise typer.Exit(code=1)
+            proc = subprocess.run(
+                [adb_path, "-s", target_serial, "exec-out", "screencap", "-p"], capture_output=True, timeout=20
+            )
+            if proc.returncode != 0 or not proc.stdout:
+                console.print("[red]ADB screencap failed.[/red]")
+                raise typer.Exit(code=1)
+            actual_img.parent.mkdir(parents=True, exist_ok=True)
+            actual_img.write_bytes(proc.stdout)
+
         res = diff_screen_images(reference_img, actual_img, diff_out_path=diff_target)
         if json_out:
             typer.echo(json.dumps(res, indent=2))
@@ -104,6 +170,7 @@ def register_review_and_screen(app: typer.Typer, console: Console) -> None:
         from unigov.screen_renderer import render_interactive_preview, serve_interactive_preview
 
         target_out = out or (screen_file.parent / f"{screen_file.stem}_studio.html")
+        _require_distinct_output(target_out, screen_file)
         if serve:
             serve_interactive_preview(screen_file, target_out, port=port)
         else:

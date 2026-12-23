@@ -106,7 +106,11 @@ class EvidenceIntelligenceEngine:
             raise PermissionError(
                 "Project evidence ingestion cannot use the process-global UniMemory engine; open a registry-bound project engine"
             )
-        return requested or default
+        if requested is not None:
+            return requested
+        from uniforge.memory_routing import sanitize_project_id
+
+        return sanitize_project_id(default)
 
     def close(self) -> None:
         self.engine.close()
