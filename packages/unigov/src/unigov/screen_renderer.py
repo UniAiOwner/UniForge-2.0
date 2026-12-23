@@ -7,7 +7,7 @@ import shutil
 import socketserver
 import tempfile
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from PIL import Image, ImageDraw, ImageFont
 from rich.console import Console
