@@ -96,48 +96,17 @@ def screen_render_cmd(
 @sub.command("screen-diff")
 def screen_diff_cmd(
     reference_img: Path = typer.Argument(..., help="Reference mockup or golden PNG/JPEG."),
-    actual_img: Path = typer.Argument(..., help="Actual rendered PNG/JPEG to compare (or output path when --adb is set)."),
+    actual_img: Path = typer.Argument(..., help="Actual rendered PNG/JPEG to compare."),
     out: Optional[Path] = typer.Option(None, "--out", "-o", help="Output diff heatmap PNG path."),
-    adb: bool = typer.Option(False, "--adb", help="Capture live ADB screencap into actual_img before diffing."),
-    serial: Optional[str] = typer.Option(None, "--serial", help="ADB device serial (required when multiple devices are online)."),
     json_out: bool = typer.Option(False, "--json", help="Emit structured JSON diff telemetry."),
 ):
-    """Compare a mockup/golden image against a rendered Compose PNG or live ADB screencap."""
+    """Compare a mockup/golden image against an explicitly supplied rendered Compose PNG."""
     import json as _json
     from ..screen_renderer import diff_screen_images
 
     diff_target = out or (actual_img.parent / f"{actual_img.stem}_diff.png")
     _require_distinct_output(actual_img, reference_img)
     _require_distinct_output(diff_target, reference_img, actual_img)
-
-    if adb:
-        from uniforge.android_engine import AndroidEngine
-
-        android = AndroidEngine()
-        adb_path = android.detect_toolchain().adb_path
-        devices = android.adb_devices()
-        if not adb_path:
-            console.print("[red]ADB binary not found.[/red]")
-            raise typer.Exit(code=1)
-        if serial:
-            if serial not in devices:
-                console.print(f"[red]ADB device {serial!r} is not online.[/red]")
-                raise typer.Exit(code=1)
-            target_serial = serial
-        elif len(devices) == 1:
-            target_serial = devices[0]
-        elif len(devices) > 1:
-            console.print("[red]Multiple ADB devices are online; pass --serial.[/red]")
-            raise typer.Exit(code=1)
-        else:
-            console.print("[red]No online ADB device found.[/red]")
-            raise typer.Exit(code=1)
-        proc = subprocess.run([adb_path, "-s", target_serial, "exec-out", "screencap", "-p"], capture_output=True, timeout=20)
-        if proc.returncode != 0 or not proc.stdout:
-            console.print("[red]ADB screencap failed.[/red]")
-            raise typer.Exit(code=1)
-        actual_img.parent.mkdir(parents=True, exist_ok=True)
-        actual_img.write_bytes(proc.stdout)
 
     res = diff_screen_images(reference_img, actual_img, diff_out_path=diff_target)
     if json_out:
