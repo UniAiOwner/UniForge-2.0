@@ -6,6 +6,7 @@ They never traverse or read a real host directory target.
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -34,7 +35,7 @@ def _build_minimal_runtime(base_dir: Path) -> Path:
         ],
         text=True,
     ).strip()
-    (bin_dir / "python").symlink_to(py_target)
+    shutil.copy2(py_target, bin_dir / "python")
     (runtime_dir / "runtime" / "pyvenv.cfg").write_text(
         f"home = {py_target.parent}\ninclude-system-site-packages = false\nversion = {version}\n",
         encoding="utf-8",
