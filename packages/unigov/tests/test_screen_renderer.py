@@ -115,7 +115,10 @@ def test_screen_render_and_live_cli_registered() -> None:
     assert runner.invoke(app, ["screen-live", "--help"]).exit_code == 0
     assert runner.invoke(app, ["screen-setup", "--help"]).exit_code == 0
     assert runner.invoke(app, ["screen-verify", "--help"]).exit_code == 0
-    assert runner.invoke(app, ["screen-diff", "--help"]).exit_code == 0
+    diff_help = runner.invoke(app, ["screen-diff", "--help"])
+    assert diff_help.exit_code == 0
+    assert "--adb" not in diff_help.stdout
+    assert "--serial" not in diff_help.stdout
 
 
 def test_diff_heatmap_bundle_audit_and_targeted_tests(tmp_path: Path) -> None:
