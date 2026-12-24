@@ -6,7 +6,6 @@ They never traverse or read a real host directory target.
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -79,7 +78,7 @@ def test_external_directory_symlink_is_rejected(tmp_path: Path, link_style: str)
     target = (
         external_dir
         if link_style == "absolute"
-        else Path("../../../..") / "external-target"
+        else Path("../../../../../external-target")
     )
     link.symlink_to(target, target_is_directory=True)
 
