@@ -2637,3 +2637,23 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-26 — UF-OG-ADAPT-01: ObjectGraph (.og) Progressive Knowledge & CLI Integration
+
+### 🚀 Major Achievements:
+- **ObjectGraph Core Package (`packages/unimemory/src/unimemory/objectgraph/`):**
+  - Implemented `models.py`, `parser.py`, `validator.py`, `compiler.py`, and `exporter.py` supporting `.og` directives (`::meta`, `::schema`, `::index`, `::node[id]`, `::dense`, `::full`, `::steps`, `::code`, `::warning`, `::assertion`, `::traverse`, directional edges), SHA-256 integrity checks, cycle/broken-ref detection, and non-destructive Markdown <-> `.og` conversion.
+- **UniGov & UniSkill Progressive Integration (`packages/unigov/src/unigov/objectgraph_adapter.py`, `progressive_context.py`, `packages/uniskill/src/uniskill/objectgraph_skill_adapter.py`, `router.py`):**
+  - Wired 3-pass progressive loading (`::index` -> `::dense` -> `::full` + bounded BFS dependency closure) into `ProgressiveContextBuilder` (`TokenBudgetConfig`, `redact_secrets`, `ExclusionReason.OUT_OF_SCOPE`, `advisory_only=True`, `governance_authority_granted=False`).
+  - Added `".og"` to `_validate_workspace_path` trusted skill roots in `progressive_context.py` and wired automatic `source_sha256` freshness check + `.md` fallback into `assemble_progressive_context` and `uniskill.router.build_progressive_skill_candidates`.
+- **CLI Commands (`packages/unimemory/src/unimemory/cli.py`, `packages/uniskill/src/uniskill/cli.py`):**
+  - Added `unimemory og compile <md_path> [--out]`, `unimemory og validate <og_path>`, and `uniskill og inspect <path>`.
+- **Empirical Benchmark & Adversarial Security (`PLANNING/UF_OG_ADAPT_01_BENCHMARK_AND_ASSURANCE_REPORT.md`):**
+  - 3-way benchmark across 8 real UniForge specs (`146` nodes, `30,985` full-MD tokens): ObjectGraph 3-pass achieved **73.41% token reduction** (`8,239` tokens, `1.0000` recall; up to **89.27%** savings on `UNITIE_MASTER_PLAN.md`) and **1.0000 dependency-closure recall** (vs `0.0000` for Selective MD).
+
+### 🧪 Verification:
+- `/home/uniai/.local/bin/pytest -q packages/unimemory/tests/test_objectgraph_parser.py packages/unigov/tests/test_objectgraph_adapter.py packages/unigov/tests/test_objectgraph_benchmark_and_security.py packages/uniskill/tests/ packages/unigov/tests/test_pillar_ports.py packages/unigov/tests/test_unigov.py` -> **125 passed in 7.49s**.
+- `git diff --check` -> **PASS**.
+
+---
+*Signed by: Shoeb Ahmad*

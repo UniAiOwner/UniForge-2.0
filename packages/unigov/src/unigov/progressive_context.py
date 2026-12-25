@@ -137,7 +137,7 @@ def _validate_workspace_path(
             resolved.relative_to(workspace_root.resolve())
             return None
         except ValueError:
-            if is_skill and resolved.suffix.lower() in (".md", ".txt", ".json", ".yaml", ".yml"):
+            if is_skill and resolved.suffix.lower() in (".md", ".txt", ".json", ".yaml", ".yml", ".og"):
                 for root in trusted_skill_roots:
                     try:
                         resolved.relative_to(root.resolve())
@@ -392,13 +392,16 @@ def assemble_progressive_context(
     *,
     skill_db_path: Optional[Path] = None,
     retriever: Any = None,
+    og_paths: Optional[List[Path]] = None,
+    active_role: Optional[str] = None,
     extra_candidates: Optional[List[ContextCandidate]] = None,
     workspace_root: Optional[Path] = None,
+    trusted_skill_roots: Optional[Tuple[Path, ...]] = None,
     top_k_skills: int = 3,
     top_k_memory: int = 5,
     lazy_skills: bool = True,
 ) -> ProgressiveContextPackage:
-    """End-to-end runtime pipeline: Router -> Retriever -> ProgressiveContextBuilder."""
+    """End-to-end runtime pipeline: Router -> Retriever -> ObjectGraph -> ProgressiveContextBuilder."""
     candidates: List[ContextCandidate] = list(extra_candidates or [])
 
     if skill_db_path is not None:
@@ -422,5 +425,61 @@ def assemble_progressive_context(
             )
         )
 
-    builder = ProgressiveContextBuilder(workspace_root=workspace_root)
+    if og_paths:
+        from unimemory.objectgraph import OGParseError, compute_sha256, parse_og_file
+        from unigov.objectgraph_adapter import ObjectGraphProgressiveRetriever
+
+        og_retriever = ObjectGraphProgressiveRetriever(
+            workspace_root=workspace_root,
+            trusted_skill_roots=trusted_skill_roots,
+        )
+        for og_p in og_paths:
+            p = Path(og_p)
+            stale_fallback_cand: Optional[ContextCandidate] = None
+            if p.exists():
+                try:
+                    og_doc = parse_og_file(p, strict=False, verify_hashes=False)
+                    if og_doc.meta.source_path and og_doc.meta.source_sha256:
+                        src_md = Path(og_doc.meta.source_path)
+                        if not src_md.is_absolute():
+                            src_md = (workspace_root / src_md) if workspace_root else (p.parent / src_md)
+                        if src_md.exists():
+                            current_sha = compute_sha256(src_md.read_text(encoding="utf-8"))
+                            if current_sha != og_doc.meta.source_sha256:
+                                stale_fallback_cand = ContextCandidate(
+                                    item_id=f"md_fallback:{src_md.name}",
+                                    category=ContextCategory.RETRIEVED_EVIDENCE,
+                                    stage=LoadingStage.STAGE_3_RETRIEVED_EVIDENCE,
+                                    content=src_md.read_text(encoding="utf-8"),
+                                    priority=60,
+                                    relevance_score=0.75,
+                                    file_path=str(src_md),
+                                    project_scope=contract.project_scope,
+                                    provenance=ContextProvenance(
+                                        source_type="markdown",
+                                        source_id=src_md.stem,
+                                        source_ref=str(src_md),
+                                        retrieval_method="markdown_stale_og_fallback",
+                                        selection_reason="Derived .og source_sha256 stale; fell back to canonical .md",
+                                        epistemic_kind=EpistemicKind.OBSERVATION,
+                                    ),
+                                )
+                except OGParseError:
+                    pass
+
+            if stale_fallback_cand is not None:
+                candidates.append(stale_fallback_cand)
+            else:
+                og_res = og_retriever.load_and_select(
+                    contract,
+                    og_path=p,
+                    active_role=active_role,
+                    verify_hashes=True,
+                )
+                candidates.extend(og_res.candidates)
+
+    builder = ProgressiveContextBuilder(
+        workspace_root=workspace_root,
+        trusted_skill_roots=trusted_skill_roots,
+    )
     return builder.build(contract, candidates)

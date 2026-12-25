@@ -14,10 +14,18 @@ from rich.table import Table
 
 from unimemory.engine import get_engine
 from unimemory.migrator import migrate_legacy_databases
+from unimemory.objectgraph import (
+    OGParseError,
+    compile_markdown_file,
+    parse_og_file,
+    validate_og,
+)
 from unimemory.project_intelligence.cli import upis_app
 
 app = typer.Typer(help="UniMemory: Sovereign Cognitive Memory Substrate CLI", no_args_is_help=True)
+og_app = typer.Typer(help="ObjectGraph (.og) non-destructive compiler and validator", no_args_is_help=True)
 app.add_typer(upis_app, name="upis")
+app.add_typer(og_app, name="og")
 console = Console()
 
 
@@ -330,6 +338,54 @@ def conflicts_cmd(
         rows = engine.get_project_conflicts(project_scope=scope, status=status)
     for r in rows:
         console.print(f"[{r['conflict_id']}] {r['conflict_type']} ({r['entity_name']}): {r['details']}")
+
+
+@og_app.command("compile")
+def og_compile_cmd(
+    md_path: Path = typer.Argument(..., help="Canonical Markdown file to compile"),
+    out: Path | None = typer.Option(None, "--out", "-o", help="Output .og path (defaults to <md_path>.og)"),
+):
+    """Non-destructively compile a Markdown file into a derived .og ObjectGraph file."""
+    if not md_path.exists():
+        console.print(f"[red]Markdown file not found:[/red] {md_path}")
+        raise typer.Exit(1)
+    dest = out if out is not None else md_path.with_suffix(".og")
+    try:
+        doc, _ = compile_markdown_file(md_path, output_og_path=dest, write_file=True)
+    except ValueError as exc:
+        console.print(f"[red]Compile error:[/red] {exc}")
+        raise typer.Exit(1)
+    console.print(
+        f"[green]✔ Compiled ObjectGraph:[/green] {dest} "
+        f"(nodes={len(doc.nodes)}, index={len(doc.index)}, source_sha256={doc.meta.source_sha256[:12]})"
+    )
+
+
+@og_app.command("validate")
+def og_validate_cmd(
+    og_path: Path = typer.Argument(..., help="ObjectGraph (.og) file to validate"),
+):
+    """Validate an .og file for duplicate IDs, cycles, broken references, and SHA-256 integrity."""
+    if not og_path.exists():
+        console.print(f"[red]ObjectGraph file not found:[/red] {og_path}")
+        raise typer.Exit(1)
+    try:
+        doc = parse_og_file(og_path, strict=False, verify_hashes=False)
+    except OGParseError as exc:
+        console.print(f"[red]Parse error:[/red] {exc}")
+        raise typer.Exit(1)
+    res = validate_og(doc, verify_hashes_flag=True, check_cycles=True, check_references=True)
+    edge_count = sum(len(n.edges) for n in doc.nodes.values())
+    if res.is_valid:
+        console.print(
+            f"[green]✔ Valid ObjectGraph:[/green] {og_path} "
+            f"(nodes={len(doc.nodes)}, edges={edge_count}, warnings={len(res.warnings)})"
+        )
+        return
+    console.print(f"[red]✘ Invalid ObjectGraph:[/red] {og_path} ({len(res.errors)} error(s))")
+    for err in res.errors:
+        console.print(f"  - [{err.code}] {err.message}")
+    raise typer.Exit(1)
 
 
 if __name__ == "__main__":

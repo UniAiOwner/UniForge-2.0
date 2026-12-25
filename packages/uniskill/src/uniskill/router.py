@@ -109,6 +109,41 @@ def route_skills_for_task(
     return results
 
 
+def _try_load_fresh_og_skill_candidates(
+    skill_path: Path,
+    *,
+    relevance_score: float,
+    lazy_load: bool,
+) -> Any:
+    """Load derived sibling `.og` skill candidates when fresh (`source_sha256` matches)."""
+    og_path = skill_path.with_suffix(".og")
+    if not og_path.exists() or not skill_path.exists():
+        return None
+    try:
+        from unimemory.objectgraph import compute_sha256, parse_og_file
+        from uniskill.objectgraph_skill_adapter import build_og_skill_candidates
+
+        og_doc = parse_og_file(og_path, strict=False, verify_hashes=False)
+        expected_sha = compute_sha256(skill_path.read_text(encoding="utf-8"))
+        if not og_doc.meta.source_sha256 or og_doc.meta.source_sha256 != expected_sha:
+            return None
+
+        og_cands = build_og_skill_candidates(
+            og_path,
+            trusted_skill_roots=(og_path.parent.resolve(),),
+            lazy_load=lazy_load,
+            verify_hashes=True,
+        )
+        if not og_cands:
+            return None
+        return [
+            cand.model_copy(update={"relevance_score": max(0.01, relevance_score)})
+            for cand in og_cands
+        ]
+    except Exception:
+        return None
+
+
 def build_progressive_skill_candidates(
     task_description: str,
     *,
@@ -131,13 +166,23 @@ def build_progressive_skill_candidates(
         skill_name = item["skill_name"]
         skill_path = item["file_path"]
         score = float(item["relevance_score"]) / 100.0
+        p = Path(skill_path)
+
+        og_cands = _try_load_fresh_og_skill_candidates(
+            p,
+            relevance_score=score,
+            lazy_load=lazy_load,
+        )
+        if og_cands is not None:
+            candidates.extend(og_cands)
+            continue
+
         if lazy_load:
             content = (
                 f"Skill: {skill_name} (category={item['category']}, "
                 f"scripts={item['available_scripts']}, pointer={skill_path})"
             )
         else:
-            p = Path(skill_path)
             content = p.read_text(encoding="utf-8") if p.exists() else f"Skill: {skill_name}"
         candidates.append(
             ContextCandidate(

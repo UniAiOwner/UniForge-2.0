@@ -32,6 +32,7 @@ from uniskill.evaluator import evaluate_skill_for_project
 from uniskill.forge import synthesize_new_skill
 from uniskill.invariants import validate_skill_file
 from uniskill.learner import distill_lesson_into_skill
+from uniskill.objectgraph_skill_adapter import OGSkillSecurityError, load_og_skill_file
 from uniskill.registry import (
     DEFAULT_DB_PATH,
     DEFAULT_SKILLS_ROOT,
@@ -396,6 +397,55 @@ def feedback_cmd(
 
 register_ops_commands(app, complete_skill_name)
 register_trust_and_lifecycle_commands(app)
+
+og_app = typer.Typer(
+    name="og",
+    help="Inspect declarative ObjectGraph (.og) skill packages (advisory only).",
+    no_args_is_help=True,
+)
+app.add_typer(og_app, name="og")
+
+
+@og_app.command("inspect")
+def og_inspect_cmd(
+    path: Path = typer.Argument(..., help="Path to .og skill file"),
+    role: Optional[str] = typer.Option(None, "--role", "-r", help="Advisory role scope filter"),
+    workspace_root: Optional[Path] = typer.Option(
+        None,
+        "--workspace-root",
+        "-w",
+        help="Workspace root for path confinement",
+    ),
+):
+    """Inspect a declarative .og skill file using load_og_skill_file."""
+    resolved_ws = workspace_root if workspace_root is not None else (Path.cwd() if not path.is_absolute() else None)
+    try:
+        pkg = load_og_skill_file(path, workspace_root=resolved_ws, active_role=role)
+    except (OGSkillSecurityError, FileNotFoundError) as exc:
+        console.print(f"[bold red]ERROR:[/bold red] {exc}")
+        raise typer.Exit(1)
+
+    table = Table(title=f"ObjectGraph Skill: {pkg.doc_id} (advisory_only={pkg.advisory_only})")
+    table.add_column("Node ID", style="cyan")
+    table.add_column("Title", style="white")
+    table.add_column("Steps", justify="right")
+    table.add_column("Warnings", justify="right")
+    table.add_column("Assertions", justify="right")
+    for proc in pkg.procedures:
+        table.add_row(
+            proc.node_id,
+            proc.title or proc.node_id,
+            str(len(proc.steps)),
+            str(len(proc.warnings)),
+            str(len(proc.assertions)),
+        )
+    console.print(table)
+    console.print(
+        f"[dim]governance_authority_granted={pkg.governance_authority_granted} "
+        f"execution_authority_granted={pkg.execution_authority_granted} "
+        f"excluded={len(pkg.excluded_procedures)}[/dim]"
+    )
+
 
 if __name__ == "__main__":
     app()
