@@ -98,6 +98,7 @@
 - No emulator installation or booting and no physical phone requirement for host renderer core acceptance.
 - Preserve all unrelated dirty files and uncommitted changes without resetting, checking out, or cleaning.
 - Real capture must be routed through Roborazzi and Robolectric; synthetic wireframes are strictly explicit and cannot satisfy real-render gates.
+- Scope Freeze: Keep UniVerify 2.0 scope frozen at UV-C5 (only C4-AC-03 prod key awaits explicit authorization); reject unapproved speculative subsystems or scope expansion.
 - Universal Portability: Zero hardcoded project paths; dynamic relative workspace resolution.
 
 ### Modular Specifications in this Dimension

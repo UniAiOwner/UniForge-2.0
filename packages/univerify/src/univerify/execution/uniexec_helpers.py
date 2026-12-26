@@ -16,7 +16,19 @@ from univerify.models import TestRunResult
 
 logger = logging.getLogger(__name__)
 
-_IGNORED_DIGEST_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+_IGNORED_DIGEST_DIRS = {
+    ".git",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".unigov",
+    ".uniforge",
+    ".gradle",
+    "build",
+    "node_modules",
+    ".venv",
+}
 
 
 def compute_workspace_digest(workspace_root: Path) -> str:
@@ -175,8 +187,15 @@ def build_unittest_script(ws_root: Path, target: Path) -> str:
     )
 
 
-def build_python_inline_script(ws_root: Path, inline_code: str) -> str:
+def build_python_inline_script(
+    ws_root: Path, inline_code: str, script_file: Optional[str] = None
+) -> str:
     """Build the isolated inline Python verification script emitting structured JSON."""
+    exec_globals = (
+        repr({"__name__": "__main__", "__file__": script_file})
+        if script_file
+        else repr({"__name__": "__main__"})
+    )
     return (
         "import contextlib, io, json, os, sys, traceback\n"
         f"os.chdir({repr(str(ws_root))})\n"
@@ -186,7 +205,7 @@ def build_python_inline_script(ws_root: Path, inline_code: str) -> str:
         "failures = []\n"
         "try:\n"
         "    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):\n"
-        f"        exec(compile({repr(inline_code)}, '<verify_cmd>', 'exec'), {{'__name__': '__main__'}})\n"
+        f"        exec(compile({repr(inline_code)}, {repr(script_file or '<verify_cmd>')}, 'exec'), {exec_globals})\n"
         "except SystemExit as exc:\n"
         "    code = exc.code\n"
         "    rc = 0 if code in (None, 0) else (int(code) if isinstance(code, int) else 1)\n"

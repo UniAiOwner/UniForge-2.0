@@ -97,6 +97,24 @@ def resolve_gov_dir(project_root: Path = Path(".")) -> Path:
                 return ag_dir
         curr = curr.parent
 
+    git_pointer = abs_root / ".git"
+    if git_pointer.is_file():
+        try:
+            content = git_pointer.read_text(encoding="utf-8", errors="ignore").strip()
+            if content.startswith("gitdir:"):
+                gitdir = Path(content.split(":", 1)[1].strip())
+                if not gitdir.is_absolute():
+                    gitdir = (abs_root / gitdir).resolve()
+                if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
+                    main_repo = gitdir.parent.parent.parent
+                    main_unigov = main_repo / ".unigov"
+                    if (main_unigov / "state.db").exists():
+                        if _GOV_DIR_HOOK is not None:
+                            _GOV_DIR_HOOK(main_repo, main_unigov)
+                        return main_unigov
+        except OSError:
+            pass
+
     local_unigov = abs_root / ".unigov"
     if local_unigov.exists() and (local_unigov / "docs").exists():
         return local_unigov

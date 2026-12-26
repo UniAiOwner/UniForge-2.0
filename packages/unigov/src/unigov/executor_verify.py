@@ -55,6 +55,17 @@ def verify_and_unlock(
         console.print(f"[bold red]Error:[/bold red] Task '{task_id}' not found.")
         raise typer.Exit(1)
 
+    if task["status"] == "FAILED":
+        transition_task(
+            conn,
+            task_id,
+            "READY",
+            actor="verifier",
+            expected_revision=compute_task_revision(task),
+            reason="Recovering FAILED task for re-verification",
+            require_evidence=False,
+        )
+
     for attempt in range(max_retries + 1):
         task = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
         task_revision = compute_task_revision(task)

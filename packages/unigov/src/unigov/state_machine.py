@@ -189,7 +189,8 @@ def transition_task(
                 require_evidence=require_evidence,
             )
 
-        clear_claim = target in {"READY", "COMPLETED", "FAILED", "CANCELLED"}
+        clear_claim = target in {"READY", "BLOCKED", "COMPLETED", "FAILED", "CANCELLED"}
+        clear_checkpoint = target in {"READY", "BLOCKED", "FAILED", "CANCELLED"} and checkpoint_id is None
         updates = [
             "status = ?",
             "state_version = COALESCE(state_version, 1) + 1",
@@ -201,6 +202,8 @@ def transition_task(
             updates.append("completed_at = CURRENT_TIMESTAMP")
         if clear_claim:
             updates.extend(["claimed_by = NULL", "claimed_at = NULL", "lease_expires_at = NULL"])
+        if clear_checkpoint:
+            updates.append("active_checkpoint_id = NULL")
         if checkpoint_id is not None:
             updates.append("active_checkpoint_id = ?")
             params.append(checkpoint_id)

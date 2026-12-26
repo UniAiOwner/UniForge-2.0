@@ -145,7 +145,7 @@ def ingest(
     model: Optional[str] = typer.Option(None, "--model", "-m", help="Override LLM model name"),
     provider: Optional[str] = typer.Option(None, "--provider", "-p", help="Override provider (gemini|ollama)"),
     yes: bool = typer.Option(False, "--yes", "-y", "--auto", help="Auto-approve without interactive prompts"),
-    reconcile: bool = typer.Option(True, "--reconcile/--no-reconcile", help="Automatically audit codebase reality and mark already implemented tasks"),
+    reconcile: bool = typer.Option(False, "--reconcile/--no-reconcile", help="Automatically audit codebase reality and mark already implemented tasks"),
 ) -> None:
     """Study project docs, resolve cross-doc conflicts, and build hierarchical DAG tasks."""
     ingest_path(target, model=model, provider=provider, auto_approve=yes, auto_reconcile=reconcile)

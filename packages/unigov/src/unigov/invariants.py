@@ -65,26 +65,22 @@ def sync_invariants_to_db(conn: sqlite3.Connection, invariants: List[Architectur
 
 
 def apply_topological_phase_locks(conn: sqlite3.Connection) -> Tuple[int, int]:
-    """Enforces Constitutional Layer Gating:
-    No task in LAYER_3_SURFACES (UI/Hardware) or higher can be READY
-    until ALL tasks in LAYER_1_DOMAIN and LAYER_2_DATA are COMPLETED!
-    
+    """Enforces scoped Constitutional Layer Gating by parent_id and explicit task_dependencies.
+
+    - Tasks with explicit dependencies in task_dependencies are gated by those dependencies
+      (and same-parent foundation tasks).
+    - Tasks with 0 explicit dependencies are NEVER locked globally across unrelated milestones
+      or modules; only same-parent foundation tasks gate LAYER_3_SURFACES (or parent_id IS NULL).
+    - Previously TOPOLOGICAL_PHASE_LOCK-blocked tasks are unlocked when their scoped condition clears.
+
     Returns (num_blocked, num_unlocked).
     """
     with conn:
-        # Check foundation health: Are all L1 and L2 tasks completed?
-        uncompleted_foundation = conn.execute("""
-            SELECT COUNT(*) AS cnt FROM tasks 
-            WHERE layer IN ('LAYER_1_DOMAIN', 'LAYER_2_DATA') 
-              AND level = 'TASK' 
-              AND status != 'COMPLETED'
-        """).fetchone()["cnt"]
-
         blocked_count = 0
         unlocked_count = 0
 
         surface_tasks = conn.execute("""
-            SELECT task_id, status FROM tasks 
+            SELECT task_id, parent_id, layer, status, failure_reason FROM tasks
             WHERE layer IN ('LAYER_3_SURFACES', 'LAYER_4_SECURITY', 'LAYER_5_INTELLIGENCE')
               AND level = 'TASK'
         """).fetchall()
@@ -93,10 +89,42 @@ def apply_topological_phase_locks(conn: sqlite3.Connection) -> Tuple[int, int]:
 
         for t in surface_tasks:
             tid = t["task_id"]
+            parent_id = t["parent_id"]
+            layer = t["layer"]
             current_status = t["status"]
+            failure_reason = t["failure_reason"]
 
-            if uncompleted_foundation > 0:
-                # Foundation is NOT fully completed -> Surfaces MUST be BLOCKED
+            dep_count = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM task_dependencies WHERE task_id = ?",
+                (tid,),
+            ).fetchone()["cnt"]
+            unmet_deps = _check_dependencies_completed(conn, tid)
+
+            if parent_id is None:
+                uncompleted_scoped_foundation = conn.execute("""
+                    SELECT COUNT(*) AS cnt FROM tasks
+                    WHERE layer IN ('LAYER_1_DOMAIN', 'LAYER_2_DATA')
+                      AND level = 'TASK'
+                      AND status != 'COMPLETED'
+                      AND parent_id IS NULL
+                """).fetchone()["cnt"]
+            else:
+                uncompleted_scoped_foundation = conn.execute("""
+                    SELECT COUNT(*) AS cnt FROM tasks
+                    WHERE layer IN ('LAYER_1_DOMAIN', 'LAYER_2_DATA')
+                      AND level = 'TASK'
+                      AND status != 'COMPLETED'
+                      AND parent_id = ?
+                """, (parent_id,)).fetchone()["cnt"]
+
+            if dep_count > 0:
+                should_block = bool(unmet_deps) or (uncompleted_scoped_foundation > 0)
+            elif parent_id is None:
+                should_block = uncompleted_scoped_foundation > 0
+            else:
+                should_block = (layer == "LAYER_3_SURFACES") and (uncompleted_scoped_foundation > 0)
+
+            if should_block:
                 if current_status in ("READY", "IN_PROGRESS"):
                     transition_task(
                         conn,
@@ -104,23 +132,25 @@ def apply_topological_phase_locks(conn: sqlite3.Connection) -> Tuple[int, int]:
                         "BLOCKED",
                         actor="invariants",
                         failure_reason="TOPOLOGICAL_PHASE_LOCK",
-                        reason="Foundation tasks incomplete; surface task blocked",
+                        reason="Scoped foundation tasks or dependencies incomplete; task blocked",
                         require_evidence=False,
                     )
                     blocked_count += 1
             else:
-                # Foundation IS completed -> Surfaces can transition to READY if dependencies are met
-                if current_status == "BLOCKED":
-                    if not _check_dependencies_completed(conn, tid):
-                        transition_task(
-                            conn,
-                            tid,
-                            "READY",
-                            actor="invariants",
-                            reason="Foundation tasks completed; surface task unlocked",
-                            require_evidence=False,
-                        )
-                        unlocked_count += 1
+                if (
+                    current_status == "BLOCKED"
+                    and failure_reason in ("TOPOLOGICAL_PHASE_LOCK", None)
+                    and not unmet_deps
+                ):
+                    transition_task(
+                        conn,
+                        tid,
+                        "READY",
+                        actor="invariants",
+                        reason="Scoped foundation tasks and dependencies satisfied; task unlocked",
+                        require_evidence=False,
+                    )
+                    unlocked_count += 1
 
     return blocked_count, unlocked_count
 

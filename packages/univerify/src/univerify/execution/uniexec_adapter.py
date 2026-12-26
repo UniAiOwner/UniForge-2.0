@@ -251,6 +251,7 @@ class UniExecAdapter:
         cwd: Optional[str] = None,
         timeout_sec: int = 60,
         max_memory_bytes: int = 512 * 1024 * 1024,
+        script_file: Optional[str] = None,
     ) -> TestRunResult:
         """Execute `python -c ...` verification inside UniExec Bubblewrap."""
         start = time.perf_counter()
@@ -272,7 +273,7 @@ class UniExecAdapter:
                 pre_workspace_digest=pre_digest,
             )
         req = build_execution_request(
-            build_python_inline_script(ws_root, inline_code),
+            build_python_inline_script(ws_root, inline_code, script_file=script_file),
             "univerify-python-check",
             float(timeout_sec),
         )
@@ -315,4 +316,5 @@ class UniExecAdapter:
             cwd=str(ws_root),
             timeout_sec=timeout_sec,
             max_memory_bytes=max_memory_bytes,
+            script_file=str(target),
         )

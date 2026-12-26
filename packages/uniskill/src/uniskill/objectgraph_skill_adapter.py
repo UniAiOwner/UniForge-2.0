@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
@@ -43,16 +43,11 @@ _FALLBACK_SECRET_PATTERNS = (
 
 
 def _redact_text(text: str) -> str:
-    """Redact secrets using UniGov's redactor when available, with safe regex fallback."""
-    try:
-        from unigov.turn_ledger import redact_secrets
-
-        return str(redact_secrets(text))
-    except Exception:
-        out = text
-        for pat in _FALLBACK_SECRET_PATTERNS:
-            out = pat.sub("[REDACTED]", out)
-        return out
+    """Redact inline credentials/secrets without importing unigov (preserves acyclic DAG)."""
+    out = text
+    for pat in _FALLBACK_SECRET_PATTERNS:
+        out = pat.sub("[REDACTED]", out)
+    return out
 
 
 def _default_trusted_skill_roots() -> Tuple[Path, ...]:

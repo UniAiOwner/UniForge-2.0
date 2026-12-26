@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Optional
 
@@ -20,6 +23,32 @@ def _require_distinct_output(output: Path, *inputs: Path) -> None:
     output_path = output.resolve()
     if any(output_path == source.resolve() for source in inputs):
         raise typer.BadParameter("output path must not overwrite an input/source file")
+
+
+def _find_adb_path() -> Optional[str]:
+    """Locate the ADB binary from Android SDK environment variables or PATH."""
+    exe_name = "adb.exe" if os.name == "nt" else "adb"
+    for env_var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        sdk_val = os.environ.get(env_var)
+        if sdk_val:
+            cand = Path(sdk_val) / "platform-tools" / exe_name
+            if cand.exists():
+                return str(cand)
+    home_cand = Path.home() / "Android" / "Sdk" / "platform-tools" / exe_name
+    if home_cand.exists():
+        return str(home_cand)
+    return shutil.which("adb")
+
+
+def _list_adb_devices(adb_path: str) -> list[str]:
+    """Return online ADB device serials reported by `adb devices`."""
+    proc = subprocess.run([adb_path, "devices"], capture_output=True, text=True, timeout=10)
+    devices: list[str] = []
+    for line in proc.stdout.splitlines()[1:]:
+        parts = line.strip().split()
+        if len(parts) >= 2 and parts[1] == "device":
+            devices.append(parts[0])
+    return devices
 
 
 @sub.command("research")
@@ -111,14 +140,11 @@ def screen_diff_cmd(
     _require_distinct_output(diff_target, reference_img, actual_img)
 
     if adb:
-        from uniforge.android_engine import AndroidEngine
-
-        android = AndroidEngine()
-        adb_path = android.detect_toolchain().adb_path
-        devices = android.adb_devices()
+        adb_path = _find_adb_path()
         if not adb_path:
             console.print("[red]ADB binary not found.[/red]")
             raise typer.Exit(code=1)
+        devices = _list_adb_devices(adb_path)
         if serial:
             if serial not in devices:
                 console.print(f"[red]ADB device {serial!r} is not online.[/red]")

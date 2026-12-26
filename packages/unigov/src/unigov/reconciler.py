@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sqlite3
+import time
 from pathlib import Path
 from typing import List, Optional
 
@@ -82,7 +84,11 @@ def purge_ghost_files(conn: sqlite3.Connection, root_dir: Path = Path(".")) -> L
     return purged
 
 
-def reconcile_orphan_files(conn: sqlite3.Connection, root_dir: Path = Path(".")) -> List[str]:
+def reconcile_orphan_files(
+    conn: sqlite3.Connection,
+    root_dir: Path = Path("."),
+    timeout_seconds: float = 30.0,
+) -> List[str]:
     """Identifies physical code files in the workspace that are not tracked in the DAG,
     and binds them into the baseline subsystems registry so that DAG coverage remains 100.0%.
     Returns list of newly registered file paths.
@@ -90,6 +96,7 @@ def reconcile_orphan_files(conn: sqlite3.Connection, root_dir: Path = Path("."))
     from .baseline import classify_source_file, load_unigovernor_ignores, should_ignore_path
 
     ignore_patterns = load_unigovernor_ignores(root_dir)
+    deadline = time.monotonic() + timeout_seconds if timeout_seconds > 0 else float("inf")
 
     tasks = conn.execute("SELECT target_files_json FROM tasks").fetchall()
     tracked = set()
@@ -99,21 +106,48 @@ def reconcile_orphan_files(conn: sqlite3.Connection, root_dir: Path = Path("."))
 
     newly_registered: List[str] = []
     subsystem_additions: dict[str, list[str]] = {}
+    timed_out = False
 
-    for p in root_dir.rglob("*"):
-        if not p.is_file() or not is_code_file(p):
-            continue
-        rel_path = p.relative_to(root_dir)
-        if should_ignore_path(rel_path, ignore_patterns):
-            continue
+    for dirpath, dirnames, filenames in os.walk(root_dir, topdown=True):
+        if time.monotonic() > deadline:
+            timed_out = True
+            break
 
-        rel_posix = normalize_posix_path(rel_path)
-        if rel_posix not in tracked:
-            sub_id, _, _ = classify_source_file(rel_posix)
-            if sub_id not in subsystem_additions:
-                subsystem_additions[sub_id] = []
-            subsystem_additions[sub_id].append(rel_posix)
-            newly_registered.append(rel_posix)
+        cur_dir = Path(dirpath)
+        pruned: list[str] = []
+        for d in dirnames:
+            if d in IGNORED_DIRS:
+                continue
+            rel_dir = (cur_dir / d).relative_to(root_dir)
+            if should_ignore_path(rel_dir, ignore_patterns):
+                continue
+            pruned.append(d)
+        dirnames[:] = pruned
+
+        for fname in filenames:
+            if time.monotonic() > deadline:
+                timed_out = True
+                break
+            p = cur_dir / fname
+            if not is_code_file(p):
+                continue
+            rel_path = p.relative_to(root_dir)
+            if should_ignore_path(rel_path, ignore_patterns):
+                continue
+
+            rel_posix = normalize_posix_path(rel_path)
+            if rel_posix not in tracked:
+                sub_id, _, _ = classify_source_file(rel_posix)
+                if sub_id not in subsystem_additions:
+                    subsystem_additions[sub_id] = []
+                subsystem_additions[sub_id].append(rel_posix)
+                newly_registered.append(rel_posix)
+        if timed_out:
+            break
+
+    if timed_out:
+        logger.warning("reconcile_orphan_files timed out after %.1fs; returning partial results.", timeout_seconds)
+        console.print(f"[yellow]Orphan scan timeout reached ({timeout_seconds:.0f}s); continuing with partial scan.[/yellow]")
 
     if newly_registered:
         with conn:
@@ -159,6 +193,21 @@ def reconcile_orphan_files(conn: sqlite3.Connection, root_dir: Path = Path("."))
     return newly_registered
 
 
+def _parse_target_files(raw: Optional[str]) -> List[str]:
+    """Parse `target_files_json`, falling back safely for legacy plain-string paths."""
+    text = (raw or "").strip()
+    if not text:
+        return []
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return [text]
+    if isinstance(parsed, list):
+        return [str(item).strip() for item in parsed if str(item).strip()]
+    single = str(parsed).strip()
+    return [single] if single else []
+
+
 def reconcile_single_task(
     conn: sqlite3.Connection,
     task_row: sqlite3.Row,
@@ -169,7 +218,7 @@ def reconcile_single_task(
     task_id = task_row["task_id"]
     title = task_row["title"]
     desc = task_row["description"]
-    target_files = json.loads(task_row["target_files_json"] or "[]")
+    target_files = _parse_target_files(task_row["target_files_json"])
 
     if task_row["status"] == "COMPLETED" and target_files:
         existing_targets = [root_dir / tf for tf in target_files if (root_dir / tf).exists()]
@@ -337,15 +386,19 @@ def reconcile_project(
     auto_apply: bool = False,
     purge_ghosts: bool = True,
     reconcile_orphans: bool = True,
+    timeout_seconds: float = 60.0,
 ) -> ReconciliationSummary:
     """Audits existing workspace files against WBS tasks and reconciles actual implementation state."""
+    deadline = time.monotonic() + timeout_seconds if timeout_seconds > 0 else float("inf")
+
     if purge_ghosts:
         purged = purge_ghost_files(conn, root_dir=root_dir)
         if purged:
             console.print(f"[yellow]Self-Healing:[/yellow] Purged {len(purged)} ghost/deleted file mapping(s) from DAG.")
 
     if reconcile_orphans:
-        newly_bound = reconcile_orphan_files(conn, root_dir=root_dir)
+        remaining_orphan_budget = min(30.0, max(1.0, deadline - time.monotonic())) if timeout_seconds > 0 else 0.0
+        newly_bound = reconcile_orphan_files(conn, root_dir=root_dir, timeout_seconds=remaining_orphan_budget)
         if newly_bound:
             console.print(f"[green]Self-Healing:[/green] Automatically bound {len(newly_bound)} orphan file(s) into baseline subsystems.")
 
@@ -358,6 +411,11 @@ def reconcile_project(
     results: List[TaskReconciliationResult] = []
 
     for idx, t in enumerate(tasks, 1):
+        if time.monotonic() > deadline:
+            console.print(
+                f"[yellow]Reconciliation timeout reached ({timeout_seconds:.0f}s) after {idx - 1}/{len(tasks)} task(s); stopping early.[/yellow]"
+            )
+            break
         console.print(f" • [{idx}/{len(tasks)}] Evaluating [bold cyan]{t['task_id']}[/bold cyan]: {t['title']}...")
         res = reconcile_single_task(conn, t, root_dir=root_dir, model=model, provider=provider)
         results.append(res)

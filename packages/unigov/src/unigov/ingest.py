@@ -212,7 +212,7 @@ def ingest_path(
     model: Optional[str] = None,
     provider: Optional[str] = None,
     auto_approve: bool = False,
-    auto_reconcile: bool = True,
+    auto_reconcile: bool = False,
     offline: bool = False,
 ) -> None:
     if not target.exists():
@@ -407,11 +407,24 @@ def ingest_path(
             norm_targets = sorted({normalize_posix_path(f) for f in t.target_files if normalize_posix_path(f)})
             norm_verify_cmd = normalize_verify_cmd(t.verify_cmd, project_root)
             conn.execute("""
-                INSERT OR REPLACE INTO tasks (task_id, parent_id, level, layer, title, description, target_files_json, verify_cmd, status)
+                INSERT INTO tasks (task_id, parent_id, level, layer, title, description, target_files_json, verify_cmd, status)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(task_id) DO UPDATE SET
+                    parent_id = excluded.parent_id,
+                    level = excluded.level,
+                    layer = excluded.layer,
+                    title = excluded.title,
+                    description = excluded.description,
+                    target_files_json = excluded.target_files_json,
+                    verify_cmd = COALESCE(NULLIF(excluded.verify_cmd, ''), tasks.verify_cmd),
+                    status = CASE
+                        WHEN tasks.status IN ('COMPLETED', 'BLOCKED') THEN tasks.status
+                        ELSE excluded.status
+                    END
             """, (t.task_id, t.parent_id, t.level, layer, t.title, t.description, json.dumps(norm_targets), norm_verify_cmd, status))
 
         for t in analysis.tasks:
+            conn.execute("DELETE FROM task_dependencies WHERE task_id = ?", (t.task_id,))
             for dep in t.depends_on:
                 conn.execute("INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id) VALUES (?, ?)", (t.task_id, dep))
 
@@ -450,4 +463,4 @@ def ingest_path(
 
     if auto_reconcile:
         from .reconciler import reconcile_project
-        reconcile_project(conn, root_dir=Path("."), model=model, provider=provider, auto_apply=auto_approve)
+        reconcile_project(conn, root_dir=sync_root, model=model, provider=provider, auto_apply=auto_approve)

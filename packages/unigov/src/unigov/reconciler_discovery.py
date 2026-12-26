@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import List, Optional
 
@@ -16,7 +18,13 @@ logger = logging.getLogger(__name__)
 IGNORED_DIRS = DEFAULT_IGNORE_DIRS
 
 
-def find_candidate_files(root_dir: Path, target_files: List[str], task_title: str, task_desc: str) -> List[Path]:
+def find_candidate_files(
+    root_dir: Path,
+    target_files: List[str],
+    task_title: str,
+    task_desc: str,
+    timeout_seconds: float = 10.0,
+) -> List[Path]:
     """Finds exact or fuzzy-matched files in the project corresponding to a task using path and content indexing."""
     candidates: List[Path] = []
     seen = set()
@@ -73,11 +81,22 @@ def find_candidate_files(root_dir: Path, target_files: List[str], task_title: st
 
     if not scored:
         stem_keywords = {t.lower() for t in tokens}
+        deadline = time.monotonic() + timeout_seconds if timeout_seconds > 0 else float("inf")
+        timed_out = False
         for sroot in src_roots:
-            for path in sroot.rglob("*"):
-                if any(ignored in path.parts for ignored in IGNORED_DIRS):
-                    continue
-                if path.is_file() and path.suffix in exts:
+            for dirpath, dirnames, filenames in os.walk(sroot, topdown=True):
+                if time.monotonic() > deadline:
+                    timed_out = True
+                    break
+                dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
+                cur_dir = Path(dirpath)
+                for fname in filenames:
+                    if time.monotonic() > deadline:
+                        timed_out = True
+                        break
+                    path = cur_dir / fname
+                    if path.suffix not in exts:
+                        continue
                     if path.resolve() in seen:
                         continue
                     matches = [kw for kw in stem_keywords if kw in path.name.lower()]
@@ -86,6 +105,10 @@ def find_candidate_files(root_dir: Path, target_files: List[str], task_title: st
                         seen.add(path.resolve())
                         if len(scored) >= 6:
                             break
+                if timed_out or len(scored) >= 6:
+                    break
+            if timed_out or len(scored) >= 6:
+                break
 
     scored.sort(key=lambda x: x[0], reverse=True)
     final_candidates = list(candidates)

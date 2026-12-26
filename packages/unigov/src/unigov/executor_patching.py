@@ -12,8 +12,8 @@ import typer
 from rich.console import Console
 from rich.panel import Panel
 
-from .checkpoints import create_task_checkpoint, finalize_task_checkpoint, rollback_task_checkpoint
-from .db import get_db
+from .checkpoints import CheckpointError, create_task_checkpoint, finalize_task_checkpoint, rollback_task_checkpoint
+from .db import get_db, resolve_gov_dir
 from .models import AgentExecutionPlan
 from .path_confinement import (
     PathConfinementError,
@@ -24,7 +24,7 @@ from .path_confinement import (
     resolve_confined_path,
 )
 from .reviewer import print_quality_gate_table, review_execution_plan
-from .state_machine import transition_task
+from .state_machine import claim_task, recover_stale_claims, transition_task
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -155,30 +155,74 @@ def rollback_task(
     return res
 
 
-def pick_next_ready_task() -> None:
+def pick_next_ready_task(agent_id: str = "executor", lease_seconds: int = 1800) -> None:
     conn = get_db()
+    try:
+        repo_root = resolve_gov_dir(Path.cwd()).parent
+    except Exception:
+        repo_root = Path.cwd().resolve()
+
+    recover_stale_claims(conn, actor="recovery")
+
+    orphaned = conn.execute(
+        """
+        SELECT task_id FROM tasks
+        WHERE level = 'TASK'
+          AND status = 'IN_PROGRESS'
+          AND (claimed_by IS NULL OR claimed_by = '')
+          AND lease_expires_at IS NULL
+        """
+    ).fetchall()
+    for row in orphaned:
+        transition_task(
+            conn,
+            row["task_id"],
+            "READY",
+            actor="recovery",
+            reason="Recovered unleased orphaned IN_PROGRESS task back to READY",
+            require_evidence=False,
+        )
+
     from .invariants import apply_topological_phase_locks
     apply_topological_phase_locks(conn)
     vision = conn.execute("SELECT * FROM project_vision WHERE id = 1").fetchone()
-    task = conn.execute("SELECT * FROM tasks WHERE level = 'TASK' AND status = 'READY' LIMIT 1").fetchone()
+    task = conn.execute(
+        "SELECT * FROM tasks WHERE level = 'TASK' AND status = 'READY' ORDER BY rowid ASC LIMIT 1"
+    ).fetchone()
 
     if not task:
         console.print("[yellow]No READY atomic tasks available. Check dependencies or ingest docs.[/yellow]")
         return
 
+    claim_task(
+        conn,
+        task["task_id"],
+        agent_id=agent_id,
+        lease_seconds=lease_seconds,
+    )
+
+    chk_id: Optional[str] = None
+    try:
+        chk_id = create_git_checkpoint(conn, task["task_id"], repo_root=repo_root)
+    except (CheckpointError, PathConfinementError) as exc:
+        logger.debug("Skipping task checkpoint for %s: %s", task["task_id"], exc)
+
     transition_task(
         conn,
         task["task_id"],
         "IN_PROGRESS",
-        actor="executor",
+        actor=agent_id,
         reason="Picked READY atomic task",
         require_evidence=False,
+        checkpoint_id=chk_id,
     )
 
     bundle = (
         f"PROJECT: {vision['project_name']}\n"
         f"CONSTRAINTS: {vision['hard_constraints_json']}\n"
         f"TASK ID: {task['task_id']} — {task['title']}\n"
+        f"CLAIMED BY: {agent_id}\n"
+        f"CHECKPOINT: {chk_id or 'None'}\n"
         f"SPECIFICATION: {task['description']}\n"
         f"TARGET FILES: {task['target_files_json']}\n"
         f"VERIFY CMD: {task['verify_cmd'] or 'None'}"

@@ -16,7 +16,7 @@ Across 8 real UniForge Markdown documents (`docs/index.md` and 7 `PLANNING/` spe
 - **(C) ObjectGraph (`.og`) 3-Pass Retrieval** (`Pass 1 ::index` -> `Pass 2 ::dense` -> `Pass 3 ::full` + bounded BFS closure, `top_k_dense=5`, `top_k_full=2`): `8,239` tokens (**73.41% token reduction vs Full Markdown**), `1.0000` mean keyword recall.
 - On the largest real planning document (`PLANNING/unitie/UNITIE_MASTER_PLAN.md`), ObjectGraph 3-pass reduced token load from **`10,163` tokens to `1,090` tokens (89.27% savings)** while maintaining **`1.0000` recall**.
 - In the structured dependency-closure benchmark (`test_dependency_closure_advantage_over_selective_markdown`), Selective Markdown (`top_k=1`) achieved **`0.0000` dependency recall** (`34` tokens), whereas ObjectGraph 3-pass automatically traversed `depends_on` / `requires` edges (`signing_policy`, `sandbox_isolation`; `closure_nodes_added=2`) to achieve **`1.0000` dependency recall** in `166` tokens (vs `584` tokens for Full Markdown, **71.58% savings**).
-- All **6 adversarial security test suites** (covering unauthorized role-scope leak, cycle attack, forged node reference, prompt injection in `::assertion`/`::warning`/`::steps`, SHA-256 hash tamper detection, and workspace path traversal + secret redaction) **passed 100%** (`8 passed in 0.44s`; combined 3-module ObjectGraph suite: `21 passed in 0.42s`).
+- All **6 adversarial security test suites** (covering unauthorized role-scope leak, cycle attack, forged node reference, prompt injection in `::assertion`/`::warning`/`::steps`, SHA-256 hash tamper detection, and workspace path traversal + secret redaction) **passed 100%** (`8 passed in 0.44s`; combined 3-module ObjectGraph + Smart Integration suite: **25 passed in 0.58s**).
 - **Non-Destructive Invariant**: Pre- and post-benchmark SHA-256 digests of all 8 original `.md` files were verified identical.
 
 ---
@@ -68,12 +68,36 @@ Measured via `test_dependency_closure_advantage_over_selective_markdown`:
 
 ---
 
-## 5. Exact Test Verification Commands & Output
+## 5. Smart Integration & Regression Verification
+
+Following `@ai-scientist-arch`'s architectural review (`#7`), `.og` was wired end-to-end across `unimemory`, `uniskill`, and `unigov` while keeping Markdown canonical and UniGov authoritative:
+
+1. **Trusted Skill Root Allowlist (`unigov/progressive_context.py`)**: Added `.og` to `_validate_workspace_path`'s allowed skill suffixes for `trusted_skill_roots`.
+2. **Freshness-Gated `.og` Loading & Stale Fallback (`unigov/progressive_context.py`, `uniskill/router.py`)**: `assemble_progressive_context(..., og_paths=...)` and `build_progressive_skill_candidates(...)` load derived `.og` files only when `meta.source_sha256` matches the canonical `.md` file; stale, missing, or invalid `.og` files fall back automatically to canonical `.md` (`markdown_stale_og_fallback`).
+3. **CLI Commands (`unimemory/cli.py`, `uniskill/cli.py`)**: Added `unimemory og compile <md_path> [--out]`, `unimemory og validate <og_path>`, and `uniskill og inspect <path>`.
+
+### Architectural Review Ratings (`#7`, pre-integration baseline)
+- Token Efficiency: `8.5/10` | Architectural Fit: `8.0/10` | Security / Governance Isolation: `7.5/10` | Determinism & Fidelity: `7.5/10` | Developer Ergonomics: `6.5/10` | Production Readiness: `6.0/10` (pre-integration; all 3 ObjectGraph test failures and `.og` allowlist gap subsequently resolved).
+
+---
+
+## 6. Exact Test Verification Commands & Output
 
 ```bash
 /home/uniai/.local/bin/pytest -q packages/unigov/tests/test_objectgraph_benchmark_and_security.py
 # -> 8 passed in 0.44s
 
 /home/uniai/.local/bin/pytest -q packages/unimemory/tests/test_objectgraph_parser.py packages/unigov/tests/test_objectgraph_adapter.py packages/unigov/tests/test_objectgraph_benchmark_and_security.py
-# -> 21 passed in 0.42s
+# -> 25 passed in 0.58s (10 parser/CLI + 7 adapter/integration + 8 benchmark/security)
+
+/home/uniai/.local/bin/pytest -q tests/test_uf_ma_05_progressive_context.py
+# -> 13 passed in 0.73s
+
+/home/uniai/.local/bin/pytest -q packages/uniskill/tests/
+# -> 61 passed in 3.71s
+
+/home/uniai/.local/bin/pytest -q packages/unigov/tests/
+# -> 306 passed, 2 failed in 52.09s
+#    (2 pre-existing unrelated failures in packages/unigov/tests/test_ug002_verification_evidence.py:
+#     test_missing_verify_cmd_fails_closed_and_records_evidence, test_empty_verify_cmd_fails_closed)
 ```

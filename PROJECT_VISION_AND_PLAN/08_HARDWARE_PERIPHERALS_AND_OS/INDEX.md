@@ -8,12 +8,6 @@
 ### Live Tasks in this Dimension
 - [ ] **M-SS-HANDOVER** (`PENDING`): Screen Studio Host Render Qualification and Handover
 - [ ] **MOD-SS-ADAPTER** (`PENDING`): Screen Studio Adapter Implementation and Profile Verification
-- [ ] **SS-HO-01** (`READY`): Inspect target Android project and pin toolchain
-- [ ] **SS-HO-02** (`PENDING`): Build real screen adapter using Roborazzi and Robolectric
-- [ ] **SS-HO-03** (`PENDING`): Apply and verify render profiles and metadata
-- [ ] **SS-HO-04** (`PENDING`): Execute end-to-end Screen Studio capture command
-- [ ] **SS-HO-05** (`PENDING`): Inspect output and close acceptance gaps
-- [ ] **SS-HO-06** (`PENDING`): Compile final handover evidence
 
 ### Modular Specifications in this Dimension
 - [01_CameraX_Vision_Pipeline_Spec.md](./01_CameraX_Vision_Pipeline_Spec.md): CameraX ImageAnalysis Pipeline & Hardware Scanner Spec
