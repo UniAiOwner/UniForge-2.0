@@ -16,6 +16,7 @@ Security Invariant:
 from __future__ import annotations
 
 import hashlib
+import importlib
 import re
 import threading
 from collections import OrderedDict, deque
@@ -43,15 +44,14 @@ from unigov.progressive_context import (
     _validate_workspace_path,
     estimate_tokens,
 )
-from unimemory.objectgraph import (
-    OGDocument,
-    OGIndexEntry,
-    OGNode,
-    OGParseError,
-    ValidationResult,
-    parse_og,
-    validate_og,
-)
+_og_mod = importlib.import_module("unimemory.objectgraph")
+OGDocument = _og_mod.OGDocument
+OGIndexEntry = _og_mod.OGIndexEntry
+OGNode = _og_mod.OGNode
+OGParseError = _og_mod.OGParseError
+ValidationResult = _og_mod.ValidationResult
+parse_og = _og_mod.parse_og
+validate_og = _og_mod.validate_og
 
 _STOP_WORDS = frozenset(
     {

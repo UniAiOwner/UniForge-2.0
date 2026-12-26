@@ -87,7 +87,7 @@ def test_design_engine_generate_compose_and_render_with_screen_studio(tmp_path: 
     assert bp.screen_name == "HomeDashboard"
 
     png_out = tmp_path / "preview.png"
-    render_screen_image(screen_kt, png_out)
+    render_screen_image(screen_kt, png_out, engine="ast")
     assert png_out.is_file()
 
 

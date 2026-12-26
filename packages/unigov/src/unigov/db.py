@@ -5,13 +5,14 @@ import os
 import shutil
 import sqlite3
 import stat
-
-logger = logging.getLogger(__name__)
 from pathlib import Path
 from typing import Any, Optional, Tuple
 
 import typer
 from rich.console import Console
+from unibus.contracts import register_gov_dir_hook, resolve_gov_dir
+
+logger = logging.getLogger(__name__)
 
 console = Console()
 
@@ -63,8 +64,6 @@ def _try_register_project(project_root: Path, gov_dir: Path) -> None:
     except (sqlite3.Error, OSError) as exc:
         logger.debug("Skipping project auto-registration for %s: %s", project_root, exc)
 
-
-from unibus.contracts import register_gov_dir_hook, resolve_gov_dir
 
 register_gov_dir_hook(_try_register_project)
 

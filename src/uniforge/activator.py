@@ -207,8 +207,13 @@ def _sync_unigov_tasks(abs_root: Path, *, timeout_seconds: float = 10.0) -> Dict
                         for tf in parsed:
                             if tf:
                                 tracked.add(normalize_posix_path(tf))
+                    elif isinstance(parsed, str) and parsed:
+                        tracked.add(normalize_posix_path(parsed))
                 except json.JSONDecodeError as row_exc:
-                    logger.warning("Ignoring malformed target_files_json row in state.db: %s", row_exc)
+                    if not raw_json.startswith(("[", "{")):
+                        tracked.add(normalize_posix_path(raw_json))
+                    else:
+                        logger.warning("Ignoring malformed target_files_json row in state.db: %s", row_exc)
 
             unmapped = [norm for norm in _iter_code_files_pruned(abs_root, ignores) if norm not in tracked]
             if unmapped:

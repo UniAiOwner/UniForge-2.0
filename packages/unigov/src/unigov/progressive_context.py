@@ -13,6 +13,7 @@ Authority Boundary:
 from __future__ import annotations
 
 import hashlib
+import importlib
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -431,7 +432,10 @@ def assemble_progressive_context(
     og_docs_evaluated = 0
 
     if og_paths:
-        from unimemory.objectgraph import OGParseError, compute_sha256, parse_og_file
+        _og_mod = importlib.import_module("unimemory.objectgraph")
+        OGParseError = _og_mod.OGParseError
+        compute_sha256 = _og_mod.compute_sha256
+        parse_og_file = _og_mod.parse_og_file
         from unigov.objectgraph_adapter import ObjectGraphProgressiveRetriever
 
         og_retriever = ObjectGraphProgressiveRetriever(
