@@ -14,6 +14,7 @@ from uniexec.capabilities import CapabilityAuthority
 from uniexec.compat import CompatUniExecEngine
 from uniexec.io_gateway import WorkspaceIOGateway
 from uniexec.models import ExecutionRequest
+from uniexec.platforms.cgroups import CgroupV2Lease, CgroupV2Manager
 from uniexec.platforms.linux import (
     LinuxBubblewrapBackend,
     LinuxSandboxConfig,
@@ -37,6 +38,20 @@ def _live_config(**overrides: Any) -> LinuxSandboxConfig:
     }
     params.update(overrides)
     return LinuxSandboxConfig(**params)
+
+
+def _track_cgroup_leases(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Record every cgroup lease path created during the current test."""
+    created: list[Path] = []
+    orig_create = CgroupV2Manager.create
+
+    def tracked_create(self: CgroupV2Manager) -> CgroupV2Lease:
+        lease = orig_create(self)
+        created.append(lease.path)
+        return lease
+
+    monkeypatch.setattr(CgroupV2Manager, "create", tracked_create)
+    return created
 
 
 def test_adversarial_clearenv_hides_host_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -128,9 +143,13 @@ def test_adversarial_seccomp_and_no_new_privs_enforced() -> None:
     assert res.stdout.strip() == "seccomp-enforced"
 
 
-def test_adversarial_fork_bomb_capped_by_cgroup_pids_and_cleaned_up() -> None:
+def test_adversarial_fork_bomb_capped_by_cgroup_pids_and_cleaned_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     parent = Path(os.environ["UNIEXEC_LIVE_CGROUP_PARENT"])
-    before = {p.name for p in parent.iterdir() if p.name.startswith("uniexec-")}
+    pid_prefix = f"uniexec-{os.getpid()}-"
+    before = {p.name for p in parent.iterdir() if p.name.startswith(pid_prefix)}
+    created_leases = _track_cgroup_leases(monkeypatch)
     backend = LinuxBubblewrapBackend(_live_config(max_processes=8))
     res = backend.execute(
         ExecutionRequest(
@@ -158,7 +177,9 @@ def test_adversarial_fork_bomb_capped_by_cgroup_pids_and_cleaned_up() -> None:
         )
     )
     assert res.stdout.strip() == "fork-capped"
-    after = {p.name for p in parent.iterdir() if p.name.startswith("uniexec-")}
+    assert len(created_leases) == 1
+    assert all(not p.exists() for p in created_leases)
+    after = {p.name for p in parent.iterdir() if p.name.startswith(pid_prefix)}
     assert after == before
 
 
@@ -175,9 +196,13 @@ def test_adversarial_memory_exhaustion_is_contained() -> None:
         )
 
 
-def test_adversarial_output_flood_and_timeout_clean_up() -> None:
+def test_adversarial_output_flood_and_timeout_clean_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     parent = Path(os.environ["UNIEXEC_LIVE_CGROUP_PARENT"])
-    before = {p.name for p in parent.iterdir() if p.name.startswith("uniexec-")}
+    pid_prefix = f"uniexec-{os.getpid()}-"
+    before = {p.name for p in parent.iterdir() if p.name.startswith(pid_prefix)}
+    created_leases = _track_cgroup_leases(monkeypatch)
 
     flood_backend = LinuxBubblewrapBackend(_live_config(max_output_bytes=4096))
     with pytest.raises(OutputLimitExceeded):
@@ -201,7 +226,9 @@ def test_adversarial_output_flood_and_timeout_clean_up() -> None:
             )
         )
 
-    after = {p.name for p in parent.iterdir() if p.name.startswith("uniexec-")}
+    assert len(created_leases) == 2
+    assert all(not p.exists() for p in created_leases)
+    after = {p.name for p in parent.iterdir() if p.name.startswith(pid_prefix)}
     assert after == before
 
 

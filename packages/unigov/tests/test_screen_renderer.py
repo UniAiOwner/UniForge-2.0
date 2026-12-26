@@ -241,3 +241,30 @@ def test_setup_and_detect_roborazzi_and_paparazzi(tmp_path: Path) -> None:
     v = verify_screen_snapshots(proj_robo, engine="roborazzi")
     assert v["ok"] is False
     assert v["engine"] == "roborazzi"
+
+
+def test_extract_screen_blueprint_prefers_screen_stem_over_helper_composable(tmp_path: Path) -> None:
+    proj = tmp_path / "app_proj"
+    screen_dir = proj / "app" / "src" / "main" / "java" / "com" / "example"
+    screen_dir.mkdir(parents=True)
+    (proj / "settings.gradle.kts").write_text('rootProject.name = "Example"', encoding="utf-8")
+    screen = screen_dir / "DashboardScreen.kt"
+    screen.write_text(
+        """package com.example
+
+import androidx.compose.runtime.Composable
+
+private enum class Dest {
+    Overview;
+    @Composable
+    fun label(): String = "Overview"
+}
+
+@Composable
+fun DashboardScreen() {}
+""",
+        encoding="utf-8",
+    )
+    bp = extract_screen_blueprint(screen)
+    assert bp.screen_name == "DashboardScreen"
+

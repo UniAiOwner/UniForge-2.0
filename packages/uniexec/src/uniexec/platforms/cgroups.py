@@ -1,7 +1,9 @@
 """Fail-closed cgroup v2 workload resource controller."""
 from __future__ import annotations
+import errno
 import logging
 import math
+import os
 import re
 import time
 import uuid
@@ -95,6 +97,9 @@ class CgroupV2Lease:
                 try:
                     self.path.rmdir()
                 except OSError as exc:
+                    if exc.errno == errno.EBUSY and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                        continue
                     raise CgroupV2Unavailable("workload cgroup could not be removed") from exc
                 self._closed = True
                 return
@@ -135,7 +140,7 @@ class CgroupV2Manager:
                 f"controllers are not enabled for delegated children: {', '.join(sorted(disabled))}"
             )
 
-        child = self.parent / f"uniexec-{uuid.uuid4().hex}"
+        child = self.parent / f"uniexec-{os.getpid()}-{uuid.uuid4().hex}"
         try:
             child.mkdir(mode=0o700)
             required_files = [

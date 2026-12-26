@@ -263,18 +263,31 @@ def test_live_bubblewrap_session_lifecycle_revocation() -> None:
     sys.platform != "linux" or not os.environ.get("UNIEXEC_LIVE_CGROUP_PARENT"),
     reason="set UNIEXEC_LIVE_CGROUP_PARENT to an explicitly delegated cgroup v2 parent",
 )
-def test_live_bubblewrap_scope_denial_and_cleanup() -> None:
+def test_live_bubblewrap_scope_denial_and_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
     """Task 3.5: Verify unauthorized scope never invokes host handler and cgroup is cleaned up."""
     from pathlib import Path
 
     from uniexec.audit import InMemoryAuditSink
     from uniexec.broker import CapabilityBroker, HostAction
     from uniexec.capabilities import CapabilityAuthority
+    from uniexec.platforms.cgroups import CgroupV2Lease, CgroupV2Manager
     from uniexec.policy import DecisionEffect, PolicyDecision
     from uniexec.session import ExecutionSessionManager
 
     cgroup_parent = Path(os.environ["UNIEXEC_LIVE_CGROUP_PARENT"])
-    before_children = {p.name for p in cgroup_parent.iterdir() if p.is_dir()}
+    pid_prefix = f"uniexec-{os.getpid()}-"
+    before_children = {
+        p.name for p in cgroup_parent.iterdir() if p.is_dir() and p.name.startswith(pid_prefix)
+    }
+    created_leases: list[Path] = []
+    orig_create = CgroupV2Manager.create
+
+    def tracked_create(self: CgroupV2Manager) -> CgroupV2Lease:
+        lease = orig_create(self)
+        created_leases.append(lease.path)
+        return lease
+
+    monkeypatch.setattr(CgroupV2Manager, "create", tracked_create)
     handler_invoked = False
 
     def handle_read(args: object) -> dict[str, str]:
@@ -328,9 +341,13 @@ def test_live_bubblewrap_scope_denial_and_cleanup() -> None:
     finally:
         session.close()
 
-    after_children = {p.name for p in cgroup_parent.iterdir() if p.is_dir()}
+    after_children = {
+        p.name for p in cgroup_parent.iterdir() if p.is_dir() and p.name.startswith(pid_prefix)
+    }
     assert result.stdout.strip() == "denied-cleanly"
     assert handler_invoked is False
+    assert len(created_leases) == 1
+    assert all(not p.exists() for p in created_leases)
     assert after_children == before_children
 
 

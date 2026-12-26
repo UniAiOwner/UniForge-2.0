@@ -2732,3 +2732,20 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-26 — Residual Gaps Closed: Parallel UniExec Cgroups + Screen Studio Roborazzi Adapter (SS-HO-02..06)
+
+### 🚀 Major Achievements:
+- **Gap 1 — Concurrent `uniexec` Cgroup Race Fixed (`packages/uniexec/`):**
+  - Scoped `CgroupV2Manager.create()` to host PID (`uniexec-{pid}-{uuid}`), added `EBUSY` retry in `CgroupV2Lease.close()`, and updated `test_adversarial_security.py` + `test_linux_sandbox_live.py` to track per-invocation leases cleanly.
+- **Gap 2 — Screen Studio Host Roborazzi Adapter (`SS-HO-02..06`):**
+  - Wired isolated `io.github.takahirom.roborazzi:1.43.1` + `DashboardScreenSnapshotTest.kt` in `UniDesign` (preserving `UniDesign` toolchain & zero UI edits) and fixed `packages/unigov/src/unigov/screen_blueprint.py` stem preference.
+  - Executed real host-side `unigov screen-render .../DashboardScreen.kt --engine roborazzi` across `standard` (`1031x2291`, `visual_score=76.0`), `compact` (`945x2100`, `visual_score=77.2`), and `tablet` (`1440x900`, `visual_score=73.7`) without emulator or device.
+
+### 🧪 Verification:
+- Dual parallel `pytest -q packages/uniexec/tests/` -> **215 passed + 215 passed** (`exit 0`).
+- `pytest -q packages/unigov/tests/test_screen_renderer.py` -> **7 passed in 10.71s**; `ruff check` -> **PASS**.
+- Full `uniforge doctor` -> **ALL 20 DIAGNOSTIC PILLARS PASSED**.
+
+---
+*Signed by: Shoeb Ahmad*

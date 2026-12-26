@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import errno
+import os
 from pathlib import Path
 
 import pytest
@@ -154,3 +156,61 @@ def test_cgroup_manager_fails_closed_when_io_controller_missing(tmp_path: Path) 
     )
     with pytest.raises(CgroupV2Unavailable, match="io"):
         CgroupV2Manager(limits).create()
+
+
+def test_manager_scopes_cgroup_name_to_pid(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / "cgroup.controllers").write_text("cpu memory pids\n", encoding="ascii")
+    (tmp_path / "cgroup.subtree_control").write_text("cpu memory pids\n", encoding="ascii")
+    original_mkdir = Path.mkdir
+    control_files = (
+        "cgroup.procs",
+        "cgroup.kill",
+        "cgroup.events",
+        "memory.max",
+        "memory.swap.max",
+        "memory.oom.group",
+        "cpu.max",
+        "pids.max",
+    )
+
+    def fake_mkdir(path: Path, *args: object, **kwargs: object) -> None:
+        original_mkdir(path, *args, **kwargs)
+        if path.parent == tmp_path and path.name.startswith("uniexec-"):
+            for name in control_files:
+                (path / name).touch()
+
+    monkeypatch.setattr(Path, "mkdir", fake_mkdir)
+    lease = CgroupV2Manager(config(tmp_path)).create()
+    assert lease.path.name.startswith(f"uniexec-{os.getpid()}-")
+
+
+def test_lease_close_retries_transient_ebusy_on_rmdir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    child = tmp_path / f"uniexec-{os.getpid()}-test"
+    child.mkdir()
+    (child / "cgroup.kill").write_text("", encoding="ascii")
+    (child / "cgroup.events").write_text("populated 0\n", encoding="ascii")
+
+    attempts = 0
+    orig_rmdir = Path.rmdir
+
+    def flaky_rmdir(path: Path) -> None:
+        nonlocal attempts
+        if path == child:
+            attempts += 1
+            if attempts < 3:
+                raise OSError(errno.EBUSY, "Device or resource busy")
+            for item in path.iterdir():
+                item.unlink()
+        orig_rmdir(path)
+
+    monkeypatch.setattr(Path, "rmdir", flaky_rmdir)
+    lease = CgroupV2Lease(child, cleanup_timeout_seconds=1.0)
+    lease.close()
+    assert attempts == 3
+    assert not child.exists()

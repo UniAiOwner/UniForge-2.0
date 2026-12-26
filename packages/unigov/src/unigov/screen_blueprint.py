@@ -191,7 +191,15 @@ def extract_screen_blueprint(screen_path: Path) -> ScreenBlueprint:
     ui_defaults = _extract_ui_state_defaults(sp, text)
     comp_index = _build_component_index(project_root)
 
-    comp_match = re.search(r"@Composable\s*(?:private\s+|internal\s+)?fun\s+(\w+)", text)
+    stem_match = re.search(
+        rf"@Composable(?:\s+@\w+(?:\([^)]*\))?)*\s*(?:public\s+|internal\s+|private\s+)?fun\s+({re.escape(sp.stem)})\b",
+        text,
+    )
+    comp_match = stem_match or re.search(
+        r"^@Composable(?:\s+@\w+(?:\([^)]*\))?)*\s*(?:public\s+)?fun\s+(\w+)",
+        text,
+        re.MULTILINE,
+    ) or re.search(r"@Composable\s*(?:private\s+|internal\s+)?fun\s+(\w+)", text)
     screen_name = comp_match.group(1) if comp_match else sp.stem
     preview_funcs = re.findall(r"@Preview[^\n]*\n\s*(?:@Composable\s*\n\s*)?(?:private\s+|internal\s+)?fun\s+(\w+)", text)
 
