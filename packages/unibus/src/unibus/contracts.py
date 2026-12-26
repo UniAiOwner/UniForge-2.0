@@ -10,11 +10,31 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import Enum, IntEnum
 from pathlib import Path
+import re
 from typing import Any, Callable, Optional
 
 from pydantic import BaseModel, Field
 
 PROGRESSIVE_CONTEXT_VERSION = "1.0"
+
+_CANONICAL_SECRET_PATTERNS = (
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
+    re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{12,}\b"),
+    re.compile(r"\bsk-[A-Za-z0-9]{16,}\b"),
+    re.compile(r"\b" r"gh" r"p_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z\-_]{20,}\b"),
+    re.compile(r"(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*['\"]?([^\s'\"]{6,})"),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Canonical Layer-0 secret redactor shared across UniBus, UniGov, and UniSkill."""
+    if not text:
+        return text
+    out = text
+    for pat in _CANONICAL_SECRET_PATTERNS:
+        out = pat.sub("[REDACTED]", out)
+    return out
 
 
 class ContextCategory(str, Enum):

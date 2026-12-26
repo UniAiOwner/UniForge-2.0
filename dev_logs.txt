@@ -2683,3 +2683,30 @@
 
 ---
 *Signed by: Shoeb Ahmad*
+
+## 📅 Date: 2026-12-26 — OG-2.0 Track 1: Compiler Lossless Determinism, Cache & Security Parity
+
+### 🚀 Major Achievements:
+- **Compiler & Validation (`packages/unimemory/src/unimemory/objectgraph/`):**
+  - `OG-201`: Added `should_bypass_og(node_count, total_tokens, min_tokens=250, min_sections=2)` in `compiler.py`.
+  - `OG-205`: Preserved raw YAML frontmatter in `OGMeta.extra["frontmatter_raw"]`, restored cleanly in `export_og_to_markdown`, serialized `schema_spec.extra`/`meta.extra`/`node.metadata` deterministically into `compute_node_sha256`/`compute_doc_sha256`, and normalized headings via NFKC in `_slugify`.
+  - `OG-202`: Cross-checked `OGIndexEntry.roles` (`INDEX_ROLE_MISMATCH`) and `entry.sha256` prefix parity (`INDEX_HASH_MISMATCH`) in `validator.py`.
+- **Runtime Cache, Budget & Security Parity (`unibus`, `unigov`, `uniskill`):**
+  - `OG-202`: Unified canonical `redact_secrets(text)` in `packages/unibus/src/unibus/contracts.py` (with `Bearer ` parity) across `unigov` and `uniskill` with `0` DAG cycles; added `redact_excluded_metadata=True` in `objectgraph_adapter.py` to mask hidden admin node IDs/roles and zero `estimated_tokens` on `OUT_OF_SCOPE`.
+  - `OG-201` / `OG-204`: Added small-doc passthrough (`<= 3` nodes) and budget-aware adaptive `top_k` packing with 20% closure reserve in `objectgraph_adapter.py`.
+  - `OG-203`: Added thread-safe `OGSessionCache` (`(path, mtime_ns, st_size, verify_hashes)` + Pass-1 cache by `(content_sha256, active_role, query_digest, redact_excluded_metadata)`) and surfaced `objectgraph_telemetry` in `ProgressiveContextPackage.diagnostics`.
+
+### 🧪 Verification:
+- `ruff check` on all 6 Track 1 targets -> **All checks passed!**.
+- `pytest -q packages/unimemory/tests/test_objectgraph_parser.py packages/unigov/tests/test_objectgraph_adapter.py packages/unigov/tests/test_objectgraph_benchmark_and_security.py packages/uniskill/tests/ packages/unibus/tests/` -> **137 passed in 7.16s**.
+- `uniforge doctor` -> **ALL 20 DIAGNOSTIC PILLARS PASSED (0 DAG cycles)**.
+- Updated Benchmark (`PLANNING/UF_OG_ADAPT_01_BENCHMARK_AND_ASSURANCE_REPORT.md` §7): **74.70% token reduction** across 8-doc corpus (`mean_recall_c=0.9375`), `docs/index.md` shifted from `-107.34%` overhead to **`+7.34%` savings**, and `OGSessionCache` achieved **`24/24` (`100.0%`)** warm hits at **`0.36ms/call`**.
+
+### 📌 Current State:
+- OG-2.0 Track 1 (`OG-201..OG-205`) complete, verified, and sealed on `master`.
+
+### 📝 Next Steps:
+- Shift active engineering focus back to real product applications (`UniDesign`, `UniRetail`, `UniMed`), keeping Track 2 `.og` modules gated on real bottlenecks.
+
+---
+*Signed by: Shoeb Ahmad*

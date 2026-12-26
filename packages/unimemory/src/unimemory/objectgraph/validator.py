@@ -150,6 +150,45 @@ def validate_og(
                 )
             )
 
+    # Cross-check ::index entries against materialized ::node blocks (OG-202)
+    for entry in doc.index:
+        node = doc.nodes.get(entry.node_id)
+        if node is None:
+            continue
+        effective_entry_roles = [] if (entry.roles == ["all"] and not node.roles) else entry.roles
+        if effective_entry_roles and effective_entry_roles != node.roles:
+            result.errors.append(
+                ValidationIssue(
+                    code="INDEX_ROLE_MISMATCH",
+                    severity=ValidationSeverity.ERROR,
+                    message=(
+                        f"Index role mismatch for '{entry.node_id}': "
+                        f"index={entry.roles}, node={node.roles}."
+                    ),
+                    node_id=entry.node_id,
+                    details={"index_roles": entry.roles, "node_roles": node.roles},
+                )
+            )
+        if verify_hashes_flag and entry.sha256 and node.sha256:
+            if not node.sha256.startswith(entry.sha256):
+                if entry.node_id not in result.hash_mismatches:
+                    result.hash_mismatches.append(entry.node_id)
+                result.errors.append(
+                    ValidationIssue(
+                        code="INDEX_HASH_MISMATCH",
+                        severity=ValidationSeverity.ERROR,
+                        message=(
+                            f"Index SHA-256 prefix mismatch for '{entry.node_id}': "
+                            f"index={entry.sha256}, node={node.sha256[:len(entry.sha256)]}."
+                        ),
+                        node_id=entry.node_id,
+                        details={
+                            "index_sha256": entry.sha256,
+                            "node_sha256_prefix": node.sha256[: len(entry.sha256)],
+                        },
+                    )
+                )
+
     # Non-fatal advisory warnings
     for nid in doc.node_order:
         node = doc.nodes.get(nid)

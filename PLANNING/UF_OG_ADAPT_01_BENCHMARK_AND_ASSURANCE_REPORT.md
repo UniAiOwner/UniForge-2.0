@@ -101,3 +101,22 @@ Following `@ai-scientist-arch`'s architectural review (`#7`), `.og` was wired en
 #    (2 pre-existing unrelated failures in packages/unigov/tests/test_ug002_verification_evidence.py:
 #     test_missing_verify_cmd_fails_closed_and_records_evidence, test_empty_verify_cmd_fails_closed)
 ```
+
+---
+
+## 7. OG-2.0 Track 1 Post-Hardening Verification & Cache Benchmark
+
+After OG-2.0 Track 1 (`OG-201`..`OG-205`) implementation:
+
+- **Small-Doc Passthrough (`OG-201`)**:
+  - `docs/index.md` (1 node, `109` full MD tokens): reduced from `226` tokens (`-107.34%`) to `101` tokens (**`+7.34%` savings**, `recall_c=0.5`).
+  - `PLANNING/UNIFORGE_REMEDIATION_MASTER_PLAN.md` (3 nodes, `877` full MD tokens): reduced from `1,218` tokens (`-38.88%`) to `943` tokens (**`-7.53%`**, `recall_c=1.0`).
+  - **8-Doc Corpus Total** (`145` nodes, `30,985` full MD tokens): `7,839` OG tokens (**`74.70%` token reduction**, up from `73.41%`), `mean_recall_c=0.9375`.
+- **Warm Session Cache (`OG-203`, `OGSessionCache`)**:
+  - Measured across the 8 real UniForge `.og` documents (`1` cold pass + `3` warm passes = `24` warm calls):
+  - **Cold hits**: `0/8` (`20.51 ms` total).
+  - **Warm hits**: **`24/24` (`100.0%` hit rate)** in `8.66 ms` (`0.36 ms/call`).
+- **QA Gate Verification**:
+  - `ruff check` on all 6 Track 1 targets: **All checks passed**.
+  - `pytest -q` across `test_objectgraph_parser.py`, `test_objectgraph_adapter.py`, `test_objectgraph_benchmark_and_security.py`, `packages/uniskill/tests/`, `packages/unibus/tests/`: **`137 passed in 7.16s`**.
+  - `uniforge doctor`: **`ALL 20 DIAGNOSTIC PILLARS PASSED`**, **`0 cycles`** across 11 packages.

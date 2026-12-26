@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from unimemory.objectgraph.models import OGDocument, compute_doc_sha256, compute_node_sha256, estimate_tokens
 
 
@@ -25,8 +27,9 @@ def export_og_to_text(doc: OGDocument, *, include_hashes: bool = True) -> str:
         lines.append(f"content_sha256: {doc_hash}")
     if doc.meta.created_at:
         lines.append(f"created_at: {doc.meta.created_at}")
-    for k, v in doc.meta.extra.items():
-        lines.append(f"{k}: {v}")
+    for k, v in sorted(doc.meta.extra.items()):
+        serialized = json.dumps(v, ensure_ascii=False) if ("\n" in v or "\r" in v) else v
+        lines.append(f"{k}: {serialized}")
     lines.append("")
 
     # ::schema
@@ -36,6 +39,8 @@ def export_og_to_text(doc: OGDocument, *, include_hashes: bool = True) -> str:
     if doc.schema_spec.roles:
         lines.append(f"roles: {', '.join(doc.schema_spec.roles)}")
     lines.append(f"strict: {'true' if doc.schema_spec.strict else 'false'}")
+    for k, v in sorted(doc.schema_spec.extra.items()):
+        lines.append(f"{k}: {v}")
     lines.append("")
 
     # ::traverse
@@ -81,7 +86,7 @@ def export_og_to_text(doc: OGDocument, *, include_hashes: bool = True) -> str:
             lines.append(f"roles: {', '.join(node.roles)}")
         if include_hashes:
             lines.append(f"sha256: {node.sha256 or compute_node_sha256(node)}")
-        for k, v in node.metadata.items():
+        for k, v in sorted(node.metadata.items()):
             lines.append(f"{k}: {v}")
         for edge in node.edges:
             if edge.role_scope:
@@ -130,7 +135,17 @@ def export_og_to_markdown(doc: OGDocument, *, include_frontmatter: bool = False)
     """Export an OGDocument back into clean Markdown, preserving Unicode and code blocks."""
     lines: list[str] = []
 
-    if include_frontmatter and (doc.meta.title or doc.meta.doc_id):
+    raw_fm = doc.meta.extra.get("frontmatter_raw", "")
+    if raw_fm:
+        fm_stripped = raw_fm.strip("\r\n")
+        if fm_stripped.startswith("---"):
+            lines.append(fm_stripped)
+        else:
+            lines.append("---")
+            lines.append(fm_stripped)
+            lines.append("---")
+        lines.append("")
+    elif include_frontmatter and (doc.meta.title or doc.meta.doc_id):
         lines.append("---")
         if doc.meta.doc_id:
             lines.append(f"doc_id: {doc.meta.doc_id}")

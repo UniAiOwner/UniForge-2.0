@@ -156,6 +156,7 @@ def compute_node_sha256(node: OGNode) -> str:
         "code_blocks": [{"language": cb.language, "content": cb.content} for cb in node.code_blocks],
         "warnings": node.warnings,
         "assertions": node.assertions,
+        "metadata": dict(sorted(node.metadata.items())),
         "edges": [
             {
                 "source": e.source,
@@ -198,6 +199,7 @@ def compute_doc_sha256(doc: OGDocument) -> str:
         "title": doc.meta.title,
         "source_path": doc.meta.source_path,
         "source_sha256": doc.meta.source_sha256,
+        "extra": dict(sorted(doc.meta.extra.items())),
         "schema": doc.schema_spec.model_dump(),
         "traverse": doc.traverse.model_dump(),
         "nodes": node_hashes,

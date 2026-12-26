@@ -1,6 +1,10 @@
 """UniMemory ObjectGraph (.og) Parser, Validator, Compiler, and Exporter."""
 
-from unimemory.objectgraph.compiler import compile_markdown_file, compile_markdown_to_og
+from unimemory.objectgraph.compiler import (
+    compile_markdown_file,
+    compile_markdown_to_og,
+    should_bypass_og,
+)
 from unimemory.objectgraph.exporter import export_og_to_markdown, export_og_to_text
 from unimemory.objectgraph.models import (
     EdgeRelation,
@@ -70,6 +74,7 @@ __all__ = [
     "parse_index_only",
     "parse_og",
     "parse_og_file",
+    "should_bypass_og",
     "validate_og",
     "verify_hashes",
 ]

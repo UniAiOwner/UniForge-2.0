@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from unigov.objectgraph_adapter import (
-    ObjectGraphProgressiveRetriever,
+    OGSessionCache,
     load_objectgraph_context,
 )
 from unigov.progressive_context import (
@@ -459,3 +459,182 @@ def test_router_and_assemble_fresh_og_and_stale_fallback(
         and "Fresh canonical fallback text." in item.content
         for item in fallback_pkg.selected_items
     )
+    telem = fallback_pkg.diagnostics.get("objectgraph_telemetry", {})
+    assert telem.get("stale_fallback_count") == 1
+
+
+def test_small_doc_passthrough_zero_negative_overhead(tmp_path: Path) -> None:
+    """Small docs (<= 3 nodes) skip Pass-1/2 header framing so total tokens <= full MD."""
+    from unigov.progressive_context import estimate_tokens
+
+    md_text = (
+        "# Tiny Guide\n\n"
+        "Short overview of the service.\n\n"
+        "## Setup\n\n"
+        "Run `uniforge doctor` to verify environment health.\n"
+    )
+    doc = compile_markdown_to_og(md_text, doc_id="tiny_guide", title="Tiny Guide")
+    og_file = tmp_path / "tiny_guide.og"
+    og_file.write_text(export_og_to_text(doc), encoding="utf-8")
+
+    contract = ProgressiveContextContract(
+        task_id="tiny-passthrough",
+        task_description="verify environment health",
+    )
+    res = load_objectgraph_context(
+        contract,
+        og_path=og_file,
+        workspace_root=tmp_path,
+        verify_hashes=True,
+        session_cache=OGSessionCache(),
+    )
+    assert res.pass_stats.passthrough_bypassed is True
+    selected_tokens = sum(item.tokens for item in res.package.selected_items)
+    assert selected_tokens <= estimate_tokens(md_text)
+    assert res.package.diagnostics["objectgraph_telemetry"]["passthrough_bypassed"] is True
+
+
+def test_og_session_cache_hit_invalidation_and_thread_safety(tmp_path: Path) -> None:
+    """OGSessionCache hits on warm reads, invalidates on file change, and is thread-safe."""
+    import concurrent.futures
+
+    og_file = tmp_path / "cached_arch.og"
+    og_file.write_text(_sample_og_text(), encoding="utf-8")
+    cache = OGSessionCache()
+    contract = ProgressiveContextContract(
+        task_id="cache-test",
+        task_description="JWT authentication flow token store",
+    )
+
+    first = load_objectgraph_context(
+        contract,
+        og_path=og_file,
+        workspace_root=tmp_path,
+        active_role="engineer",
+        verify_hashes=False,
+        session_cache=cache,
+    )
+    assert first.pass_stats.cache_hit is False
+    assert first.package.diagnostics["objectgraph_telemetry"]["cache_hit"] is False
+
+    second = load_objectgraph_context(
+        contract,
+        og_path=og_file,
+        workspace_root=tmp_path,
+        active_role="engineer",
+        verify_hashes=False,
+        session_cache=cache,
+    )
+    assert second.pass_stats.cache_hit is True
+    assert second.package.diagnostics["objectgraph_telemetry"]["doc_cache_hit"] is True
+    assert second.package.diagnostics["objectgraph_telemetry"]["pass1_cache_hit"] is True
+
+    # Concurrent reads on shared cache
+    def _worker(_: int) -> bool:
+        r = load_objectgraph_context(
+            contract,
+            og_path=og_file,
+            workspace_root=tmp_path,
+            active_role="engineer",
+            verify_hashes=False,
+            session_cache=cache,
+        )
+        return r.pass_stats.cache_hit
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(_worker, range(8)))
+    assert all(results)
+
+    # Modify file -> mtime/size changes -> cache miss
+    og_file.write_text(_sample_og_text() + "\n# trailing comment\n", encoding="utf-8")
+    third = load_objectgraph_context(
+        contract,
+        og_path=og_file,
+        workspace_root=tmp_path,
+        active_role="engineer",
+        verify_hashes=False,
+        session_cache=cache,
+    )
+    assert third.pass_stats.cache_hit is False
+
+
+def test_adaptive_budget_packing_reserves_closure_budget(tmp_path: Path) -> None:
+    """Adaptive top_k packing reserves 20% of evidence budget for dependency closure."""
+    filler_a = "Alpha token payload. " * 140  # ~700 tokens
+    filler_b = "Beta token payload. " * 140   # ~700 tokens
+    og_text = f"""\
+::meta
+version: 1.0
+doc_id: adaptive_budget
+title: Adaptive Budget
+
+::traverse
+max_depth: 2
+max_nodes: 4
+follow_relations: depends_on
+
+::index
+node_a | Primary Alpha | tokens=20/720 | summary=JWT auth primary alpha
+node_b | Primary Beta | tokens=20/720 | summary=JWT auth primary beta
+node_dep | Closure Dependency | tokens=15/60 | summary=Required signing key policy
+node_extra | Extra Node | tokens=10/40 | summary=Unrelated extra node
+
+::node[node_a] level=1
+-> depends_on node_dep
+::dense
+JWT auth primary alpha.
+::full
+{filler_a}
+
+::node[node_b] level=1
+::dense
+JWT auth primary beta.
+::full
+{filler_b}
+
+::node[node_dep] level=2
+::dense
+Required signing key policy.
+::full
+All JWTs must be signed with Ed25519 keys.
+
+::node[node_extra] level=1
+::dense
+Unrelated extra node.
+::full
+Extra details.
+"""
+    og_file = tmp_path / "adaptive.og"
+    og_file.write_text(og_text, encoding="utf-8")
+
+    # RETRIEVED_EVIDENCE=1536 -> 20% closure reserve=307 -> primary_full_budget=1229.
+    # node_a (720) fits, node_a + node_b (1440) > 1229, so only 1 primary node is picked,
+    # leaving room for node_dep closure!
+    contract = ProgressiveContextContract(
+        task_id="adaptive-1",
+        task_description="JWT auth primary",
+        budget=TokenBudgetConfig(
+            total_budget=4096,
+            reserved_prefix_budget=256,
+            category_budgets={
+                "ESSENTIAL_PREFIX": 256,
+                "TASK_CONTEXT": 512,
+                "RETRIEVED_EVIDENCE": 1536,
+                "LAZY_SCHEMA": 768,
+                "OPTIONAL_CONTEXT": 256,
+            },
+        ),
+    )
+    res = load_objectgraph_context(
+        contract,
+        og_path=og_file,
+        workspace_root=tmp_path,
+        top_k_dense=4,
+        top_k_full=2,
+        verify_hashes=False,
+        adaptive_budget_packing=True,
+        session_cache=OGSessionCache(),
+    )
+    assert res.pass_stats.pass2_selected_count == 1
+    assert "node_dep" in res.closure_node_ids
+    assert "node_dep" in res.selected_node_ids

@@ -425,6 +425,11 @@ def assemble_progressive_context(
             )
         )
 
+    og_cache_hits = 0
+    og_tokens_saved = 0
+    og_stale_fallback_count = 0
+    og_docs_evaluated = 0
+
     if og_paths:
         from unimemory.objectgraph import OGParseError, compute_sha256, parse_og_file
         from unigov.objectgraph_adapter import ObjectGraphProgressiveRetriever
@@ -468,6 +473,7 @@ def assemble_progressive_context(
                     pass
 
             if stale_fallback_cand is not None:
+                og_stale_fallback_count += 1
                 candidates.append(stale_fallback_cand)
             else:
                 og_res = og_retriever.load_and_select(
@@ -476,10 +482,29 @@ def assemble_progressive_context(
                     active_role=active_role,
                     verify_hashes=True,
                 )
+                og_docs_evaluated += 1
+                telem = og_res.package.diagnostics.get("objectgraph_telemetry", {})
+                if telem.get("cache_hit"):
+                    og_cache_hits += 1
+                og_tokens_saved += int(telem.get("tokens_saved", 0))
                 candidates.extend(og_res.candidates)
 
     builder = ProgressiveContextBuilder(
         workspace_root=workspace_root,
         trusted_skill_roots=trusted_skill_roots,
     )
-    return builder.build(contract, candidates)
+    pkg = builder.build(contract, candidates)
+    return pkg.model_copy(
+        update={
+            "diagnostics": {
+                **pkg.diagnostics,
+                "objectgraph_telemetry": {
+                    "cache_hit": og_cache_hits > 0,
+                    "cache_hits": og_cache_hits,
+                    "og_docs_evaluated": og_docs_evaluated,
+                    "tokens_saved": og_tokens_saved,
+                    "stale_fallback_count": og_stale_fallback_count,
+                },
+            }
+        }
+    )

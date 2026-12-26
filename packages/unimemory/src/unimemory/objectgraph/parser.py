@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 from pathlib import Path
@@ -200,6 +201,13 @@ def _apply_meta_kv(meta: OGMeta, key: str, value: str) -> None:
     elif k == "created_at":
         meta.created_at = v
     else:
+        if v.startswith('"') and v.endswith('"'):
+            try:
+                decoded = json.loads(v)
+                if isinstance(decoded, str):
+                    v = decoded
+            except json.JSONDecodeError:
+                pass
         meta.extra[key.strip()] = v
 
 

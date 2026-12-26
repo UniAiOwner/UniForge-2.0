@@ -8,7 +8,6 @@ authority (`governance_authority_granted=False`, `execution_authority_granted=Fa
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -20,6 +19,7 @@ from unibus.contracts import (
     ContextProvenance,
     EpistemicKind,
     LoadingStage,
+    redact_secrets,
 )
 from unimemory.objectgraph import (
     OGDocument,
@@ -32,22 +32,6 @@ from unimemory.objectgraph import (
 
 class OGSkillSecurityError(ValueError):
     """Raised when an .og skill violates workspace confinement or integrity checks."""
-
-
-_FALLBACK_SECRET_PATTERNS = (
-    re.compile(r"(sk-[A-Za-z0-9]{16,})"),
-    re.compile(r"(ghp_[A-Za-z0-9]{20,})"),
-    re.compile(r"(AIza[0-9A-Za-z\-_]{20,})"),
-    re.compile(r"(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*['\"]?([^\s'\"]{6,})"),
-)
-
-
-def _redact_text(text: str) -> str:
-    """Redact inline credentials/secrets without importing unigov (preserves acyclic DAG)."""
-    out = text
-    for pat in _FALLBACK_SECRET_PATTERNS:
-        out = pat.sub("[REDACTED]", out)
-    return out
 
 
 def _default_trusted_skill_roots() -> Tuple[Path, ...]:
@@ -119,14 +103,14 @@ def _node_to_skill_procedure(doc_id: str, node: OGNode) -> OGSkillProcedure:
     return OGSkillProcedure(
         skill_id=f"{doc_id}:{node.node_id}",
         node_id=node.node_id,
-        title=_redact_text(node.title),
+        title=redact_secrets(node.title),
         roles=list(node.roles),
-        dense=_redact_text(node.dense),
-        steps=[_redact_text(s) for s in node.steps],
-        warnings=[_redact_text(w) for w in node.warnings],
-        assertions=[_redact_text(a) for a in node.assertions],
+        dense=redact_secrets(node.dense),
+        steps=[redact_secrets(s) for s in node.steps],
+        warnings=[redact_secrets(w) for w in node.warnings],
+        assertions=[redact_secrets(a) for a in node.assertions],
         code_blocks=[
-            {"language": cb.language, "content": _redact_text(cb.content)}
+            {"language": cb.language, "content": redact_secrets(cb.content)}
             for cb in node.code_blocks
         ],
         sha256=node.sha256,

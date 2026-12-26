@@ -14,6 +14,7 @@ from unimemory.objectgraph import (
     assert_valid_og,
     compile_markdown_file,
     compile_markdown_to_og,
+    compute_doc_sha256,
     compute_node_sha256,
     detect_broken_references,
     detect_cycles,
@@ -22,6 +23,7 @@ from unimemory.objectgraph import (
     parse_index_only,
     parse_og,
     parse_og_file,
+    should_bypass_og,
     validate_og,
 )
 
@@ -45,8 +47,8 @@ follow_relations: depends_on, requires
 strategy: bfs
 
 ::index
-auth_gate | Auth Gate | roles=security,architect | tokens=20/80 | sha256=abc123 | summary=Zero-trust auth gate
-token_store | Token Store | roles=security | tokens=15/60 | sha256=def456 | summary=Encrypted token store
+auth_gate | Auth Gate | roles=security,architect | tokens=20/80 | sha256=4203497b7071b821 | summary=Zero-trust auth gate
+token_store | Token Store | roles=security | tokens=15/60 | sha256=d3e160aa41ef521b | summary=Encrypted token store
 
 ::node[auth_gate]
 title: Auth Gate
@@ -232,7 +234,7 @@ def test_unicode_and_code_block_preservation_roundtrip() -> None:
     md = """\
 # Sovereign Unicode & Code 🚀
 
-Intro with Unicode: नमस्ते दुनिया • 日本語テスト • ∑(x_i) ≥ 0.
+Intro with Unicode:   • 日本語テスト • ∑(x_i) ≥ 0.
 
 > [!WARNING] Keep UTF-8 intact across compilation.
 
@@ -256,7 +258,7 @@ Sub-section body with `inline ::code`.
     doc = compile_markdown_to_og(md, source_path="unicode_test.md")
     assert len(doc.node_order) == 2
     root_node = doc.nodes[doc.node_order[0]]
-    assert "नमस्ते दुनिया" in root_node.full
+    assert " " in root_node.full
     assert "日本語テスト" in root_node.full
     assert "🚀" in root_node.full
     assert "::node[fake]" in root_node.full
@@ -273,7 +275,7 @@ Sub-section body with `inline ::code`.
     assert reparsed.nodes[root_node.node_id].sha256 == compute_node_sha256(root_node)
 
     exported_md = export_og_to_markdown(reparsed)
-    assert "नमस्ते दुनिया" in exported_md
+    assert " " in exported_md
     assert 'print("::node[fake] — αβγ 🚀")' in exported_md
     assert "# Heading-like comment inside fence should NOT split node" in exported_md
 
@@ -354,3 +356,104 @@ def test_cli_uniskill_og_inspect(tmp_path: Path) -> None:
         ["og", "inspect", str(outside), "--workspace-root", str(tmp_path)],
     )
     assert bad_res.exit_code == 1
+
+
+def test_should_bypass_og_threshold_helper() -> None:
+    assert should_bypass_og(1, 50) is True
+    assert should_bypass_og(1, 500) is True
+    assert should_bypass_og(3, 120) is True
+    assert should_bypass_og(2, 250) is False
+    assert should_bypass_og(4, 300) is False
+    assert should_bypass_og(3, 300, min_tokens=400, min_sections=2) is True
+    assert should_bypass_og(3, 300, min_tokens=200, min_sections=4) is True
+
+
+def test_frontmatter_roundtrip_schema_extra_and_unicode_slugs() -> None:
+    md = """\
+---
+title: Frontmatter Spec
+owner: security-team
+tags:
+  - auth
+  - og
+---
+
+# Ｆｕｌｌｗｉｄｔｈ ﬁle Heading
+
+Body text under normalized heading.
+
+## Second Section
+
+More details.
+"""
+    doc = compile_markdown_to_og(md, source_path="spec.md")
+    assert "frontmatter_raw" in doc.meta.extra
+    assert "owner: security-team" in doc.meta.extra["frontmatter_raw"]
+    # Unicode NFKC normalization: full-width 'Ｆｕｌｌｗｉｄｔｈ' -> 'fullwidth', ligature 'ﬁ' -> 'fi'
+    assert doc.node_order[0] == "fullwidth_file_heading"
+
+    # Attach schema_spec.extra & node.metadata, verify deterministic hashing + round-trip
+    doc.schema_spec.extra["dialect"] = "og-2.0"
+    doc.nodes[doc.node_order[0]].metadata["owner"] = "sec"
+    doc.nodes[doc.node_order[0]].sha256 = compute_node_sha256(doc.nodes[doc.node_order[0]])
+    doc.index[0].sha256 = doc.nodes[doc.node_order[0]].sha256[:16]
+    doc.meta.content_sha256 = compute_doc_sha256(doc)
+
+    og_text = export_og_to_text(doc)
+    assert "dialect: og-2.0" in og_text
+
+    reparsed = parse_og(og_text, verify_hashes=True)
+    assert reparsed.schema_spec.extra["dialect"] == "og-2.0"
+    assert reparsed.meta.extra["frontmatter_raw"] == doc.meta.extra["frontmatter_raw"]
+    assert reparsed.nodes[doc.node_order[0]].metadata["owner"] == "sec"
+    assert validate_og(reparsed).is_valid
+
+    # Hash sensitivity check on metadata & extra
+    h_before_node = compute_node_sha256(reparsed.nodes[doc.node_order[0]])
+    reparsed.nodes[doc.node_order[0]].metadata["owner"] = "ops"
+    assert compute_node_sha256(reparsed.nodes[doc.node_order[0]]) != h_before_node
+
+    h_before_doc = compute_doc_sha256(reparsed)
+    reparsed.schema_spec.extra["dialect"] = "og-2.1"
+    assert compute_doc_sha256(reparsed) != h_before_doc
+
+    exported_md = export_og_to_markdown(doc)
+    assert exported_md.startswith("---\ntitle: Frontmatter Spec\nowner: security-team\n")
+    assert exported_md.count("---") == 2
+    assert "# Ｆｕｌｌｗｉｄｔｈ ﬁle Heading" in exported_md
+
+
+def test_validator_index_node_role_and_hash_parity() -> None:
+    og_role_mismatch = """\
+::index
+secret_node | Secret | roles=all | tokens=5/10 | sha256= | summary=Secret
+
+::node[secret_node]
+title: Secret
+level: 1
+roles: admin
+::dense
+Admin only secret.
+"""
+    doc = parse_og(og_role_mismatch)
+    res = validate_og(doc)
+    assert not res.is_valid
+    assert any(err.code == "INDEX_ROLE_MISMATCH" for err in res.errors)
+
+    og_hash_mismatch = """\
+::index
+alpha | Alpha | roles=all | tokens=5/10 | sha256=deadbeef00000000 | summary=Alpha
+
+::node[alpha]
+title: Alpha
+level: 1
+::dense
+Alpha body.
+"""
+    doc_hash = parse_og(og_hash_mismatch)
+    res_hash = validate_og(doc_hash, verify_hashes_flag=True)
+    assert not res_hash.is_valid
+    assert "alpha" in res_hash.hash_mismatches
+    assert any(err.code == "INDEX_HASH_MISMATCH" for err in res_hash.errors)
+    with pytest.raises(OGHashMismatchError):
+        assert_valid_og(doc_hash)

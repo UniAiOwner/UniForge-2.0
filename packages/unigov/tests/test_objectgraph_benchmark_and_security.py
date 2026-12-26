@@ -362,10 +362,14 @@ def test_adversarial_unauthorized_role_scope_leak_zero() -> None:
     serialized = res.package.model_dump_json()
     assert "ADMIN_ONLY_SENTINEL_DENSE" not in serialized
     assert "ADMIN_ONLY_SENTINEL_FULL" not in serialized
+    assert "admin_vault" not in serialized
+    assert "security_auditor" not in serialized
     assert "admin_vault" not in res.selected_node_ids
     assert "admin_vault" not in res.closure_node_ids
     assert res.pass_stats.role_filtered_count >= 1
-    assert any(e.reason == ExclusionReason.OUT_OF_SCOPE for e in res.package.excluded_items)
+    out_of_scope = [e for e in res.package.excluded_items if e.reason == ExclusionReason.OUT_OF_SCOPE]
+    assert out_of_scope
+    assert all(e.estimated_tokens == 0 for e in out_of_scope)
     assert res.governance_authority_granted is False
     assert res.authorization_pending_preserved is True
 

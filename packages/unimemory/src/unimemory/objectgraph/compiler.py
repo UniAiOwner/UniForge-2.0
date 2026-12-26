@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,9 +37,36 @@ _ASSERTION_LINE_RE = re.compile(
 
 
 def _slugify(text: str) -> str:
-    slug = re.sub(r"[^a-zA-Z0-9\s_-]+", "", text).strip().lower()
+    normalized = unicodedata.normalize("NFKC", text)
+    slug = re.sub(r"[^a-zA-Z0-9\s_-]+", "", normalized).strip().lower()
     slug = re.sub(r"[\s_]+", "_", slug).strip("_")
     return slug or "section"
+
+
+def should_bypass_og(
+    node_count: int,
+    total_tokens: int,
+    min_tokens: int = 250,
+    min_sections: int = 2,
+) -> bool:
+    """Return True when a document is small enough that .og 3-pass framing adds overhead."""
+    return node_count < min_sections or total_tokens < min_tokens
+
+
+def _extract_yaml_frontmatter(markdown_text: str) -> tuple[str, str]:
+    """Extract leading YAML frontmatter before any heading/body, returning (raw_yaml, body)."""
+    lines = markdown_text.splitlines(keepends=True)
+    if not lines:
+        return "", markdown_text
+    first = lines[0].lstrip("\ufeff").strip()
+    if first != "---":
+        return "", markdown_text
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            raw_yaml = "".join(lines[1:idx]).strip("\r\n")
+            body = "".join(lines[idx + 1 :])
+            return raw_yaml, body
+    return "", markdown_text
 
 
 @dataclass
@@ -212,8 +240,9 @@ def compile_markdown_to_og(
     default_roles: list[str] | None = None,
 ) -> OGDocument:
     """Compile Markdown text into an OGDocument without mutating any source files."""
+    frontmatter_raw, body_markdown = _extract_yaml_frontmatter(markdown_text)
     fallback_title = title or (Path(source_path).stem if source_path else "Document")
-    sections = _split_markdown_sections(markdown_text, fallback_title=fallback_title)
+    sections = _split_markdown_sections(body_markdown, fallback_title=fallback_title)
 
     doc_title = title or (sections[0].title if sections else fallback_title)
     resolved_doc_id = doc_id or _slugify(doc_title)
@@ -244,6 +273,7 @@ def compile_markdown_to_og(
             title=doc_title,
             source_path=source_path or "",
             source_sha256=compute_sha256(markdown_text),
+            extra={"frontmatter_raw": frontmatter_raw} if frontmatter_raw else {},
         ),
         schema_spec=OGSchema(),
         traverse=OGTraversePolicy(),

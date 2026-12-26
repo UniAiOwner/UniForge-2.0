@@ -8,6 +8,8 @@ import re
 from enum import Enum
 from typing import Any, Dict
 
+from unibus.contracts import redact_secrets as _canonical_redact_secrets
+
 TURN_LEDGER_SCHEMA_VERSION = 1
 GENESIS_HASH = "0" * 64
 MAX_EVENT_PAYLOAD_BYTES = 65536
@@ -15,12 +17,6 @@ MAX_EVENT_PAYLOAD_BYTES = 65536
 _SENSITIVE_KEY_RE = re.compile(
     r"(password|passphrase|private_key|secret|token|api_key|auth_token|credential_pem)",
     re.IGNORECASE,
-)
-_SENSITIVE_VALUE_PATTERNS = (
-    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
-    re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{12,}\b"),
-    re.compile(r"\bsk-[A-Za-z0-9]{16,}\b"),
-    re.compile(r"\bAIza[A-Za-z0-9_\-]{20,}\b"),
 )
 
 
@@ -100,10 +96,7 @@ def redact_secrets(obj: Any) -> Any:
     if isinstance(obj, tuple):
         return [redact_secrets(item) for item in obj]
     if isinstance(obj, str):
-        out = obj
-        for pat in _SENSITIVE_VALUE_PATTERNS:
-            out = pat.sub("[REDACTED]", out)
-        return out
+        return _canonical_redact_secrets(obj)
     return obj
 
 
